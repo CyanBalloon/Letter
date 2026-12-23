@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.5.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Letter</Product>
+    <AssemblyName>Letter</AssemblyName>
+    <RootNamespace>Letter</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon Condition="Exists('Letter.ico')">Letter.ico</ApplicationIcon>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.94.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <EmbeddedResource Include="../dist/**/*" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="Letter.Tests" />
+    <AssemblyMetadata Include="LetterUpdateKey" Value="$(LetterUpdateKey)" Condition="'$(LetterUpdateKey)' != ''" />
+  </ItemGroup>
+  <Target Name="WebViewWinFormsOnly" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+</Project>

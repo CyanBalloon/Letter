@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail · Five desktop concepts</title>
+<style>
+  * { box-sizing: border-box }
+  :root { color-scheme: dark; font: 15px "Segoe UI", sans-serif; color: #f7f7f8; background: #18191c }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto }
+  header, nav, button, h1, footer, figcaption { display: flex; align-items: center }
+  header, footer { padding: 14px 2.2vw; justify-content: space-between; gap: 14px; flex-wrap: wrap }
+  header { border-bottom: 1px solid #37383d }
+  h1 { gap: 10px; margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.3px }
+  nav { gap: 4px; flex-wrap: wrap; justify-content: center }
+  button { gap: 9px; font: inherit; background: transparent; padding: 8px 13px; border: 1px solid transparent; border-radius: 6px; color: #c9cacf; cursor: pointer }
+  button:hover { background: #292b30; color: white }
+  button[aria-pressed=true] { color: #151619; background: #f1f2f5 }
+  button span { opacity: .72; font: 12px ui-monospace, monospace }
+  button:focus-visible, a:focus-visible { outline: 3px solid #99bdff; outline-offset: 3px }
+  #compare { border-color: #52545c }
+  main { display: grid; align-content: center; grid-template-columns: minmax(0,1fr); gap: 2vw; padding: 24px 2.2vw 10px }
+  main.pair { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  figure { margin: 0; min-width: 0; display: grid; justify-items: center; gap: 13px }
+  figure[hidden] { display: none }
+  figure a { display: block; max-width: 100%; line-height: 0 }
+  img { width: auto; height: auto; max-width: 100%; max-height: max(280px, calc(100dvh - 195px)); box-shadow: 0 4px 24px #0002; border-radius: 5px; outline: 1px solid #ffffff14 }
+  figcaption { color: #c6c7cc; gap: 12px; flex-wrap: wrap; justify-content: center; text-align: center; font-size: 14px }
+  strong { color: white; font-weight: 600 }
+  footer { font-size: 13px; color: #aaabb1 }
+  @media (max-width: 900px) {
+    nav { order: 3; flex-basis: 100% }
+    main.pair { grid-template-columns: minmax(0,1fr); gap: 24px }
+    nav button { padding: 7px; font-size: 14px; gap: 4px }
+    img { max-height: max(280px, calc(100dvh - 265px)) }
+  }
+  @media (max-width: 540px) { nav span, footer span:first-child { display:none } }
+</style>
+</head>
+<body>
+<header>
+  <h1><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Mail concepts</h1>
+  <nav aria-label="Choose a layout"></nav>
+  <button id="compare" type="button" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" aria-hidden="true"><rect x="1" y="2" width="14" height="12" rx="1.5"/><path d="M8 2v12"/></svg>Compare</button>
+</header>
+<main aria-live="polite">
+  <figure><a target="_blank" rel="noopener" title="Open full-size PNG"><img alt=""></a><figcaption><strong></strong><span></span></figcaption></figure>
+  <figure hidden><a target="_blank" rel="noopener" title="Open full-size PNG"><img alt=""></a><figcaption><strong></strong><span></span></figcaption></figure>
+</main>
+<footer><span id="help"></span><span>Open an image for full size</span></footer>
+<script>
+  const views = [
+    ['Split','Keep favorites, messages and the reader in view.'],
+    ['Index','Scan one mailbox and press E to archive.'],
+    ['Night','See the archive destination and undo a move.'],
+    ['Letter','Pick a signature and send a reply from the open message.'],
+    ['Horizon','Read the selected message below a wide inbox.']
+  ]
+  const main = document.querySelector('main')
+  const panels = main.querySelectorAll('figure')
+  const compare = document.querySelector('#compare')
+  const help = document.querySelector('#help')
+  let selected = 0, pinned = -1
+  const tabs = views.map(([name], i) => {
+    const button = document.createElement('button')
+    const number = document.createElement('span')
+    number.textContent = '0' + (i+1)
+    button.append(number, name)
+    button.addEventListener('click', () => choose(i))
+    document.querySelector('nav').append(button)
+    return button
+  })
+  function show(panel, index) {
+    const [name, description] = views[index]
+    const path = '0' + (index+1) + '-' + name.toLowerCase() + '.png'
+    const img = panel.querySelector('img')
+    img.alt = name + ' mail design. ' + description
+    img.src = panel.querySelector('a').href = path
+    panel.querySelector('strong').textContent = name
+    panel.querySelector('span').textContent = description
+  }
+  function choose(index) {
+    if (index === pinned) pinned = -1
+    selected = index
+    const paired = pinned !== -1
+    compare.setAttribute('aria-pressed', String(paired))
+    main.classList.toggle('pair', paired)
+    tabs.forEach((tab,i) => tab.setAttribute('aria-pressed', String(i === selected || i === pinned)))
+    panels[1].hidden = !paired
+    show(panels[0], paired ? pinned : selected)
+    if (paired) show(panels[1], selected)
+    help.textContent = paired ? views[pinned][0] + ' stays on the left. Pick another layout to compare.' : 'Use 1–5 or the arrow keys to switch layouts.'
+  }
+  function step(delta) {
+    let next = selected
+    do { next = (next + delta + views.length) % views.length } while (next === pinned)
+    choose(next)
+  }
+  compare.addEventListener('click', () => {
+    if (pinned >= 0) { const original = pinned; pinned = -1; choose(original) }
+    else { pinned = selected; step(1) }
+  })
+  document.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (/^[1-5]$/.test(event.key)) choose(Number(event.key)-1)
+    if (event.key === 'ArrowLeft') step(-1)
+    if (event.key === 'ArrowRight') step(1)
+    if (event.key === 'Escape' && pinned >= 0) compare.click()
+  })
+  choose(0)
+</script>
+</body>
+</html>

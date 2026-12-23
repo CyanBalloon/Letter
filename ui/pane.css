@@ -1,0 +1,128 @@
+/* A single window with two independent scroll positions. */
+.mail-workspace {height:100%;min-height:0;min-width:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+.mail-workspace.side-by-side {grid-template-columns:var(--list-width) 1px minmax(0,1fr)}
+.layout-toggle[aria-pressed=true] {color:var(--accent)}
+.layout-toggle[aria-pressed=true] svg {fill:color-mix(in srgb,var(--accent) 11%,transparent)}
+.pane-divider {position:relative;z-index:4;cursor:col-resize;touch-action:none;outline:none;user-select:none;background:var(--rule)}
+.pane-divider::before {content:'';position:absolute;inset:0 -5px}
+.pane-divider::after {content:'';position:absolute;top:50%;height:38px;left:-1.5px;width:4px;transform:translateY(-50%);background:color-mix(in srgb,var(--dim) 44%,var(--paper));border-radius:8px;transition:height .15s}
+.resizing .pane-divider,.pane-divider:hover,.pane-divider:focus-visible {background:var(--focus)}
+.resizing .pane-divider::after,.pane-divider:hover::after,.pane-divider:focus-visible::after {background:var(--accent);height:54px}
+.resizing {cursor:col-resize;user-select:none}
+.resizing iframe {pointer-events:none}
+.pane-empty {align-items:center;justify-content:center}
+.pane-prompt {display:flex;flex-direction:column;gap:13px;align-items:center;text-align:center;color:var(--dim);font-size:14px;margin-bottom:6vh}
+.pane-prompt h2 {font:450 clamp(29px,2.4vw,38px)/1.2 var(--serif);letter-spacing:-.03em;color:var(--ink)}
+.pane-prompt svg.lucide {height:34px;width:34px;color:var(--muted-accent);stroke-width:1.25;margin-bottom:6px}
+.pane-prompt kbd,.menu-row kbd {font:500 12px/1.15 var(--sans);color:var(--dim);white-space:nowrap}
+.pane-prompt kbd {border:1px solid var(--rule);padding:2px 5px;border-radius:4px}
+.menu-row kbd {margin-left:auto;padding-left:14px}
+.pane-choices+.note {margin:0 0 12px}
+.pane-choices button {white-space:nowrap}
+.side-by-side .list-page {container:mailList / inline-size}
+.side-by-side .reader-page {container:message / inline-size}
+.side-by-side .toolbar {margin:0 clamp(14px,3.5cqw,32px);padding:0;gap:clamp(3px,1.15cqw,14px)}
+.side-by-side .toolbar :is(.icon,.trigger) {flex:none;width:clamp(34px,5.5cqw,40px)}
+.side-by-side .toolbar :is(.icon,.trigger,.archive-button) svg.lucide {width:clamp(19px,3.4cqw,23px);height:auto}
+.side-by-side .toolbar .layout-toggle svg {width:21px}
+.side-by-side .page-column {padding-top:clamp(28px,4.6vh,50px)}
+.side-by-side .content-scroll {scroll-behavior:auto;overscroll-behavior:contain}
+.side-by-side .list-view {width:min(91%,1100px)}
+.side-by-side .list-view h1 {font-size:clamp(34px,5.35cqw,53px)}
+.side-by-side .list-tools .crumb {font-size:clamp(18px,3.4cqw,23px)}
+.side-by-side .list-tools .pin-button svg.lucide {width:17px}
+.side-by-side .search {flex:1 1 auto;max-width:350px}
+.search input {min-width:0;flex:1}
+.side-by-side .day {font-size:14px;margin-top:26px}
+.side-by-side .row-open {column-gap:clamp(12px,2cqw,22px);padding-block:17px}
+.side-by-side .row-title {font-size:clamp(19px,2.25cqw,22px)}
+.side-by-side .row-author {font-size:clamp(15px,1.85cqw,17px)}
+.side-by-side .row-meta {min-width:128px}
+.side-by-side .mail-row.current .row-open {background:var(--selected)}
+.side-by-side .mail-row.current .row-actions {background:var(--selected)}
+.side-by-side .mail-row.current .row-actions .icon:hover {background:var(--paper)}
+.side-by-side .mail-row.current {border-color:transparent}
+.side-by-side .mail-row:not(:hover):has(.row-open:focus) .row-actions {opacity:0;pointer-events:none}
+.side-by-side .mail-row:not(:hover):has(.row-open:focus) .row-meta {visibility:visible}
+.side-by-side .mail-row:not(:hover):has(.row-open:focus):not(.current) .row-open {background:none}
+@container mailList (max-width: 770px) {
+  .side-by-side .list-view {width:calc(100% - clamp(40px,9.8cqw,68px))}
+  .side-by-side .row-open {
+    grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"author meta" "subject subject" "preview preview";
+    column-gap:12px;row-gap:5px;padding:15px 14px 15px 21px;margin:0 -10px;width:calc(100% + 20px)}
+  .side-by-side .unread .unread-mark {left:7px;top:22px;width:6px;height:6px}
+  .side-by-side .row-meta {min-width:0;font-size:13px;gap:7px}
+  .side-by-side .row-meta svg.lucide {width:14px;height:14px}
+  .side-by-side .row-author {font-size:15px;font-weight:520}
+  .side-by-side .unread .row-author {font-weight:680}
+  .side-by-side .row-title {font-size:clamp(18px,4.1cqw,21px);letter-spacing:-.018em}
+  .side-by-side .row-preview {font-size:13px;line-height:1.4}
+  .side-by-side .row-actions {top:24px;right:-3px}
+  .side-by-side .row-actions .icon {height:30px;width:31px}
+  .side-by-side .mail-row:is(:hover,:has(.row-actions:focus-within)) .row-author {max-width:calc(100cqw - 228px)}
+  .side-by-side .day {margin:22px 0 6px;font-size:13px}
+  .side-by-side .list-tools:has(.search) :is(.crumb,.pin-button,.spacer) {display:none}
+  .side-by-side .list-tools .search {max-width:none}
+  .side-by-side .list-heading {gap:8px}
+  .side-by-side .filter .trigger {font-size:14px;padding:8px}
+}
+@container mailList (max-width: 425px) {
+  .side-by-side .toolbar {margin:0 11px;gap:0}
+  .side-by-side .list-tools .crumb {font-size:17px}
+  .side-by-side .list-view h1 {font-size:31px}
+  .side-by-side .list-heading {align-items:flex-start}
+  .side-by-side .list-tools .search {gap:4px}
+  .side-by-side .list-tools .search input {font-size:13px;width:120px}
+  .side-by-side .mail-row:is(:hover,:has(.row-actions:focus-within)) .row-author {max-width:calc(100cqw - 202px)}
+}
+
+/* Reader geometry follows the space allocated to it, even on an ultrawide screen. */
+.side-by-side .reader-tools {gap:clamp(3px,1.05cqw,13px)}
+.side-by-side .archive-button {font-size:clamp(15px,2.55cqw,18px);gap:8px;padding-inline:10px}
+.side-by-side .reader-window,.side-by-side .nav-pair {display:flex;align-items:center;flex:none}
+.side-by-side .nav-pair {gap:1px}
+.side-by-side .reader-window {position:relative;gap:3px;padding-left:clamp(5px,1.1cqw,13px)}
+.reader-window::before {position:absolute;content:'';width:1px;height:20px;left:0;top:50%;transform:translateY(-50%);background:var(--rule)}
+.side-by-side .reader-window .icon svg.lucide {width:19px}
+.message-position {font:450 13px/1 var(--sans);font-variant-numeric:tabular-nums;color:var(--dim);white-space:nowrap}
+.message-position span {margin:0 2px;opacity:.65}
+.side-by-side .letter-view {width:min(86%,866px);padding-bottom:40px}
+.side-by-side .letter-view h1 {font-size:clamp(33px,5.75cqw,54px);letter-spacing:-.036em;line-height:1.08}
+.side-by-side .byline {gap:clamp(11px,1.9cqw,16px);margin:clamp(20px,2.8vh,33px) 0 clamp(26px,3.4vh,40px)}
+.side-by-side .avatar {width:clamp(44px,7.4cqw,58px);font-size:clamp(18px,2.9cqw,24px)}
+.side-by-side .sender {font-size:clamp(16px,2.85cqw,21px)}
+.side-by-side .contact .address,.side-by-side .byline time {font-size:clamp(13px,2.2cqw,16px)}
+.side-by-side .writer {margin-top:clamp(27px,4.4vh,46px)}
+.side-by-side .writer-head,.side-by-side .write-line {font-size:clamp(14px,2.5cqw,17px);min-height:clamp(48px,8.4cqw,63px);gap:8px}
+.side-by-side .sender-choice {gap:6px}
+.side-by-side .sender-choice .trigger .ellip,.side-by-side .signature-choice .trigger .ellip {max-width:29cqw}
+.side-by-side .signature {font-size:clamp(15px,2.6cqw,17px);margin-top:clamp(20px,3vh,32px)}
+.side-by-side .send-row {gap:clamp(5px,1.6cqw,14px)}
+.side-by-side .send-main,.side-by-side .send-options>.trigger,.side-by-side .send-archive {height:clamp(42px,7.6cqw,50px);font-size:clamp(15px,2.6cqw,18px)}
+.side-by-side .send-row .icon svg.lucide {width:21px;height:21px}
+.side-by-side .popover-menu {max-width:min(340px,80cqw)}
+@container message (max-width: 690px) {
+  .side-by-side .letter-view {width:89%}
+  .side-by-side .reader-tools {gap:4px}
+  .side-by-side .signature-choice .prefix {display:none}
+  .side-by-side .send-row {gap:7px}
+  .side-by-side .send-archive {padding:7px 9px}
+  .side-by-side .writing {padding:19px 0 24px}
+  .side-by-side .tool-more .popover-menu {left:auto;right:0}
+}
+@container message (max-width: 580px) {
+  .side-by-side .reader-tools {margin:0 12px;gap:2px}
+  .side-by-side .reader-tools .icon,.side-by-side .reader-tools .trigger {width:33px;height:34px}
+  .side-by-side .reader-tools .archive-button {padding:7px;gap:6px}
+  .side-by-side .reader-tools .message-position,.side-by-side .signature-choice svg.lucide-pen-tool {display:none}
+  .side-by-side .send-row {gap:4px}
+  .side-by-side .send-archive {padding:7px;font-size:14px}
+  .side-by-side .send-row .icon {width:31px}
+  .side-by-side .send-group:has(.send-options) .send-main {min-width:65px;padding:0 5px 0 16px}
+  .side-by-side .send-options>.trigger {width:34px}
+  .side-by-side .toolbar .archive-button span {display:none}
+  .side-by-side .tool-more .popover-menu {left:-90px;right:auto}
+  .side-by-side .details {font-size:13px}
+  .side-by-side .letter-view h1 {font-size:31px}
+  .side-by-side .contact {max-width:65%}
+}

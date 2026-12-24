@@ -23,5 +23,5 @@ if ($runtime) { $rtVersion = $runtime.Split('/')[1] } else { $rtVersion = ($asse
 & node scripts\notices.mjs $release $rtVersion
 Assert-LetterExit 'collect license notices'
 Get-Item -LiteralPath (Join-Path $release 'Letter.exe') | Select-Object FullName,Length,LastWriteTime
-if ($PrepareOnly) { New-LetterPackage $release (Join-Path $release 'Letter.update') $Notes }
+if ($PrepareOnly) { New-LetterPackage $release (Join-Path $release 'Letter.update') $Notes -PublicAssets }
 else { Publish-LetterBuild $release $install $Notes }

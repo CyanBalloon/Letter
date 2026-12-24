@@ -5,6 +5,7 @@ type Methods = {
   ready: [object, true]
   quit: [object, true]
   checkForUpdates: [{online:boolean}, UpdateInfo]
+  downloadUpdate: [{version:string}, UpdateInfo]
   installUpdate: [{version:string}, true]
   save: [{prefs: Prefs}, true]
   saveDemo: [{demo: DemoData}, true]

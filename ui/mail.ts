@@ -25,7 +25,10 @@ export class Mail {
   version = ''
   release:UpdateInfo = {}
   checking = false
+  downloading = false
   installing = false
+  dismissedUpdate = ''
+  private lastCheck = 0
   checkedAt?:Date
   private localCheck?: Promise<UpdateInfo>
   prefs: Prefs = newPrefs()
@@ -192,30 +195,53 @@ export class Mail {
     if (this.demo) void request('saveDemo',{demo:this.demoData}).catch(this.fail)
   }
   get hasDraftFiles() { return Object.values(this.files).some(f=>f.length>0) }
-  async checkUpdates(online=false) {
-    if(!this.version || this.checking || (!online&&this.localCheck) || this.installing) return
-    if(online) { this.checking=true;this.redraw() }
+  get updateNotice() {
+    if(!this.release.available || this.dismissedUpdate===this.release.available) return ''
+    return this.release.ready?'Update ready':'Update available'
+  }
+  async checkOnOpen() {
+    if(!this.version)return
+    await this.checkUpdates()
+    // Reopening from the system tray shouldn't hammer GitHub.
+    if(!this.release.ready && Date.now()-this.lastCheck>=15*60_000) await this.checkUpdates(true,true)
+  }
+  async checkUpdates(online=false,quiet=false) {
+    if(!this.version || this.checking || (!online&&this.localCheck) || this.downloading || this.installing) return
+    if(online) { this.lastCheck=Date.now();this.checking=true;this.redraw() }
     try {
       if(online)await this.localCheck?.catch(()=>{})
       const pending=request('checkForUpdates',{online})
       if(!online)this.localCheck=pending
       const release=await pending
-      if(online || release.available!==this.release.available || release.notes!==this.release.notes) {
-        this.release=release
+      if(online || release.available!==this.release.available || release.notes!==this.release.notes || release.ready!==this.release.ready) {
+        this.release=quiet ? {...release,problem:undefined} : release
         if(online && !release.problem) this.checkedAt=new Date()
         this.redraw()
       }
     } catch(e) {
-      this.release={problem:why(e)}
-      this.redraw()
+      if(!quiet){this.release={...this.release,problem:why(e)};this.redraw()}
     } finally {
       if(!online)this.localCheck=undefined
       if(online) { this.checking=false;this.redraw() }
     }
   }
+  async downloadUpdate() {
+    const version=this.release.available
+    if(!version || this.release.ready || this.checking || this.downloading || this.installing)return
+    this.downloading=true
+    this.release={...this.release,problem:undefined}
+    this.redraw()
+    try {
+      await this.localCheck
+      this.release=await request('downloadUpdate',{version})
+      this.dismissedUpdate=''
+    } catch(e) {
+      this.release={...this.release,problem:why(e)}
+    } finally { this.downloading=false; this.redraw() }
+  }
   async installUpdate() {
     const version=this.release.available
-    if(!version || this.signing || this.busy || this.sending || this.installing || this.checking)return
+    if(!version || !this.release.ready || this.signing || this.busy || this.sending || this.downloading || this.installing || this.checking)return
     this.installing=true
     this.redraw()
     try {
@@ -275,7 +301,7 @@ export class Mail {
       this.version=version??''
       if(updateResult==='updated')this.notify('Updated to Letter '+version+'.')
       if(updateResult==='failed')this.notify('The update failed. Your previous version reopened.',{error:true})
-      if(this.version)void this.checkUpdates()
+      if(this.version)void this.checkOnOpen()
       this.clientId = clientId
       this.prefs = {...newPrefs(),...prefs}
       this.demoData = demo ?? newSamples()

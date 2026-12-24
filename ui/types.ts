@@ -42,7 +42,7 @@ export type Moved = { id: string; folder: string }
 export type MessageState = Partial<Pick<Item,'read'|'flagged'>>
 export type DemoData = { [id:string]: { folders: Folder[]; mail: Body[] } }
 export type Boot = { clientId: string; accounts: Account[]; prefs?: Prefs; demo?: DemoData; version?:string; updateResult?:'updated'|'failed' }
-export type UpdateInfo = { available?:string; notes?:string; problem?:string }
+export type UpdateInfo = { available?:string; notes?:string; ready?:boolean; problem?:string }
 export type Toast = { text: string; action?: string; run?: () => void; error?: boolean }
 export type Sheet = 'accounts' | 'appearance' | 'signatures' | 'favorites' | 'connect' | 'shortcuts' | 'updates' | 'move' | null
 

@@ -57,6 +57,7 @@ function App() {
 createRoot(document.getElementById('root')!).render(<App/>)
 listenTray(command=>{
   if(app.installing)return
+  if(command==='restore')void app.checkOnOpen()
   if(command==='compose') {
     if(app.signing || app.busy || app.sending || app.composing) return
     app.sheet(null)

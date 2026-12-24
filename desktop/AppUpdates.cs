@@ -1,58 +1,117 @@
-using System.Diagnostics;
+using System.Net;
 using System.Reflection;
-using System.Text.Json;
 
 namespace Letter;
+
+internal record UpdateStatus(string? Available, string? Notes, bool Ready, string? Problem = null);
 
 internal sealed class AppUpdates
 {
     internal static readonly Version Current = Version.Parse(typeof(AppUpdates).Assembly.GetName().Version!.ToString(3));
-    private const string Repo = "github.com/CyanBalloon/Letter";
+    private const string Releases = "https://github.com/CyanBalloon/Letter/releases/";
     private const string Package = "Letter.update";
-    private readonly string path = Path.Combine(AppContext.BaseDirectory, Package);
-    private static readonly string Key = typeof(AppUpdates).Assembly
-        .GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "LetterUpdateKey")?.Value ?? "";
-    private static readonly string Gh = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-        "GitHub CLI", "gh.exe");
-    private readonly SemaphoreSlim gate = new(1, 1);
+    private static readonly HttpClient PublicClient = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    // Background checks only read the local signed manifest. A manual check
-    // can fetch a private release using gh's own account, never a mail token.
-    internal async Task<object> Check(bool online, CancellationToken ct)
+    private readonly string path, key;
+    private readonly Version installed;
+    private readonly HttpClient client;
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private Release? remote;
+
+    internal AppUpdates() : this(PublicClient, AppContext.BaseDirectory, Current, typeof(AppUpdates).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "LetterUpdateKey")?.Value ?? "") { }
+
+    internal AppUpdates(HttpClient http, string directory, Version version, string publicKey)
+    {
+        client = http;
+        path = Path.Combine(directory, Package);
+        installed = version;
+        key = publicKey;
+    }
+
+    // A launch check fetches only a signed announcement. Remember it across
+    // local polls so a slower or older local build cannot hide a newer release.
+    internal async Task<UpdateStatus> Check(bool online, CancellationToken ct)
     {
         if (!gate.Wait(0)) throw new LetterException("An update check is already in progress.", "update");
         try
         {
-            Release? local = null;
             string? problem = null;
-            try { local = new UpdatePackage(path, Key).Inspect(Current); }
-            catch (LetterException ex) when (online) { problem = ex.Message; }
+            Release? local = null;
+            try { local = new UpdatePackage(path, key).Inspect(installed); }
+            catch (LetterException error) { problem = error.Message; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                problem = "Letter couldn’t read its local update. Check the app folder.";
+            }
             if (online)
             {
                 try
                 {
-                    var downloaded = await Download(local, ct);
-                    if (downloaded != null) { local = downloaded; problem = null; }
+                    using var buffer = new MemoryStream();
+                    await Fetch("latest/download/Letter.latest.json", buffer, 8192, 12, ct);
+                    var release = UpdatePackage.ReadAnnouncement(buffer.ToArray(), key);
+                    remote = Version.Parse(release.Version) > installed ? release : null;
                 }
                 catch (LetterException error) { problem = error.Message; }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or JsonException or OperationCanceledException)
+                catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException)
                 {
-                    problem = "Couldn’t check GitHub. Check your connection and try again.";
+                    problem = "Couldn’t check for updates. Check your connection and try again.";
                 }
             }
-            return new { available = local?.Version, notes = local?.Notes, problem };
+            if (local != null && (remote == null || Version.Parse(local.Version) >= Version.Parse(remote.Version)))
+                return new(local.Version, local.Notes, true, problem);
+            return new(remote?.Version, remote?.Notes, false, problem);
+        }
+        finally { gate.Release(); }
+    }
+
+    internal async Task<UpdateStatus> Download(string expected, CancellationToken ct)
+    {
+        if (!gate.Wait(0)) throw new LetterException("Wait for the update check to finish.", "update");
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            // The requested version must match a verified announcement. The
+            // WebView cannot supply an arbitrary download URL or file path.
+            if (remote == null || expected != remote.Version)
+                throw new LetterException("The available version changed. Check for updates again.", "update");
+            await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
+                await Fetch($"download/v{remote.Version}/{Package}", file, UpdatePackage.MaxPackage, 180, ct);
+            var release = await Task.Run(() => new UpdatePackage(temp, key)
+                .Inspect(installed, expected: expected, verifyFiles: true), ct);
+            if (release == null || release != remote) throw new LetterException(UpdatePackage.Invalid, "update");
+            // A local build can arrive during the download.
+            Release? newer = null;
+            try { newer = new UpdatePackage(path, key).Inspect(Version.Parse(expected)); }
+            catch (LetterException) { /* replace an invalid package */ }
+            if (newer != null) return new(newer.Version, newer.Notes, true);
+            File.Move(temp, path, true);
+            return new(release.Version, release.Notes, true);
+        }
+        catch (Exception e) when (e is HttpRequestException or HttpIOException or OperationCanceledException)
+        {
+            throw new LetterException("The download was interrupted. Try downloading again.", "update");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new LetterException("Letter couldn’t access its update file. Check the app folder and try again.", "update");
+            throw new LetterException("Couldn’t save the update. Check available space and access to the Letter folder.", "update");
         }
-        finally { gate.Release(); }
+        finally
+        {
+            gate.Release();
+            try { File.Delete(temp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     internal async Task Prepare(string expected)
     {
         if (!gate.Wait(0)) throw new LetterException("Wait for the update check to finish.", "update");
-        try { await Task.Run(() => UpdateInstaller.Begin(new UpdatePackage(path, Key), Current, expected)); }
+        try { await Task.Run(() => UpdateInstaller.Begin(new UpdatePackage(path, key), installed, expected)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             throw new LetterException("Couldn’t prepare the update. Check the app folder and available space, then try again.", "update");
@@ -60,66 +119,44 @@ internal sealed class AppUpdates
         finally { gate.Release(); }
     }
 
-    private async Task<Release?> Download(Release? local, CancellationToken ct)
+    // This client is independent of Graph and MSAL. It sends no mailbox
+    // identifiers, credentials or cookies, and only follows GitHub HTTPS links.
+    private async Task Fetch(string relative, Stream output, int limit, int seconds, CancellationToken ct)
     {
-        if (!File.Exists(Gh)) throw new LetterException("GitHub CLI is needed to check private releases. Local updates still work.", "update");
-        var minimum = local == null ? Current : Version.Parse(local.Version);
-        var json = await Github(ct, 20, "view", "--json", "tagName,assets");
-        var info = JsonSerializer.Deserialize<Remote>(json, Wire.Json);
-        if (info?.TagName is not { Length: > 1 } tag || tag[0] != 'v' ||
-            !Version.TryParse(tag[1..], out var version) || version.Revision != -1 || version.Build == -1 ||
-            tag != "v" + version || info.Assets == null)
-            throw new LetterException("The latest GitHub release has an unexpected format.", "update");
-        if (version <= Current || version < minimum) return null;
-        if (!info.Assets.Any(a => a.Name == Package && a.Size is > 0 and <= UpdatePackage.MaxPackage))
-            throw new LetterException("This release doesn’t include a Windows update yet. Try again later.", "update");
-        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            await Github(ct, 180, "download", tag, "--pattern", Package, "--output", temp);
-            var release = new UpdatePackage(temp, Key).Inspect(Current, expected: version.ToString())
-                ?? throw new LetterException(UpdatePackage.Invalid, "update");
-            // Don't overwrite a newer local build published during the download.
-            try
-            {
-                var newer = new UpdatePackage(path, Key).Inspect(version);
-                if (newer != null) return newer;
-            }
-            catch (LetterException) { /* replace the invalid package */ }
-            File.Move(temp, path, true);
-            return release;
-        }
-        finally { File.Delete(temp); }
-    }
-
-    private record Remote(string TagName, Asset[] Assets);
-    private record Asset(string Name, long Size);
-
-    private static async Task<string> Github(CancellationToken ct, int seconds, params string[] args)
-    {
-        var start = new ProcessStartInfo(Gh) { UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true };
-        start.Environment["GH_PROMPT_DISABLED"] = "1";
-        start.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
-        start.ArgumentList.Add("release");
-        foreach (var arg in args) start.ArgumentList.Add(arg);
-        start.ArgumentList.Add("--repo");
-        start.ArgumentList.Add(Repo);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
-        using var process = Process.Start(start) ?? throw new LetterException("Couldn’t start GitHub CLI.", "update");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var errors = process.StandardError.ReadToEndAsync();
-        try { await process.WaitForExitAsync(timeout.Token); }
-        catch (OperationCanceledException)
+        var token = timeout.Token;
+        var url = new Uri(Releases + relative);
+        for (int i = 0; i < 5; i++)
         {
-            if (!process.HasExited) process.Kill();
-            await process.WaitForExitAsync();
-            throw;
+            if (url.Scheme != Uri.UriSchemeHttps || !url.IsDefaultPort || url.UserInfo.Length != 0 ||
+                url.IdnHost is not ("github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
+                throw new HttpRequestException();
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.UserAgent.ParseAdd("Letter-Windows");
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            if (response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Redirect or HttpStatusCode.SeeOther
+                or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
+            {
+                if (response.Headers.Location is not { } location || !Uri.TryCreate(url, location, out var next))
+                    throw new HttpRequestException();
+                url = next;
+                continue;
+            }
+            if (response.StatusCode != HttpStatusCode.OK) throw new HttpRequestException();
+            var length = response.Content.Headers.ContentLength;
+            if (length > limit) throw new LetterException(UpdatePackage.Invalid, "update");
+            await using var input = await response.Content.ReadAsStreamAsync(token);
+            var buffer = new byte[Math.Min(limit, 81920)];
+            int count;
+            while ((count = await input.ReadAsync(buffer, token)) > 0)
+            {
+                if (output.Position + count > limit) throw new LetterException(UpdatePackage.Invalid, "update");
+                await output.WriteAsync(buffer.AsMemory(0, count), token);
+            }
+            if (output.Position == 0 || (length.HasValue && output.Position != length)) throw new HttpRequestException();
+            return;
         }
-        await errors;
-        if (process.ExitCode != 0)
-            throw new LetterException("Couldn’t reach the private Letter releases. Check your connection and GitHub CLI sign-in.", "update");
-        return await output;
+        throw new HttpRequestException();
     }
 }

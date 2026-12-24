@@ -73,8 +73,13 @@ export function Sidebar({app}:WithMail) {
         </nav>
       </div>
       <div className="sidebar-bottom">
-        {app.release.available && <button className="update-link" onClick={()=>app.sheet('updates')}
-          title={'Letter '+app.release.available+' is ready'}><CircleArrowUp/>Update available</button>}
+        {app.updateNotice && <div className="update-notice">
+          <button className="update-link" onClick={()=>app.sheet('updates')}
+            title={'Review Letter '+app.release.available}><CircleArrowUp/><span aria-live="polite">{app.updateNotice}</span></button>
+          <IconButton label="Dismiss update notice" title="Dismiss until the next launch" onClick={()=>{
+            app.dismissedUpdate=app.release.available??'';app.redraw()
+          }}><X/></IconButton>
+        </div>}
         {app.demo && <div className="sample-status"><span>Sample mail</span>
           <button className="inline" onClick={()=>app.sheet('connect')}><CirclePlus/>Connect</button>
         </div>}
@@ -87,5 +92,6 @@ export function Sidebar({app}:WithMail) {
   </>
 }
 export function MobileMenu({app}:WithMail) {
-  return <IconButton label="Show folders" className="mobile" onClick={()=>{app.sidebar=true;app.redraw()}}><PanelLeft/></IconButton>
+  return <IconButton label="Show folders" className={'mobile'+(app.updateNotice?' with-update':'')}
+    title={app.updateNotice?'Show folders · '+app.updateNotice:'Show folders'} onClick={()=>{app.sidebar=true;app.redraw()}}><PanelLeft/></IconButton>
 }

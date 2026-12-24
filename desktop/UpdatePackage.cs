@@ -15,16 +15,26 @@ internal sealed class UpdatePackage(string path, string publicKey)
     internal const string Invalid = "Letter couldn’t verify this update. Check for a fresh copy.";
     private static LetterException InvalidPackage() => new(Invalid, "update");
 
-    internal Release? Inspect(Version installed, string? destination = null, string? expected = null)
+    // The small public announcement and the full package use the same
+    // signed bytes. Never display online release notes before verification.
+    private record Announcement(byte[] Data, byte[] Signature);
+    internal static Release ReadAnnouncement(byte[] content, string publicKey)
     {
         try
         {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            if (file.Length > MaxPackage) throw InvalidPackage();
-            using var zip = new ZipArchive(file, ZipArchiveMode.Read);
-            if (zip.Entries.Count != 4 || publicKey.Length == 0) throw InvalidPackage();
-            var json = ReadSmall(zip, "release.json", 4096);
-            var signature = ReadSmall(zip, "release.sig", 64);
+            var notice = JsonSerializer.Deserialize<Announcement>(content, Wire.Json);
+            if (notice?.Data is not { Length: > 0 and <= 4096 } || notice.Signature?.Length != 64)
+                throw InvalidPackage();
+            return Verify(notice.Data, notice.Signature, publicKey);
+        }
+        catch (JsonException) { throw InvalidPackage(); }
+    }
+
+    private static Release Verify(byte[] json, byte[] signature, string publicKey)
+    {
+        if (string.IsNullOrEmpty(publicKey)) throw InvalidPackage();
+        try
+        {
             using var key = CngKey.Import(Convert.FromBase64String(publicKey), CngKeyBlobFormat.EccPublicBlob);
             using var verifier = new ECDsaCng(key);
             if (!verifier.VerifyData(json, signature, HashAlgorithmName.SHA256)) throw InvalidPackage();
@@ -32,22 +42,44 @@ internal sealed class UpdatePackage(string path, string publicKey)
             if (release is null || !Version.TryParse(release.Version, out var version) || version.Revision != -1 ||
                 version.Build < 0 || release.Version != version.ToString() || release.Notes == null ||
                 release.Executable?.Length != 64 || release.Notices?.Length != 64) throw InvalidPackage();
-            if (version <= installed) return null;
+            return release;
+        }
+        catch (Exception e) when (e is JsonException or CryptographicException or FormatException)
+        {
+            throw InvalidPackage();
+        }
+    }
+
+    internal Release? Inspect(Version installed, string? destination = null, string? expected = null, bool verifyFiles = false)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (file.Length > MaxPackage) throw InvalidPackage();
+            using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+            if (zip.Entries.Count != 4) throw InvalidPackage();
+            var json = ReadSmall(zip, "release.json", 4096);
+            var signature = ReadSmall(zip, "release.sig", 64);
+            var release = Verify(json, signature, publicKey);
+            if (Version.Parse(release.Version) <= installed) return null;
             if (expected != null && expected != release.Version)
                 throw new LetterException("The available version changed. Check for updates again.", "update");
             var exe = Entry(zip, "Letter.exe", MaxPackage);
             var notices = Entry(zip, Notices, 4 * 1024 * 1024);
-            if (destination != null)
+            if (destination != null || verifyFiles)
             {
                 Extract(exe, destination, release.Executable);
                 Extract(notices, destination, release.Notices);
+            }
+            if (destination != null)
+            {
                 var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.Combine(destination, "Letter.exe"));
                 if (info.ProductName != "Letter" || info.ProductVersion != release.Version) throw InvalidPackage();
             }
             return release;
         }
         catch (FileNotFoundException) when (destination == null && !File.Exists(path)) { return null; }
-        catch (Exception e) when (e is InvalidDataException or JsonException or CryptographicException or FormatException or EndOfStreamException)
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException)
         {
             throw InvalidPackage();
         }
@@ -66,19 +98,20 @@ internal sealed class UpdatePackage(string path, string publicKey)
         return data;
     }
 
-    private static void Extract(ZipArchiveEntry entry, string directory, string expected)
+    private static void Extract(ZipArchiveEntry entry, string? directory, string expected)
     {
         using var input = entry.Open();
-        using var output = new FileStream(Path.Combine(directory, entry.Name), FileMode.CreateNew, FileAccess.Write);
+        using var output = directory == null ? null : new FileStream(Path.Combine(directory, entry.Name), FileMode.CreateNew, FileAccess.Write);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[81920];
-        int count;
+        int count, total = 0;
         while ((count = input.Read(buffer)) > 0)
         {
-            if (output.Position + count > entry.Length) throw InvalidPackage();
-            output.Write(buffer, 0, count);
+            total += count;
+            if (total > entry.Length) throw InvalidPackage();
+            output?.Write(buffer, 0, count);
             hash.AppendData(buffer, 0, count);
         }
-        if (output.Position != entry.Length || Convert.ToHexString(hash.GetHashAndReset()) != expected) throw InvalidPackage();
+        if (total != entry.Length || Convert.ToHexString(hash.GetHashAndReset()) != expected) throw InvalidPackage();
     }
 }

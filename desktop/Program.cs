@@ -235,6 +235,8 @@ internal sealed partial class MainWindow : Form
                     updateResult = UpdateInstaller.Confirm(Environment.GetCommandLineArgs().Skip(1).ToArray()) };
             case "checkForUpdates":
                 return await updates.Check(Flag("online") == true, ct);
+            case "downloadUpdate":
+                return await updates.Download(Param("version"), ct);
             case "installUpdate":
                 if (installing || mailWrites != 0) throw new LetterException("Wait for mail actions to finish, then try again.", "update");
                 installing = true;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, ExternalLink, LoaderCircle, Monitor, Moon, Pencil, Plus, RefreshCw, RotateCw, Star, Sun, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, Download, ExternalLink, LoaderCircle, Monitor, Moon, Pencil, Plus, RefreshCw, RotateCw, Star, Sun, Trash2, X } from 'lucide-react'
 import { desktop, request } from './bridge'
 import { FolderIconFor, IconButton, Notice, Switch } from './components'
 import type { WithMail } from './components'
@@ -46,34 +46,41 @@ export function Sheets({app}:WithMail) {
 }
 
 function Updates({app}:WithMail) {
-  const {available,notes,problem}=app.release
+  const {available,notes,problem,ready}=app.release
   const [reattach,setReattach]=useState(false)
   const blocked=app.busy||app.sending||app.signing||app.checking||app.installing
   return <section className="updates" aria-label="Letter updates">
     <div className="update-header">
       <img width="46" height="46" alt="" src="/letter.svg"/>
       <div><h3>Letter for Windows</h3><span className="quiet">Version {app.version}</span></div>
-      <button className="soft" disabled={app.checking||app.installing} onClick={()=>void app.checkUpdates(true)}>
+      <button className="soft" disabled={app.checking||app.downloading||app.installing} onClick={()=>void app.checkUpdates(true)}>
         <RefreshCw className={app.checking?'spin':''}/>{app.checking?'Checking…':'Check for updates'}
       </button>
     </div>
     {problem && <p className="update-error" role="alert">{problem}</p>}
     <div aria-live="polite">
       {available ? <>
-        <h3>Letter {available} is ready</h3>
+        <h3>Letter {available} is {ready?'ready to install':'available'}</h3>
         {notes && <p className="release-notes">{notes}</p>}
-        <p className="note">Letter will save your settings and draft text, then reopen in your last folder.</p>
-        {app.hasDraftFiles && <label className="reattach">
-          <input type="checkbox" checked={reattach} onChange={e=>setReattach(e.target.checked)}/>
-          I’ll reattach the files in my drafts after restarting.
-        </label>}
-        <button className="primary" disabled={blocked||(app.hasDraftFiles&&!reattach)} onClick={()=>void app.installUpdate()}>
-          {app.installing?<><LoaderCircle className="spin"/>Restarting…</>:<><RotateCw/>Restart and update</>}
-        </button>
+        {ready ? <>
+          <p className="note">Letter will save your settings and draft text, then reopen in your last folder.</p>
+          {app.hasDraftFiles && <label className="reattach">
+            <input type="checkbox" checked={reattach} onChange={e=>setReattach(e.target.checked)}/>
+            I’ll reattach the files in my drafts after restarting.
+          </label>}
+          <button className="primary" disabled={blocked||(app.hasDraftFiles&&!reattach)} onClick={()=>void app.installUpdate()}>
+            {app.installing?<><LoaderCircle className="spin"/>Restarting…</>:<><RotateCw/>Restart and update</>}
+          </button>
+        </> : <>
+          <p className="note">Keep reading while Letter downloads the update. You choose when to restart.</p>
+          <button className="primary" disabled={app.downloading||app.checking} onClick={()=>void app.downloadUpdate()}>
+            {app.downloading?<><LoaderCircle className="spin"/>Downloading…</>:<><Download/>Download update</>}
+          </button>
+        </>}
       </> : app.checkedAt && !problem && !app.checking ?
         <p className="current-release"><Check/>You’re up to date</p> : null}
     </div>
-    {!available && <p className="note">Letter checks this PC automatically. Choose <b>Check for updates</b> to download any new release from your private GitHub repository.</p>}
+    {!available && <p className="note">Letter checks for new versions when you open it. You choose when to download and install them.</p>}
   </section>
 }
 

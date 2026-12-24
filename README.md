@@ -1,14 +1,16 @@
 # Letter
 
-[Windows releases](https://github.com/CyanBalloon/Letter/releases) · [Updating Letter](#updating-letter) · [Development](#development)
+Letter is a minimalist Windows mail app for Hotmail, Outlook.com, and Microsoft 365. Each mailbox has its own inbox, archive, and folders.
 
-Letter shows one folder in one account at a time. Switch accounts by selecting a favorite or expanding the account name in the sidebar.
+**[Download Letter for Windows x64](https://github.com/CyanBalloon/Letter/releases/latest/download/Letter-Windows-x64.zip)** · [Release notes](https://github.com/CyanBalloon/Letter/releases/latest) · [Updating Letter](#updating-letter)
 
 ## Start here
 
-Run `build\Letter.exe` on Windows 11 x64. This build includes the .NET runtime and uses the installed Microsoft Edge WebView2 runtime. No local web server or software installation is needed on this PC.
+1. Download the Windows ZIP and extract both files into a folder you can write to.
+2. Run `Letter.exe` from the extracted folder. Keep `Third-party notices.txt` alongside it. Letter includes the .NET runtime and uses Microsoft Edge WebView2 on Windows 11 x64.
+3. Try the sample mailboxes or [connect your own mail](#connect-hotmail-and-microsoft-365).
 
-On a new PC, download `Letter.update` from the private release, rename it to `Letter.zip` and extract `Letter.exe` and `Third-party notices.txt` into a writable folder. Keep the name `Letter.exe` so updates can replace it in place.
+Downloads and updates work without a GitHub or Microsoft account. To connect live mail in this build, you need a Microsoft application (client) ID and your regular Microsoft sign-in. An organization can share one suitable app registration among its users. Each user authorizes access to their own mailbox.
 
 The first launch shows two sample mailboxes called **Work** and **Personal**. Sample messages are local examples. Sending saves a sample to Sent and never contacts Microsoft. When the first real account connects, the sample mailboxes leave the sidebar. Start any real drafts after connecting.
 
@@ -22,13 +24,19 @@ The first launch shows two sample mailboxes called **Work** and **Personal**. Sa
 
 ## Updating Letter
 
-1. Open **Settings → Updates**. The current version is next to the Letter icon.
-2. Click **Check for updates** to check private GitHub releases and download a newer package. This uses GitHub CLI in its default Windows location, signed in to a GitHub account with access to this repository. The app checks for local updates at startup and every minute without contacting GitHub.
-3. When **Update available** appears in the sidebar, click it to review the release notes. Choose **Restart and update** when convenient. Finish sending or moving messages first. If drafts contain attachments, Letter reminds you to reattach them afterward.
+When Letter opens, it checks a small signed announcement on GitHub. If a newer version is available, an **Update available** notice appears above Settings. Dismiss it for this session or click it to read what changed. In a narrow window, a dot on the folders button indicates an update.
+
+1. Open **Settings → Updates** and select **Check for updates** at any time.
+2. Choose **Download update** when you’re ready. You can keep reading while it downloads.
+3. When the notice changes to **Update ready**, choose **Restart and update**. Finish sending or moving messages first. If drafts contain attachments, Letter reminds you to reattach them afterward.
+
+The check uses a separate connection to the public release. It sends no mailbox identifiers, access tokens, or mail content. GitHub CLI is unnecessary. Letter also detects local signed packages in its folder.
 
 Letter saves draft text and preferences before closing. The updater checks the release signature and file hashes, waits for Letter to exit, and restarts it at the same path. If the new app fails to launch or exits before opening, the updater attempts to restore the previous version. The last working executable is kept as `Letter.previous` after a successful upgrade. Account sign-ins and mail settings are stored separately.
 
-For a one-time upgrade from a version older than 0.5.0, quit with **Ctrl+Q** or **Quit Letter** in the tray before replacing the executable. Closing the main window leaves it running.
+**Upgrading from 0.5.0** — Download [Letter.update](https://github.com/CyanBalloon/Letter/releases/latest/download/Letter.update) into the same folder as `Letter.exe`. Open **Settings → Updates** and choose **Restart and update**. This works even if the old GitHub CLI check is unavailable.
+
+For a version older than 0.5.0, quit with **Ctrl+Q** or **Quit Letter** in the tray, then replace the two files using the new ZIP. Closing the main window leaves Letter running.
 
 ## Read mail side by side
 
@@ -128,10 +136,11 @@ Closing or minimizing the window leaves Letter running. Click the envelope in th
 
 ## Development
 
-Source is in `ui/` and `desktop/`. The build uses Node 24, .NET 10 SDK and Windows x64. This workspace includes a private SDK in `.tools/dotnet`. On another PC install the .NET 10 SDK and run `npm ci`. Build scripts use the private SDK when present.
+Source is in `ui/` and `desktop/`. The build uses Node 24, .NET 10 SDK and Windows x64. Install the SDK and run `npm ci`. The scripts also support a local SDK in `.tools/dotnet`.
 
 - `npm run desktop` creates a self-contained Windows build in `build/Letter.exe` on first install. For later versions, it stages `build/Letter.update` for the running app. Use `npm version patch --no-git-tag-version` to increment the version before building a new release. Pass short release notes with `npm run desktop -- -Notes "Changes in this release"`.
-- To prepare a private GitHub release, use `npm run desktop -- -PrepareOnly -Notes "Changes in this release"`. Attach `artifacts/release/Letter.update` to the matching stable tag such as `v0.5.0`. Use the same Windows signing account for each release. The build script keeps the ECDSA signing key in Windows under `Letter.Release.1` and embeds the public key in the app. If the signing key is lost, a new chain of trust requires a manual installation.
+- To prepare a public release, run `npm run desktop -- -PrepareOnly -Notes "Changes in this release"`. Attach `Letter-Windows-x64.zip`, `Letter.update` and `Letter.latest.json` from `artifacts/release/` to the matching stable tag, such as `v0.6.0`. Publish all three together and mark the release as latest.
+- Build releases under the same Windows signing account. The ECDSA key stays in the Windows key store under `Letter.Release.1`. Each executable includes the public key and accepts only updates signed with the matching key. Independent builds use a separate key unless built by the same publisher. Losing the signing key requires a fresh installation.
 - Run `dotnet run --project tests/desktop/Letter.Tests.csproj -- --updates` and `npm run test:ui -- tests/updates.spec.ts` for focused update checks after a frontend build.
 - `npm test` builds the frontend, runs the Graph transport and native WebView2 checks and runs the Playwright tests with installed Chrome. These checks use isolated samples and mocked Graph responses. They never sign in to a real mailbox.
 - `npm run dev` runs the browser UI in sample mode only. It stores only browser sample data locally. Microsoft integration is available in the desktop executable.

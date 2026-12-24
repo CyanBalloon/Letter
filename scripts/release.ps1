@@ -7,7 +7,7 @@ function Open-LetterSigningKey {
     return [System.Security.Cryptography.CngKey]::Create([System.Security.Cryptography.CngAlgorithm]::ECDsaP256, $name)
 }
 
-function New-LetterPackage([string] $Release, [string] $Destination, [string] $Notes) {
+function New-LetterPackage([string] $Release, [string] $Destination, [string] $Notes, [switch] $PublicAssets) {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $exe = Join-Path $Release 'Letter.exe'
@@ -45,6 +45,25 @@ function New-LetterPackage([string] $Release, [string] $Destination, [string] $N
             [IO.File]::Replace($temporary, $Destination, [NullString]::Value)
         } else { [IO.File]::Move($temporary, $Destination) }
     } finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
+    if ($PublicAssets) {
+        # Reuse the exact signed message from the update archive. Opening
+        # Letter only downloads this small announcement, never the full app.
+        $announcement = [ordered]@{
+            data = [Convert]::ToBase64String($json)
+            signature = [Convert]::ToBase64String($signature)
+        } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText((Join-Path $Release 'Letter.latest.json'), $announcement, [Text.UTF8Encoding]::new($false))
+        $download = Join-Path $Release 'Letter-Windows-x64.zip'
+        $stream = [IO.File]::Open($download, [IO.FileMode]::Create, [IO.FileAccess]::Write)
+        try {
+            $portable = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
+            try {
+                foreach ($file in @($exe, $notices)) {
+                    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($portable, $file, [IO.Path]::GetFileName($file), $store)
+                }
+            } finally { $portable.Dispose() }
+        } finally { $stream.Dispose() }
+    }
 }
 
 function Publish-LetterBuild([string] $Release, [string] $Install, [string] $Notes) {

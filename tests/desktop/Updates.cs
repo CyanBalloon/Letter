@@ -8,6 +8,12 @@ namespace LetterChecks;
 
 internal static partial class Tests
 {
+    private sealed class UpdateServer(Func<HttpRequestMessage,HttpResponseMessage> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(send(request));
+    }
+
     static void TestUpdates()
     {
         var root = Directory.CreateTempSubdirectory("Letter.Tests.").FullName;
@@ -46,7 +52,8 @@ internal static partial class Tests
                 catch (LetterException ex) { Check(ex.Code=="update", description); }
             }
 
-            var valid = new UpdatePackage(Package("valid"), publicKey);
+            var validPath = Package("valid");
+            var valid = new UpdatePackage(validPath, publicKey);
             Check(valid.Inspect(current) == null && valid.Inspect(new Version(99, 0, 0)) == null, "reject reinstall and downgrade");
             Check(valid.Inspect(older)?.Notes == "Release notes", "signed release notes");
             var stage = Dir("stage");
@@ -55,6 +62,49 @@ internal static partial class Tests
             Rejected(()=>valid.Inspect(older, Dir("stale"), "0.1.2"), "release changed after check");
             Rejected(()=>new UpdatePackage(Package("bad-signer", wrongKey:true), publicKey).Inspect(older), "wrong signing key");
             Rejected(()=>new UpdatePackage(Package("damaged", damagePayload:true), publicKey).Inspect(older, Dir("damaged-output")), "damaged executable");
+
+            var notice = JsonSerializer.SerializeToUtf8Bytes(release, Wire.Json);
+            var signature = signer.SignData(notice, HashAlgorithmName.SHA256);
+            var announcement = JsonSerializer.SerializeToUtf8Bytes(new { data = notice, signature });
+            var changed = JsonSerializer.SerializeToUtf8Bytes(release with {Notes="Untrusted message"}, Wire.Json);
+            Rejected(()=>UpdatePackage.ReadAnnouncement(JsonSerializer.SerializeToUtf8Bytes(new {data=changed, signature}), publicKey),
+                "unverified release notes never reach the reader");
+            int checks=0, downloads=0;
+            var directory=Dir("public");
+            var payload=File.ReadAllBytes(Path.Combine(root,"damaged"));
+            bool badRedirect=false;
+            using var client=new HttpClient(new UpdateServer(request=>
+            {
+                Check(request.Headers.Authorization==null && !request.Headers.Contains("Cookie") && request.RequestUri?.Scheme=="https",
+                    "public update requests have no credentials");
+                if (request.RequestUri!.AbsolutePath.EndsWith("/latest/download/Letter.latest.json"))
+                {
+                    checks++;
+                    return new HttpResponseMessage(System.Net.HttpStatusCode.Redirect) { Headers =
+                        { Location=new Uri(badRedirect ? "https://example.invalid/notice" : "https://release-assets.githubusercontent.com/notice") } };
+                }
+                if (request.RequestUri.Host=="release-assets.githubusercontent.com")
+                    return new HttpResponseMessage { Content=new ByteArrayContent(announcement) };
+                Check(request.RequestUri.AbsolutePath=="/CyanBalloon/Letter/releases/download/v"+current+"/Letter.update",
+                    "only fetch the release version from the signed notice");
+                downloads++;
+                return new HttpResponseMessage { Content=new ByteArrayContent(payload) };
+            }));
+            var updater=new AppUpdates(client,directory,older,publicKey);
+            UpdateStatus Poll(bool online)=>updater.Check(online,default).GetAwaiter().GetResult();
+            UpdateStatus Download()=>updater.Download(current.ToString(),default).GetAwaiter().GetResult();
+            Check(Poll(true) is {Ready:false,Problem:null} info && info.Available==current.ToString()
+                && Poll(false)==info && checks==1 && downloads==0, "announcement only on launch and local polling keeps the notice");
+            Rejected(()=>Download(), "damaged download rejected");
+            Check(!Directory.EnumerateFiles(directory).Any(), "no partial package left for installation");
+            payload=File.ReadAllBytes(validPath);
+            Check(Download().Ready && Poll(false).Ready && downloads==2, "explicit download verified and available to install offline");
+            badRedirect=true;
+            Check(Poll(true) is {Ready:true,Problem:not null} && downloads==2, "untrusted redirect rejected while local package remains usable");
+            badRedirect=false;
+            var updated = new AppUpdates(client,directory,current,publicKey);
+            Check(updated.Check(true,default).GetAwaiter().GetResult() is {Available:null,Problem:null} && downloads==2,
+                "installed release has no announcement or download");
 
             var target = Path.Combine(root, "Letter.exe");
             var next = Path.Combine(stage, "incoming");

@@ -240,6 +240,7 @@ impl Client {
     fn scope(job: &Value) -> String {
         match s(job, "op") {
             "folders" => format!("folders-{}", s(job, "account")),
+            "imageRule" => format!("imageRule-{}", s(job, "account")),
             "poll" | "list" | "more" => "page".into(),
             "read" | "pictures" | "progress" | "resetReader" => "reader".into(),
             "update" | "move" => "change".into(),
@@ -287,7 +288,13 @@ impl Client {
         self.ui.set_drawer(false);
         self.ui.set_settings_visible(matches!(
             panel,
-            "settings" | "signatures" | "appearance" | "favorites" | "shortcuts" | "updates"
+            "settings"
+                | "signatures"
+                | "appearance"
+                | "favorites"
+                | "shortcuts"
+                | "updates"
+                | "images"
         ));
         if panel != "link" {
             self.link.clear();
@@ -577,6 +584,10 @@ impl Client {
                 }
                 return;
             }
+            "imageRule" if matches!(self.ui.get_panel().as_str(), "images" | "privacy") => {
+                self.ui.set_error(error.into());
+                return;
+            }
             "health" => {
                 self.ui.set_tunnel(false);
                 return;
@@ -595,7 +606,7 @@ impl Client {
         let op = s(&event, "op");
         let key = s(&event, "key");
         match op {
-            "folders" => {
+            "folders" | "imageRule" => {
                 if !self.accounts.iter().any(|a| s(a, "id") == account) {
                     return;
                 }
@@ -657,6 +668,7 @@ impl Client {
                 }
             }
             "folders" => self.tree_ready(account, value),
+            "imageRule" => self.image_rule_changed(account, value),
             "disconnect" => {
                 self.ui.set_deleting(false);
                 self.boot(value["profile"].take());
@@ -686,11 +698,15 @@ impl Client {
                         self.load(true);
                     }
                 }
-                if self.ui.get_ready() && self.ui.get_private_pictures() && !self.ui.get_opening() {
+                if self.ui.get_ready()
+                    && self.ui.get_private_pictures()
+                    && !self.ui.get_opening()
+                    && self.ui.get_image_route() == "vpn"
+                {
                     if flag(&value, "tunnelChanged") {
                         self.load(true);
                     } else if !before && vpn && s(&self.view, "status") == "offline" {
-                        self.load(false);
+                        self.load_images(true, "retry");
                     }
                 }
             }

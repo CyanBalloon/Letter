@@ -11,12 +11,15 @@ internal record Request(long N, string Op, string Account = "", string Folder = 
     string Next = "", int Width = 560, bool Dark = true, string Client = "", bool? Read = null, bool? Flag = null, bool Cached = false,
     Draft? Draft = null, string[]? Files = null, int Index = -1, string Path = "", bool? Compact = null,
     JsonObject? Options = null, string Mode = "new", int Depth = 1, string Filter = "All", string[]? Ids = null, bool Discover = true,
-    bool Images = true, string Display = "formatted", int Size = 18, bool Serif = false, bool Quotes = false, bool Archive = false, string Source = "", string Anchor = "", bool AnchorPinned = false);
+    bool Images = true, string Display = "formatted", int Size = 18, bool Serif = false, bool Quotes = false, bool Archive = false, string Source = "", string Anchor = "", bool AnchorPinned = false,
+    string ImageAction = "");
 
 internal sealed record Draft(string Mode, string Original, string To, string Cc, string Bcc, string Subject, string Text, string ReplyAddress = "", StoredUpload[]? Attachments = null, string Signature = "", bool HadFiles = false, string Folder = "");
 internal sealed record StoredUpload(string Id, long Size, Upload File);
-internal sealed record Prefs(bool Dark = true, bool Compact = true, string Preferred = "", JsonObject? Options = null);
-internal sealed record Loaded(string Account, LetterBody Body, Dictionary<string, string> Pictures, string State, string[]? Attempted = null, object? Tunnel = null);
+internal sealed record Prefs(bool Dark = true, bool Compact = true, string Preferred = "", JsonObject? Options = null,
+    Dictionary<string, string[]>? ImageSenders = null);
+internal sealed record Loaded(string Account, LetterBody Body, Dictionary<string, string> Pictures, string State,
+    string[]? Attempted = null, object? Tunnel = null, string Route = "vpn", bool HasRemote = false);
 
 internal sealed partial class MailEngine
 {
@@ -24,6 +27,7 @@ internal sealed partial class MailEngine
     readonly IAccounts auth;
     readonly Vault vault;
     readonly IImageSource images;
+    readonly IImageSource? direct;
     readonly PictureMemory pictureMemory = new();
     readonly MessageCursors cursors = new();
     readonly CancellationTokenSource lifetime = new();
@@ -43,9 +47,9 @@ internal sealed partial class MailEngine
     readonly Dictionary<string, (string Owner, StoredUpload Item)> staged = new();
     long editing = 0;
     internal static readonly JsonSerializerOptions Json = new(Wire.Json) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    internal MailEngine(HttpClient http, IAccounts auth, Vault vault, IImageSource images, bool samples = false)
+    internal MailEngine(HttpClient http, IAccounts auth, Vault vault, IImageSource images, bool samples = false, IImageSource? direct = null)
     {
-        this.samples = samples; this.http = http; this.auth = auth; this.vault = vault; this.images = images;
+        this.samples = samples; this.http = http; this.auth = auth; this.vault = vault; this.images = images; this.direct = direct;
         var previous = vault.Load<Prefs>("preferences");
         settings = previous ?? new();
         if (settings.Options == null)
@@ -66,7 +70,7 @@ internal sealed partial class MailEngine
     {
         var http = Local.MailHttp();
         var vault = Local.Hybrid;
-        return new(http, new MicrosoftAccounts(vault, Local.Original, http), vault, new PrivateImages(), true);
+        return new(http, new MicrosoftAccounts(vault, Local.Original, http), vault, new PrivateImages(), true, new DirectImages());
     }
     static string Field(string s, int limit = 512) => MailDocument.Clean(s, limit);
     static string Initials(string name)
@@ -110,6 +114,7 @@ internal sealed partial class MailEngine
             accounts = group.Accounts.Select(a => new
             {
                 id = a.Id,
+                imageSenders = ImageSenders(a.Id),
                 address = Field(a.Address),
                 name = Field(Alias(a), 92),
                 initials = Initials(Alias(a))
@@ -170,6 +175,9 @@ internal sealed partial class MailEngine
             scene = doc.Scene(),
             links = doc.Links,
             remote = doc.Remote.Length,
+            imageRoute = loaded.Route,
+            imageSender = SenderForImages(loaded),
+            canLoadDirect = !Demo && direct != null && loaded.HasRemote && loaded.State != "disabled",
             received = loaded.Pictures.Keys.Count(doc.Remote.Contains),
             status,
             doc.Truncated,
@@ -187,7 +195,8 @@ internal sealed partial class MailEngine
     {
         Known(r.Account);
         Loaded? loaded;
-        lock (gate) loaded = r.Cached && current?.Account == r.Account && current.Body.Item.Id == r.Key ? current : null;
+        lock (gate) loaded = r.Cached && SameView(current, r) ? current : null;
+        if (r.ImageAction != "" && loaded == null) throw new LetterException("Open the message again to load images.");
         if (loaded == null)
         {
             var box = await Box(r.Account, ct);
@@ -198,24 +207,24 @@ internal sealed partial class MailEngine
         }
         ct.ThrowIfCancellationRequested();
         var doc = new MailDocument(loaded.Body, r.Dark, r.Width, r.Display, r.Size, r.Serif, r.Quotes);
-        var enabled = !Demo && r.Images && (bool?)settings.Options?["privatePictures"] != false;
         var urls = doc.Remote;
-        if (!enabled) loaded = loaded with { Pictures = new(), State = "disabled", Attempted = null, Tunnel = null };
-        else if (loaded.Tunnel != null && !loaded.Tunnel.Equals(images.Connection))
+        lock (gate)
         {
-            pictureMemory.Clear();
-            loaded = loaded with { Pictures = new(), State = "pending", Attempted = null, Tunnel = null };
+            ct.ThrowIfCancellationRequested();
+            current = loaded = ChooseImages(loaded, r, urls);
         }
-        else if (loaded.State == "disabled" || urls.Any(url => loaded.Attempted?.Contains(url) != true)) loaded = loaded with { State = "pending" };
         if (loaded.Pictures.Count > 0) doc.Add(loaded.Pictures);
         bool need = urls.Length != 0 && loaded.State == "pending";
         string status = urls.Length == 0 ? "none" : loaded.State;
-        lock (gate) { ct.ThrowIfCancellationRequested(); current = loaded; }
-        // Publish the body before even querying the VPN or consulting prior pictures.
+        // Always publish the body before starting any network request for images.
         deliver("read", View(loaded, doc, status));
         if (!need) return;
-        var session = images.Connection;
-        var cached = pictureMemory.Get(r.Account, r.Key, urls, session);
+        ct.ThrowIfCancellationRequested();
+        bool viaVpn = loaded.Route == "vpn";
+        var source = viaVpn ? images : direct!;
+        var session = source.Connection;
+        var cached = viaVpn ? pictureMemory.Get(r.Account, r.Key, urls, session) :
+            loaded.Pictures.Where(pair => urls.Contains(pair.Key)).ToDictionary();
         var missing = urls.Where(url => !cached.ContainsKey(url)).ToArray();
         if (cached.Count > 0 && missing.Length > 0)
         {
@@ -224,31 +233,36 @@ internal sealed partial class MailEngine
         PictureBatch batch;
         try
         {
-            batch = missing.Length == 0 ? new(cached, "ok") : await images.Retrieve(missing, ct, partial =>
+            batch = missing.Length == 0 ? new(cached, "ok") : await source.Retrieve(missing, ct, partial =>
             {
                 ct.ThrowIfCancellationRequested();
-                if (session == null || !session.Equals(images.Connection)) return;
-                var shown = new Dictionary<string, string>(cached);
-                foreach (var pair in partial) shown[pair.Key] = pair.Value;
-                doc.Add(shown); deliver("progress", View(loaded with { Pictures = shown }, doc, "pending"));
+                if (session == null || !session.Equals(source.Connection)) return;
+                var shown = Images.Combine(cached, partial);
+                var progressive = loaded with { Pictures = shown, Tunnel = viaVpn ? session : null };
+                lock (gate) { ct.ThrowIfCancellationRequested(); current = progressive; }
+                doc.Add(shown); deliver("progress", View(progressive, doc, "pending"));
             });
         }
         catch (Exception) when (!ct.IsCancellationRequested) { batch = new([], "error"); }
         ct.ThrowIfCancellationRequested();
         if (batch.State is "ok" or "partial")
         {
-            var after = images.Connection;
+            var after = source.Connection;
             if (session == null || !session.Equals(after)) batch = new([], "offline");
             else
             {
-                if (missing.Length > 0) foreach (var pair in cached) batch.Images[pair.Key] = pair.Value;
-                pictureMemory.Put(r.Account, r.Key, session, batch.Images);
+                if (missing.Length > 0)
+                {
+                    var combined = Images.Combine(cached, batch.Images);
+                    batch = new(combined, combined.Count == urls.Length ? "ok" : "partial");
+                }
+                if (viaVpn) pictureMemory.Put(r.Account, r.Key, session, batch.Images);
             }
         }
-        else batch = new([], batch.State);
+        else batch = !viaVpn && cached.Count != 0 ? new(cached, "partial") : new([], batch.State);
         // Do not leave a partial delivery in the scene after a disconnect.
         doc.Add(batch.Images);
-        loaded = loaded with { Pictures = batch.Images, State = batch.State, Attempted = urls, Tunnel = batch.Images.Count > 0 ? session : null };
+        loaded = loaded with { Pictures = batch.Images, State = batch.State, Attempted = urls, Tunnel = viaVpn && batch.Images.Count > 0 ? session : null };
         lock (gate) { ct.ThrowIfCancellationRequested(); current = loaded; }
         deliver("pictures", View(loaded, doc, batch.State));
     }
@@ -373,12 +387,19 @@ internal sealed partial class MailEngine
                     if (changed || session == null) pictureMemory.Clear();
                     ok(r.Op, new { vpn = session != null, tunnelChanged = changed, systemDark = Workspace.SystemDark() }); return;
                 }
+            case "imageRule":
+                ok(r.Op, ChangeImageRule(r));
+                return;
             case "prefs":
                 if (!string.IsNullOrEmpty(r.Account)) Known(r.Account);
                 lock (gate)
                 {
-                    settings = new(r.Dark, r.Compact ?? settings.Compact, r.Account, r.Options ?? settings.Options);
-                    if ((bool?)settings.Options?["privatePictures"] == false) pictureMemory.Clear();
+                    settings = settings with { Dark = r.Dark, Compact = r.Compact ?? settings.Compact, Preferred = r.Account, Options = r.Options ?? settings.Options };
+                    if ((bool?)settings.Options?["privatePictures"] == false)
+                    {
+                        pictureMemory.Clear();
+                        if (current != null) ResetImageAccess();
+                    }
                     vault.Save("preferences", settings);
                 }
                 return;
@@ -419,14 +440,18 @@ internal sealed partial class MailEngine
                     {
                         reader?.Cancel(); current = null; listing?.Cancel();
                         ForgetFiles(r.Account);
+                        settings = WithImageSenders(r.Account, []);
                         if (settings.Preferred == r.Account) settings = settings with { Preferred = "" };
                     }
                     bool cleared = true;
                     try
                     {
+                        lock (gate)
+                        {
+                            var clean = (JsonObject)settings.Options!.DeepClone();
+                            Workspace.Remove(clean, r.Account); settings = settings with { Options = clean }; vault.Save("preferences", settings);
+                        }
                         new DraftShelf(vault, r.Account).Clear();
-                        var clean = (JsonObject)settings.Options!.DeepClone();
-                        Workspace.Remove(clean, r.Account); settings = settings with { Options = clean }; vault.Save("preferences", settings);
                     }
                     catch { cleared = false; }
                     if (Demo) SampleMailbox.Prepare(settings.Options!);
@@ -571,7 +596,7 @@ internal sealed partial class MailEngine
             if (r.Op is "read" or "resetReader")
             {
                 reader?.Cancel(); reader = cts;
-                if (!r.Cached) current = null;
+                if (!r.Cached || r.Op == "resetReader") current = null;
             }
             if (r.Op is "list" or "poll" or "more")
             {
@@ -604,7 +629,7 @@ internal sealed partial class MailEngine
             }
         }
         // Cheap persistence tasks keep their order even when the UI exits.
-        if (r.Op is "prefs" or "draft" or "saveDraft" or "discard" or "resetReader" or "cancelLogin") return Execute();
+        if (r.Op is "prefs" or "imageRule" or "draft" or "saveDraft" or "discard" or "resetReader" or "cancelLogin") return Execute();
         return Task.Run(Execute);
     }
     internal void Stop()

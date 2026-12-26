@@ -131,6 +131,23 @@ internal sealed class PrivateImages : IImageSource
 }
 internal static class Images
 {
+    // Retries share a single document budget with pictures already on screen.
+    internal static Dictionary<string, string> Combine(Dictionary<string, string> cached, Dictionary<string, string> incoming)
+    {
+        if (cached.Count == 0) return new(incoming);
+        var result = new Dictionary<string, string>(cached);
+        int left = 8 * 1024 * 1024;
+        foreach (var data in cached.Values)
+        {
+            if (Accept(data, out var size)) left -= size;
+        }
+        foreach (var (url, data) in incoming)
+        {
+            if (Accept(data, out var size) && size <= left && result.TryAdd(url, data)) left -= size;
+        }
+        return result;
+    }
+
     internal static bool Accept(string source, out int bytes)
     {
         bytes = 0;

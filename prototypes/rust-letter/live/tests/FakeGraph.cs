@@ -23,20 +23,26 @@ internal sealed class MockUsers : IAccounts
 }
 internal sealed class MockPictures : IImageSource
 {
-    public bool Available { get; set; } = true;
+    internal Func<bool>? connected;
+    private bool enabled = true;
+    public bool Available { get => enabled && (connected?.Invoke() ?? true); set => enabled = value; }
+    internal TaskCompletionSource? began;
+    internal bool partial;
     internal int count;
     internal string[]? seen;
     internal int delay = 60;
     public async Task<PictureBatch> Retrieve(string[] urls, CancellationToken ct, Action<Dictionary<string, string>>? progress = null)
     {
-        count++; seen = urls;
+        Interlocked.Increment(ref count); seen = urls;
+        began?.TrySetResult();
         await Task.Delay(delay, ct);
         if (!Available) return new([], "offline");
         var file = Path.Combine(Path.GetDirectoryName(typeof(TestHost).Assembly.Location)!, "fixture.jpg");
         if (!File.Exists(file)) return new([], "partial");
         var result = new Dictionary<string, string>();
-        result[urls.Single()] = "data:image/jpeg;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(file, ct));
-        return new(result, "ok");
+        string data = "data:image/jpeg;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(file, ct));
+        foreach (string url in urls.Take(urls.Length - (partial ? 1 : 0))) result[url] = data;
+        return new(result, partial ? "partial" : "ok");
     }
 }
 
@@ -44,6 +50,7 @@ internal sealed class FakeGraph : HttpMessageHandler
 {
     internal int sends = 0, updates = 0, moves = 0, reads = 0;
     internal bool injectStudioArrival;
+    internal string? pictureBody;
     int studioVisits;
     internal string? lastAction, principal, lastSend;
     internal bool fail = false, lost = false, failMove = false, outlookPin = false;
@@ -99,7 +106,7 @@ internal sealed class FakeGraph : HttpMessageHandler
             toRecipients = new[] { ContactFor("Alex", "alex@example.invalid") },
             receivedDateTime = DateTimeOffset.Now.AddHours(n == 13 ? 0 : -n * 3 - 1).ToString("O"),
             bodyPreview = "A message in your mailbox. Open to read the details.",
-            body = n % 2 == 0 ? new { contentType = "html", content = n == 6 ? WideReport : n == 2 ? Weekly : PageHtml } : new { contentType = "text", content = n == 3 ? "Review the photos<https://example.invalid/photos?item=123>\n\nOn Sunday Noah wrote:\nDid you see the album?" : "Hi Alex,\n\nAre you still free on Saturday? We could meet at the café near the park, then walk over to the exhibition.\n\nMaya" },
+            body = n % 2 == 0 ? new { contentType = "html", content = n == 6 ? WideReport : n == 2 ? Weekly : pictureBody ?? PageHtml } : new { contentType = "text", content = n == 3 ? "Review the photos<https://example.invalid/photos?item=123>\n\nOn Sunday Noah wrote:\nDid you see the album?" : "Hi Alex,\n\nAre you still free on Saturday? We could meet at the café near the park, then walk over to the exhibition.\n\nMaya" },
             isRead = state.Item1,
             flag = new { flagStatus = state.Item2 ? "flagged" : "notFlagged" },
             hasAttachments = n == 1,

@@ -31,7 +31,13 @@ The first build restores locked Cargo and NuGet dependencies. Quit Hybrid with *
 
 Sample mailboxes work offline. For real mail, open **Settings → Accounts**, add the account and sign in with Microsoft. If prompted, use your existing public application (client) ID from [the Microsoft registration](README.md#connect-hotmail-and-microsoft-365). An existing Letter profile on that PC can be imported automatically. Mail syncs from Microsoft after sign-in. Git leaves sign-ins, local drafts, preferences, Windows-protected data and signing keys on the original PC.
 
-External images stay paused without the verified helper and a supported ExpressVPN connection. Text and embedded images work independently. To build the optional helper from the repository root, use the tested .NET SDK and run
+External images use the VPN by default. Without the verified helper and a supported ExpressVPN connection, automatic loading pauses. Text and embedded images work independently.
+
+- **Load images** uses your normal connection for the open email only. Switching messages or reopening that email restores VPN-only loading.
+- To remember an exception, use the arrow next to **Load images** or **More actions → External images** and turn on **Always show images from this sender**. This allows direct loading for the exact address in that account, even with the VPN off. Direct requests may reveal your IP address.
+- Remove saved permissions or block all remote images under **Settings → Images**. These choices stay local to this PC. See the [Hybrid reader guide](prototypes/rust-letter/live/README.md) for details.
+
+To build the optional VPN helper from the repository root, use the tested .NET SDK and run
 
 ```powershell
 & '.\prototypes\rust-letter\live\build-windows.ps1' -WithImageWorker
@@ -39,7 +45,7 @@ External images stay paused without the verified helper and a supported ExpressV
 
 The script compares the result with the SHA-256 pinned in [PrivateImages.cs](prototypes/rust-letter/live/mail/PrivateImages.cs). Only use a build that prints **Verified image worker**. If it differs, check the SDK version and leave external images paused. The helper is staged in `artifacts\hybrid-parity\image-worker`. The script leaves installations and VPN rules alone.
 
-On a new PC, place the verified `Letter.Images.exe` at `C:\Letter\Letter.Images.exe` and configure ExpressVPN to route that executable through the VPN before enabling remote pictures. If the matching helper is already installed, keep it. There is no direct image fallback.
+On a new PC, place the verified `Letter.Images.exe` at `C:\Letter\Letter.Images.exe` and configure ExpressVPN to route that executable through the VPN. If the matching helper is already installed, keep it. A failed VPN request never falls back to direct networking.
 
 ## Test with simulated mail
 

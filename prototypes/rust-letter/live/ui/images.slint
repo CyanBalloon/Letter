@@ -1,0 +1,73 @@
+import {Theme, Label, Icon, Tool, Button, Rule, Toggle, PopupCard, Hint} from "common.slint";
+
+export component ImageBar inherits Rectangle {
+    in property<string> alert;
+    in property<string> route;
+    in property<bool> busy;
+    height:58px;border-radius:9px;background:Theme.side;
+    private property<bool> wide:self.width>=410px;
+    private property<length> start:wide?42px:12px;
+    if root.wide: Icon{x:14px;y:20px;width:18px;glyph:"shield";hue:root.route=="vpn"?Theme.green:Theme.tone;}
+    Label{x:root.start;y:9px;width:load.x - self.x - 10px;height:20px;font-size:13px;
+        font-family:"Letter Medium";text:root.alert;}
+    Label{x:root.start;y:29px;width:load.x - self.x - 10px;height:20px;font-size:12px;color:Theme.dim;
+        text:root.route=="sender"?"Direct for this sender":root.route=="once"?"Direct for this email":"Load directly this time";}
+    load:=Button{x:options.x - self.width - 4px;y:12px;height:34px;
+        text:root.route=="vpn"?"Load images":"Retry images";primary:true;enabled:!root.busy;
+        command:root.route=="vpn"?"load-images":"retry-images";
+        Tooltip{Hint{caption:root.route=="vpn"?"Use your normal connection for this email only":"Try missing images again";}}}
+    options:=Tool{x:parent.width - 41px;y:12px;glyph:"down";size:15px;command:"privacy";hint:"Image options for this sender";tab-stop:true;}
+}
+
+export component ImagePrivacy inherits PopupCard {
+    in property<bool> demo;
+    in property<bool> enabled;
+    in property<bool> tunnel;
+    in property<bool> available;
+    in property<bool> missing;
+    in property<string> sender;
+    in property<string> route;
+    in property<string> error;
+    private property<bool> show-sender:available && sender!="";
+    private property<bool> vpn:route=="vpn";
+    private property<bool> saved:route=="sender";
+    private property<length> inner:self.width - 52px;
+    width:532px;
+    height:footer.y + 64px;
+    border-radius:14px;
+    Label{x:26px;y:17px;height:44px;width:parent.width - 94px;font-family:"Letter Serif";font-size:27px;text:"External images";}
+    Tool{x:parent.width - 52px;y:19px;glyph:"close";hint:"Close";command:"cancel";}
+    Icon{x:26px;y:77px;width:18px;glyph:"shield";hue:root.vpn && root.tunnel && root.enabled ? Theme.green:Theme.tone;}
+    Label{x:54px;y:71px;width:root.inner - 28px;height:30px;font-family:"Letter Medium";
+        text:root.demo?"Sample inbox":!root.enabled?"External images are off":root.saved?"Direct loading for this sender":
+            !root.vpn?"Direct loading for this email":root.tunnel?"VPN connected":"VPN unavailable";}
+    note:=Label{x:26px;y:107px;width:root.inner;height:self.preferred-height;wrap:word-wrap;color:Theme.dim;
+        text:root.demo?"External images stay off in sample mail.":
+            !root.enabled?"To load external images, turn them on in Settings → Images.":
+            (root.saved?"Messages from this address can load images directly, even with the VPN off.":
+            !root.vpn?"Direct access ends when you leave this email. Other messages use the VPN by default.":
+            "Letter uses the VPN by default. Choose “Load images” to use your normal connection for this email only.") +
+            "\n\nDirect requests may reveal your IP address. Unique image links can tell a sender you opened the email, even over a VPN.";}
+    rule-box:=Rectangle {
+        x:26px;y:note.y + note.height + 20px;width:root.inner;
+        height:root.show-sender?address.y + address.height + 36px:0px;
+        visible:root.show-sender;
+        Rule{x:0;y:0;width:parent.width;}
+        Toggle{x:0;y:8px;width:parent.width;text:"Always show images from this sender";value:root.saved;
+            command:root.saved?"forget-images":"allow-images";}
+        address:=Label{x:0;y:50px;width:parent.width;height:self.preferred-height;wrap:char-wrap;text:root.sender;color:Theme.dim;font-size:13px;}
+        Label{x:0;y:address.y + address.height + 3px;width:parent.width;height:20px;
+            text:"When enabled, this address can load images without the VPN.";color:Theme.dim;font-size:12px;}
+        Rule{x:0;y:parent.height - 1px;width:parent.width;}
+    }
+    message:=Label{x:26px;y:rule-box.y + rule-box.height;width:root.inner;height:root.error==""?0px:40px;
+        font-size:12px;wrap:word-wrap;color:Theme.warn;text:root.error;}
+    footer:=Rectangle{
+        x:26px;y:message.y + message.height + (root.show-sender?20px:4px);width:root.inner;height:38px;
+        Button{x:0;y:0;text:"Settings";command:"images";quiet:true;}
+        if root.available && root.missing && root.vpn: Button{x:parent.width - self.width - 135px;y:0;text:"Retry VPN";command:"retry-images";}
+        if root.available && root.missing: Button{x:parent.width - self.width;y:0;width:125px;
+            text:root.vpn?"Load images":"Retry images";command:root.vpn?"load-images":"retry-images";primary:true;}
+        if !root.available || !root.missing: Button{x:parent.width - self.width;y:0;text:"Done";command:"cancel";primary:true;}
+    }
+}

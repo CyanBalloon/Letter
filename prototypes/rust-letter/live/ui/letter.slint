@@ -4,6 +4,7 @@ import "../../assets/fonts/newsreader-500.ttf";
 
 import {Message, BoxEntry, FileRow, IdentityRow, NamedOption, HitBox, Theme, Label, Caption, Icon, Tool, Button, FolderRow, Rule, InputLine, Toggle, MenuItem, PopupCard, Hint, ScrollRail} from "common.slint";
 import { Settings } from "settings.slint";
+import { ImageBar, ImagePrivacy } from "images.slint";
 export { Theme }
 export component LetterWindow inherits Window {
     in property <[Message]> rows;
@@ -75,6 +76,13 @@ export component LetterWindow inherits Window {
     in property <string> panel;
     in property <string> status;
     in property <string> image-note;
+    in property <string> image-alert;
+    in property <string> image-route;
+    in property <string> image-sender;
+    in property <[string]> image-senders;
+    in property <bool> can-load-direct;
+    in property <bool> images-missing;
+    private property<bool> direct-view:root.ready && root.can-load-direct && root.image-route!="vpn";
     in property <string> notice;
     in property <string> error;
     in property <string> addressee;
@@ -441,9 +449,13 @@ export component LetterWindow inherits Window {
                 }
                 Rule {x:0;width:parent.width;y:parent.height - 1px;}
             }
+            if root.image-alert!="" : ImageBar {
+                x:head.x;y:head.height + 14px;width:head.width;
+                alert:root.image-alert;route:root.image-route;busy:root.opening;
+            }
             rich := Rectangle {
                 clip:true;
-                width:min(740px,head.width);background:root.raw-paper ? #ffffff : transparent;x:round((reader.width - self.width) / 2px) * 1px;y:head.height + 31px;
+                width:min(740px,head.width);background:root.raw-paper ? #ffffff : transparent;x:round((reader.width - self.width) / 2px) * 1px;y:head.height + (root.image-alert==""?31px:94px);
                 height:root.waiting || root.failed ? 170px : root.document-height * 1px;
                 if !root.waiting && !root.failed && root.document-height > 0 : Image {
                     x:0;y:root.strip-top * 1px;width:parent.width;height:root.strip-height * 1px;
@@ -566,9 +578,9 @@ export component LetterWindow inherits Window {
             Tool{x:parent.width - 34px;y:0;height:32px;glyph:"close";command:"hide-update";hint:"Dismiss update";size:14px;}
         }
         Rectangle{x:11px;y:parent.height - 108px;width:parent.width - 22px;height:31px;border-radius:7px;background:privacy-click.has-hover?Theme.hover:transparent;
-            Icon{x:12px;y:8px;width:15px;glyph:"shield";hue:root.tunnel&&root.private-pictures?Theme.green:Theme.tone;}
-            Label{x:36px;y:0;width:parent.width - 43px;height:parent.height;font-size:12px;color:!root.tunnel&&root.private-pictures&&!root.demo?Theme.warn:Theme.dim;
-                text:root.demo?"Sample inbox":!root.private-pictures?"External images off":root.tunnel?"Images via VPN":"Images paused";}
+            Icon{x:12px;y:8px;width:15px;glyph:"shield";hue:root.tunnel&&root.private-pictures&&!root.direct-view?Theme.green:Theme.tone;}
+            Label{x:36px;y:0;width:parent.width - 43px;height:parent.height;font-size:12px;color:(!root.tunnel||root.direct-view)&&root.private-pictures&&!root.demo?Theme.warn:Theme.dim;
+                text:root.demo?"Sample inbox":!root.private-pictures?"External images off":root.direct-view?(root.image-route=="once"?"Direct · this email":"Direct · this sender"):root.tunnel?"Images via VPN":"Images paused";}
             privacy-click:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("privacy");}}
         }
         Rectangle{x:11px;y:parent.height - 69px;width:parent.width - 95px;height:52px;border-radius:8px;background:profile-click.has-hover?Theme.hover:transparent;
@@ -644,24 +656,26 @@ export component LetterWindow inherits Window {
         Button {x:26px;y:parent.height - 62px;text:"Cancel";command:"cancel";enabled:!root.deleting;}
         Button {x:parent.width - self.width - 26px;y:parent.height - 62px;text:"Disconnect";command:"confirm-disconnect";enabled:!root.deleting;}
     }
-    if root.panel=="privacy" || root.panel=="link" || root.panel=="details" : Rectangle {
+    if root.panel=="privacy" : ImagePrivacy {
+        demo:root.demo;enabled:root.private-pictures;tunnel:root.tunnel;
+        available:root.ready && root.can-load-direct;missing:root.images-missing;
+        route:root.direct-view?root.image-route:"vpn";sender:root.image-sender;error:root.error;
+    }
+    if root.panel=="link" || root.panel=="details" : Rectangle {
         width:536px;height:root.panel=="details" ? 385px : 314px;
         background:Theme.paper;border-radius:14px;
         TouchArea {}
         Label {x:26px;y:17px;height:44px;width:parent.width - 94px;font-family:"Letter Serif";font-size:27px;
-            text:root.panel=="details" ? "Message details" : root.panel=="link" ? "Open in your browser?" : "External images";}
+            text:root.panel=="details" ? "Message details" : "Open in your browser?";}
         Tool {x:parent.width - 52px;y:19px;glyph:"close";hint:"Close";command:"cancel";}
         info-scroll := Flickable {
             x:26px;y:72px;width:parent.width - 52px;height:parent.height - self.y - 78px;
             content-width:self.width;content-height:max(self.height,info.preferred-height + 3px);
             info := Text { x:0;y:0;width:info-scroll.width;height:self.preferred-height;font-size:14px;color:Theme.ink;wrap:word-wrap;
                 text:root.panel=="details" ? "From     " + root.mail.sender + "  <" + root.mail.from + ">\n\n" + root.addressee :
-                    root.panel=="link" ? root.link-host + "\n\nYour browser uses its own network settings.\n\n" + root.link-preview :
-                    (root.demo?"Images are disabled in the sample inbox.":!root.private-pictures?"External images are turned off.":root.tunnel ? "ExpressVPN is connected." : "External images are paused.") +
-                    "\n\nLetter fetches external images only over the ExpressVPN tunnel. If it disconnects, there is no direct fallback. Senders may still recognize unique image links.\n\nMicrosoft mail sync uses your normal connection."; }
+                    root.link-host + "\n\nYour browser uses its own network settings.\n\n" + root.link-preview; }
         }
         if root.panel=="link" : Button {x:26px;y:parent.height - 61px;text:"Cancel";command:"cancel";}
-        if root.panel=="privacy" && root.ready && root.private-pictures && !root.demo : Button {x:26px;y:parent.height - 61px;text:"Retry images";command:"retry";}
         Button {x:parent.width - self.width - 26px;y:parent.height - 61px;text:root.panel=="link" ? "Open link" : "Done";command:root.panel=="link" ? "open-link":"cancel";primary:true;}
     }
     if root.panel=="filters" : PopupCard {
@@ -670,7 +684,7 @@ export component LetterWindow inherits Window {
             x:7px;y:7px + i * 36px;width:182px;text:filter-name;shortcut:i==1?"Shift+U":"";chosen:root.filter==filter-name;command:"filter:" + filter-name;}
     }
     if root.panel=="more-actions" : PopupCard {
-        x:min(root.width - self.width - 14px,pane.x + pane.start + 177px);y:56px;width:274px;height:446px;
+        x:min(root.width - self.width - 14px,pane.x + pane.start + 177px);y:56px;width:274px;height:482px;
         MenuItem{x:7px;y:7px;width:260px;glyph:"reply";text:"Reply";shortcut:"R";command:"reply";enabled:root.ready&&!root.draft-mail;}
         MenuItem{x:7px;y:43px;width:260px;glyph:"reply-all";text:"Reply all";shortcut:"Shift+R";command:"replyAll";enabled:root.ready&&!root.draft-mail;}
         MenuItem{x:7px;y:79px;width:260px;glyph:"forward";text:"Forward";shortcut:"Shift+F";command:"forward";enabled:root.ready&&!root.draft-mail;}
@@ -683,6 +697,7 @@ export component LetterWindow inherits Window {
         MenuItem{x:7px;y:331px;width:260px;glyph:"copy";text:"Select or copy text";command:"copy-body";enabled:root.ready;}
         MenuItem{x:7px;y:367px;width:260px;glyph:"refresh";text:"Refresh folder";shortcut:"F5";command:"refresh";enabled:!root.busy;}
         MenuItem{x:7px;y:403px;width:260px;glyph:"external";text:"Open in Outlook";command:"outlook";enabled:root.has-outlook;}
+        MenuItem{x:7px;y:439px;width:260px;glyph:"shield";text:"External images";command:"privacy";}
     }
     if root.panel=="connect" : PopupCard {
         width:510px;height:root.has-client ? 291px:405px;border-radius:14px;
@@ -699,6 +714,7 @@ export component LetterWindow inherits Window {
     if root.settings-visible : Settings {
         width:min(810px,root.width - 38px);height:min(644px,root.height - 32px);
         tab:root.panel;caption:root.account-caption;accounts:root.accounts;account-index:root.manage-index;
+        image-senders:root.image-senders;
         favorites:root.managed-pins;others:root.manage-folders;signs:root.signature-items;
         edit-sign:root.editing-signature;sign-index:root.sig-index;default-sign:root.signature-default;
         sig-title<=>root.signature-title;sig-text<=>root.signature-text;alias-value<=>root.alias-value;

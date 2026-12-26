@@ -17,6 +17,11 @@ impl Client {
         self.reflow.stop();
         self.scene_width = 0;
         self.ui.set_image_note("".into());
+        self.ui.set_image_route("vpn".into());
+        self.ui.set_image_sender("".into());
+        self.ui.set_image_alert("".into());
+        self.ui.set_can_load_direct(false);
+        self.ui.set_images_missing(false);
         self.ui.set_addressee("".into());
     }
     pub(super) fn unselect(&mut self) {
@@ -41,7 +46,7 @@ impl Client {
         self.ui.set_hide_list(false);
         if matches!(
             self.ui.get_panel().as_str(),
-            "link" | "details" | "copy" | "move" | "more-actions"
+            "link" | "details" | "copy" | "move" | "more-actions" | "privacy"
         ) {
             self.popup("");
         }
@@ -80,6 +85,9 @@ impl Client {
         self.load(false);
     }
     pub(super) fn load(&mut self, cached: bool) {
+        self.load_images(cached, "");
+    }
+    pub(super) fn load_images(&mut self, cached: bool, action: &str) {
         if self.selected.is_empty() {
             return;
         }
@@ -89,7 +97,7 @@ impl Client {
             self.ui.set_waiting(true);
         }
         self.scene_width = self.ui.get_reader_width().clamp(260, 740);
-        self.request(json!({"op":"read","key":self.selected,"cached":cached,
+        self.request(json!({"op":"read","key":self.selected,"cached":cached,"imageAction":action,
             "width":self.scene_width,"images":self.ui.get_private_pictures(),"display":self.ui.get_display_mode().as_str(),
             "size":self.ui.get_font_size_pref(),"serif":self.ui.get_serif(),"quotes":self.ui.get_quotes(),"dark":self.ui.global::<Theme>().get_night()}));
     }
@@ -120,6 +128,30 @@ impl Client {
             _ => String::new(),
         };
         let state = s(&v, "status");
+        let route = s(&v, "imageRoute");
+        let via_vpn = route == "vpn";
+        let can_load = flag(&v, "canLoadDirect");
+        let missing = num(&v, "remote") > num(&v, "received");
+        self.ui.set_image_route(route.into());
+        self.ui.set_image_sender(s(&v, "imageSender").into());
+        self.ui.set_can_load_direct(can_load);
+        self.ui.set_images_missing(missing);
+        let alert = match state {
+            "offline" | "helper" => "Images paused".to_owned(),
+            "none" | "disabled" | "pending" | "ok" => String::new(),
+            _ if num(&v, "received") > 0 => format!(
+                "{} of {} images loaded",
+                num(&v, "received"),
+                num(&v, "remote")
+            ),
+            _ => "Images unavailable".to_owned(),
+        };
+        let show_alert = missing && can_load && !alert.is_empty();
+        self.ui.set_image_alert(if show_alert {
+            alert.into()
+        } else {
+            SharedString::new()
+        });
         let note = match state {
             "offline" => {
                 self.ui.set_tunnel(false);
@@ -130,22 +162,25 @@ impl Client {
                 "Image protection is unavailable. External images are paused.".to_string()
             }
             "disabled" => "External images are off in Settings.".into(),
+            "pending" if !via_vpn => "Loading images directly…".to_string(),
             "pending" => "Loading images over VPN…".to_string(),
             "partial" => format!(
-                "{} of {} external images loaded over VPN.",
+                "{} of {} external images loaded.",
                 num(&v, "received"),
                 num(&v, "remote")
             ),
             "none" | "ok" => String::new(),
             _ => "Some external images could not be loaded.".to_string(),
         };
-        if matches!(state, "ok" | "partial") {
+        if via_vpn && matches!(state, "ok" | "partial") {
             self.ui.set_tunnel(true);
         }
         self.ui.set_image_note(if flag(&v, "truncated") {
             "This message was shortened for display.".into()
         } else if flag(&v, "missingFiles") {
             "Some attachments are unavailable.".into()
+        } else if show_alert {
+            SharedString::new()
         } else {
             note.into()
         });
@@ -197,6 +232,35 @@ impl Client {
         self.resize_reader();
     }
 
+    pub(super) fn image_rule(&mut self, allow: bool) {
+        if self.ui.get_panel() != "privacy"
+            || !self.ui.get_ready()
+            || !self.ui.get_can_load_direct()
+            || self.ui.get_image_sender().is_empty()
+            || self.ui.get_opening()
+        {
+            return;
+        }
+        self.request(json!({"op":"imageRule","key":self.selected,
+            "query":self.ui.get_image_sender().as_str(),"mode":if allow {"allow"} else {"remove"}}));
+    }
+    pub(super) fn image_rule_changed(&mut self, account: &str, mut value: Value) {
+        if let Some(a) = self.accounts.iter_mut().find(|a| s(a, "id") == account) {
+            a["imageSenders"] = value["senders"].take();
+        }
+        if self.ui.get_panel() == "images" && self.managed() == account {
+            self.set_image_senders();
+        }
+        if self.id == account
+            && self.ui.get_ready()
+            && self.ui.get_image_sender() == s(&value, "address")
+        {
+            if self.ui.get_panel() == "privacy" {
+                self.popup("");
+            }
+            self.load(true);
+        }
+    }
     pub(super) fn render_mode(&mut self, kind: &str) {
         self.popup("");
         if kind == "quotes" {

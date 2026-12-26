@@ -11,7 +11,9 @@ public static class TestHost
     {
         if (Environment.GetEnvironmentVariable("LETTER_READONLY_UI") == "1") return Probe.ReadOnlyUi();
         var path = Path.Combine(Path.GetDirectoryName(typeof(TestHost).Assembly.Location)!, "test-store", Guid.NewGuid().ToString("N"));
-        return new MailEngine(Local.MailHttp(new FakeGraph { injectStudioArrival = true }), new MockUsers(), new Vault(path), new MockPictures());
+        string paused = Path.Combine(Environment.GetEnvironmentVariable("LETTER_TEST_DIR")!, "pause-vpn");
+        var vpn = new MockPictures { connected = () => !File.Exists(paused) };
+        return new MailEngine(Local.MailHttp(new FakeGraph { injectStudioArrival = true }), new MockUsers(), new Vault(path), vpn, direct: new MockPictures());
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int Post(nint pointer, int length, nint output) => MailHost.Bridge(pointer, length, output, ref engine, Mock);
@@ -364,6 +366,7 @@ internal static partial class Checks
             checkImages.Add(new() { [checkImages.Remote[0]] = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB" });
             Verify(checkImages.Count == 1);
             checkImages.Add([]); Verify(checkImages.Count == 0 && !checkImages.Scene().Contains("iVBORw0K"));
+            await ImageChecks(temp);
             await UpdateChecks(temp);
             var app = Guid.NewGuid();
             var src = new Vault(Path.Combine(temp, "source"));

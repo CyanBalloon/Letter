@@ -49,6 +49,16 @@ fn hover(ui: &LetterWindow, x: f32, y: f32) {
             position: slint::LogicalPosition::new(x, y),
         });
 }
+fn tap(ui: &LetterWindow, x: f32, y: f32) {
+    use slint::platform::{PointerEventButton, WindowEvent::*};
+    let position = slint::LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    ui.window().dispatch_event(PointerMoved { position });
+    ui.window()
+        .dispatch_event(PointerPressed { position, button });
+    ui.window()
+        .dispatch_event(PointerReleased { position, button });
+}
 fn readonly() -> Timer {
     let timer = Timer::default();
     let subject = std::env::var("LETTER_TEST_SUBJECT").unwrap_or_default();
@@ -128,7 +138,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
             let mut cell=c.borrow_mut();
             let Some(app)=cell.as_mut()else{return;};
             let ui=app.ui.clone_strong();
-            if clock.elapsed().as_secs()>=38{
+            if clock.elapsed().as_secs()>=52{
                 eprintln!("Timed out at step {}. loading={} busy={} ready={} rows={} folders={} doc={} failed={} error={} notice={} status={} state={}",
                     step.get(),ui.get_loading(),ui.get_busy(),ui.get_ready(),ui.get_rows().row_count(),ui.get_folders().row_count(),
                     ui.get_document_height(),ui.get_failed(),ui.get_error(),ui.get_notice(),ui.get_status(),ui.get_image_note());
@@ -148,6 +158,8 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
             let panel=ui.get_panel();
             let editing=panel=="compose"&&idle;
             let closed=panel.is_empty()&&idle;
+            let rail=if width>=1320.{242.}else if width>=1100.{224.}else if width>=940.{208.}else{0.};
+            let image_right=width-42f32.max((width-rail-940.)/2.);
             let chosen=|label:&str|ui.get_folders().iter().find(|f|f.title==label).unwrap();
             let loc=|kind:&str,f:BoxEntry|format!("{kind}:{}:{}",f.owner,f.idx);
             match i{
@@ -269,6 +281,8 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 41 if panel=="settings"=>{
                     shot("settings");ui.set_alias_value("Travel team".into());app.action("alias-save");assert_eq!(ui.get_user(),"Travel team");
+                    app.action("tab:images");app.action("next-account");assert_eq!(ui.get_manage_index(),1);
+                    app.action("prev-account");assert_eq!(ui.get_manage_index(),0);app.action("tab:settings");
                     ui.set_alias_value("Personal".into());app.action("alias-save");app.action("pref:addresses");app.action("tab:favorites");
                 }
                 42 if panel=="favorites"=>{
@@ -549,7 +563,57 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     app.action("discard");app.action("confirm");
                 }
                 124 if closed&&ui.get_draft_count()==0=>{
-                    fs::write(out.join("passed"),"125 mailbox UI checkpoints, simulated Graph only").unwrap();
+                    fs::write(out.join("pause-vpn"),"fixture disconnected").unwrap();
+                    app.action("dismiss");app.action("open:1");
+                }
+                125 if rendered&&ui.get_image_alert()=="Images paused"=>{
+                    assert_eq!(ui.get_image_route(),"vpn");
+                    assert_eq!(ui.get_image_sender(),"person0@example.invalid");
+                    assert!(!ui.get_tunnel());shot("images-paused");tap(&ui,image_right-24.,269.);
+                }
+                126 if panel=="privacy"=>{
+                    shot("image-options");app.action("cancel");tap(&ui,image_right-100.,269.);
+                }
+                127 if rendered&&ui.get_image_route()=="once"&&!ui.get_images_missing()=>{
+                    assert!(!ui.get_tunnel());assert!(ui.get_image_alert().is_empty());
+                    shot("images-once");app.action("original");
+                }
+                128 if rendered&&ui.get_raw_paper()&&ui.get_image_route()=="once"=>{
+                    app.action("open:9");
+                }
+                129 if rendered&&ui.get_image_alert()=="Images paused"&&ui.get_position()==10=>{
+                    assert_eq!(ui.get_image_sender(),"person0@example.invalid");
+                    assert_eq!(ui.get_image_route(),"vpn");
+                    app.action("more-actions");app.action("privacy");
+                }
+                130 if panel=="privacy"=>tap(&ui,width/2.+220.,height/2.+50.),
+                131 if closed&&rendered&&ui.get_image_route()=="sender"&&!ui.get_images_missing()=>{
+                    assert!(!ui.get_tunnel());app.action("open:1");
+                }
+                132 if rendered&&ui.get_position()==2&&ui.get_image_route()=="sender"&&!ui.get_images_missing()=>{
+                    app.action("privacy");
+                }
+                133 if panel=="privacy"=>{
+                    shot("images-allowed");app.action("images");
+                }
+                134 if panel=="images"&&ui.get_image_senders().row_count()==1=>{
+                    shot("images-settings");app.action("remove-image-sender:0");
+                }
+                135 if panel=="images"&&ui.get_image_senders().row_count()==0=>{
+                    shot("images-empty");
+                }
+                136 if panel=="images"&&ui.get_image_senders().row_count()==0&&ui.get_image_alert()=="Images paused"=>{
+                    assert_eq!(ui.get_image_route(),"vpn");app.action("cancel");app.action("layout-set:side");
+                }
+                137 if rendered&&ui.get_image_alert()=="Images paused"=>{
+                    shot("images-split");app.action("dark");
+                }
+                138 if rendered&&ui.get_image_alert()=="Images paused"=>{
+                    shot("images-dark");fs::remove_file(out.join("pause-vpn")).unwrap();app.action("retry-images");
+                }
+                139 if rendered&&ui.get_image_route()=="vpn"&&!ui.get_images_missing()&&ui.get_tunnel()=>{
+                    assert!(ui.get_image_alert().is_empty());
+                    fs::write(out.join("passed"),"140 mailbox UI checkpoints, simulated Graph only").unwrap();
                     let _=slint::quit_event_loop();
                 }
                 _=>return,

@@ -26,11 +26,25 @@ impl Client {
         self.ui.set_signing(true);
         self.request(json!({"op":"connect","account":self.desk.reconnect,"client":self.ui.get_client_id().trim()}));
     }
+    pub(super) fn set_image_senders(&self) {
+        let senders = self
+            .accounts
+            .get(self.desk.managed)
+            .map(|a| list(&a["imageSenders"]))
+            .unwrap_or_default();
+        self.ui.set_image_senders(model(
+            senders
+                .iter()
+                .filter_map(Value::as_str)
+                .map(SharedString::from),
+        ));
+    }
     pub(super) fn settings(&mut self, panel: &str, account: usize) {
         self.desk.managed = account.min(self.accounts.len().saturating_sub(1));
         let id = self.managed();
         self.popup(panel);
         self.ui.set_manage_index(self.desk.managed as i32);
+        self.set_image_senders();
         self.ui.set_account_caption(if id.is_empty() {
             "No account connected".into()
         } else {
@@ -161,7 +175,13 @@ impl Client {
                 let i=self.accounts.iter().position(|a|s(a,"id")==self.writing.sender).unwrap_or(0);
                 self.settings(if kind=="sender-settings"{"settings"}else{"signatures"},i);
             }
-            "settings"|"signatures"|"appearance"|"favorites"|"shortcuts"|"updates"=>self.settings(kind,self.active_index()),
+            "settings"|"signatures"|"appearance"|"favorites"|"shortcuts"|"updates"|"images"=>self.settings(kind,self.active_index()),
+            "remove-image-sender" if tab=="images" && !account.is_empty()=>{
+                if let Some(address) = self.accounts.get(self.desk.managed)
+                    .and_then(|a|a["imageSenders"].get(index(arg))).and_then(Value::as_str) {
+                    self.request(json!({"op":"imageRule","mode":"remove","account":account,"query":address}));
+                }
+            }
             "next-account"|"prev-account" if !self.accounts.is_empty()=>{
                 let total=self.accounts.len();
                 let offset=if kind=="next-account"{1}else{total-1};

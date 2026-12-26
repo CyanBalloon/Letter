@@ -51,6 +51,7 @@ export component Settings inherits PopupCard {
     in property<int> sign-index;
     in property<bool> addresses;
     in property<bool> private-pictures;
+    in property<[string]> image-senders;
     in property<bool> compact;
     in property<bool> counts;
     in property<bool> mark;
@@ -62,9 +63,9 @@ export component Settings inherits PopupCard {
     in-out property<string> sig-title;
     in-out property<string> sig-text;
     property<length> rail-width:root.width<730px?143px:174px;
-    property<[string]> names:["Accounts","Favorites","Signatures","Appearance","Shortcuts","Updates"];
-    property<[string]> keys:["settings","favorites","signatures","appearance","shortcuts","updates"];
-    property<[string]> icons:["user","star","edit","sun","keyboard","refresh"];
+    property<[string]> names:["Accounts","Favorites","Signatures","Appearance","Images","Shortcuts","Updates"];
+    property<[string]> keys:["settings","favorites","signatures","appearance","images","shortcuts","updates"];
+    property<[string]> icons:["user","star","edit","sun","shield","keyboard","refresh"];
     border-radius:15px;
     Label{x:25px;y:17px;height:43px;width:parent.width - 106px;font-family:"Letter Serif";font-size:28px;text:"Settings";}
     Tool{x:parent.width - 53px;y:18px;glyph:"close";hint:"Close settings (Esc)";command:"cancel";enabled:!root.updating;}
@@ -91,10 +92,27 @@ export component Settings inherits PopupCard {
             Button{x:0;y:202px;text:"Manage signatures";command:"tab:signatures";quiet:true;}
             Rule{x:0;y:255px;width:body-panel.width;}
             Toggle{x:0;y:266px;width:body-panel.width;text:"Show email addresses";value:root.addresses;command:"pref:addresses";}
-            Toggle{x:0;y:310px;width:body-panel.width;text:"Load external images through ExpressVPN";value:root.private-pictures;command:"pref:privatePictures";}
-            Label{x:0;y:356px;height:68px;width:body-panel.width;wrap:word-wrap;font-size:13px;color:Theme.dim;
-                text:"External images load in the background. They stay paused when the tunnel is unavailable. Senders can still recognize unique image links.";}
+            Toggle{x:0;y:310px;width:body-panel.width;text:"Allow external images";value:root.private-pictures;command:"pref:privatePictures";}
+            Button{x:0;y:362px;text:"Manage image permissions";command:"tab:images";}
             if root.demo:Label{x:0;y:432px;height:42px;width:body-panel.width;wrap:word-wrap;font-size:13px;color:Theme.accent;text:"Sample inbox. Connect your Microsoft account to use live mail.";}
+        }
+        if root.tab=="images":SettingsList {
+            x:0;y:0;width:body-panel.width;height:body-panel.height;content-height:310px + max(root.image-senders.length,1)*48px;
+            Toggle{x:0;y:0;width:body-panel.width;text:"Allow external images";value:root.private-pictures;command:"pref:privatePictures";}
+            Label{x:0;y:47px;width:body-panel.width;height:70px;wrap:word-wrap;font-size:13px;color:Theme.dim;
+                text:"All accounts use the VPN by default. Choose “Load images” for direct access in one email. Turning this off blocks external images from all senders.";}
+            Rule{x:0;y:134px;width:body-panel.width;}
+            FieldTitle{x:0;y:149px;width:body-panel.width;text:"Always load directly";}
+            Label{x:0;y:182px;width:body-panel.width;height:46px;wrap:word-wrap;font-size:13px;color:Theme.dim;
+                text:"These addresses can load images without the VPN for the account below. Remove an address to restore VPN-only loading.";}
+            AccountPicker{x:0;y:242px;width:body-panel.width;caption:root.caption;multiple:root.accounts.length>1;}
+            if root.image-senders.length==0:Label{x:0;y:298px;width:body-panel.width;height:42px;text:"No saved senders";color:Theme.dim;font-size:13px;}
+            for sender[i] in root.image-senders:Rectangle {
+                x:0;y:298px + i*48px;width:body-panel.width;height:48px;
+                Label{x:0;y:0;width:parent.width - 100px;height:parent.height;font-size:13px;text:sender;Tooltip{Hint{caption:sender;}}}
+                Button{x:parent.width - self.width;y:7px;height:34px;text:"Remove";command:"remove-image-sender:\{i}";}
+                Rule{x:0;y:parent.height - 1px;width:parent.width;}
+            }
         }
         if root.tab=="appearance":appearance := SettingsList {
             x:0;y:0;width:body-panel.width;height:body-panel.height;content-height:478px - appearance.trim;

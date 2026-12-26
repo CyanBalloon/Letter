@@ -186,7 +186,18 @@ impl Client {
             && !unrelated
             && !matches!(
                 kind,
-                "dismiss" | "save-width" | "download" | "quick" | "reply" | "refresh" | "undo"
+                "dismiss"
+                    | "save-width"
+                    | "download"
+                    | "quick"
+                    | "reply"
+                    | "refresh"
+                    | "undo"
+                    | "privacy"
+                    | "load-images"
+                    | "retry-images"
+                    | "allow-images"
+                    | "forget-images"
             )
         {
             self.finish_then(command);
@@ -236,6 +247,19 @@ impl Client {
                 self.popup(kind);
                 self.request(json!({"op":"health"}));
             }
+            "load-images" | "retry-images"
+                if self.ui.get_ready()
+                    && self.ui.get_can_load_direct()
+                    && self.ui.get_images_missing()
+                    && !self.ui.get_opening()
+                    && matches!(panel.as_str(), "" | "privacy") =>
+            {
+                self.popup("");
+                let direct = kind == "load-images" && self.ui.get_image_route() == "vpn";
+                self.load_images(true, if direct { "once" } else { "retry" });
+            }
+            "allow-images" => self.image_rule(true),
+            "forget-images" => self.image_rule(false),
             "accounts" | "filters" | "more-actions" | "details" => self.popup(kind),
             "refresh" => {
                 if !self.ui.get_busy() {

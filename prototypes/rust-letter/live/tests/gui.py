@@ -9,7 +9,7 @@ def test(executable, output, width, height, scale):
     os.environ.pop("LETTER_READONLY_UI", None)
     os.environ.pop("LETTER_TEST_SUBJECT", None)
     output.mkdir(exist_ok=True, parents=True)
-    for name in ("click","passed"):
+    for name in ("click","passed","pause-vpn"):
         (output/name).unlink(missing_ok=True)
     os.environ.update(LETTER_TEST_DIR=str(output),
         SLINT_SCALE_FACTOR=str(scale),LETTER_TEST_WIDTH=str(width),LETTER_TEST_HEIGHT=str(height))

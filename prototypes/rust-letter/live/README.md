@@ -1,4 +1,4 @@
-# Letter Hybrid 0.3.0 for Windows
+# Letter Hybrid 0.3.1 for Windows
 
 To work on Hybrid on a new PC, follow the [Windows setup and build guide](../../../HYBRID.md).
 
@@ -59,8 +59,12 @@ Close or minimize to keep the app in the Windows tray. Click the tray icon or la
 
 - Rust runs the Slint interface. A Qt Gui worker draws mail. The .NET 10 mailbox component runs in-process using the existing MSAL, Graph and protected storage code. It keeps its profile under `%LOCALAPPDATA%\LetterHybrid`. It reads the original `%LOCALAPPDATA%\LetterMail` profile for import and never writes it.
 - The reader has no script engine or network URL loader. It accepts restricted drawing instructions and local raster images. Embedded pictures and text appear independently of external requests.
-- **Settings → Accounts → Load external images through ExpressVPN** controls all accounts. The hybrid checks the pinned helper at `C:\Letter\Letter.Images.exe`, preserving its existing ExpressVPN routing. Only that worker can fetch remote message pictures. When it is missing or changed, the tunnel is unavailable, or the session changes, remote images stay blocked. There is no direct retry. The hybrid never installs or repairs the original helper.
-- Up to 20 eligible HTTPS images are requested asynchronously. The in-memory image cache is scoped to the account, message and tunnel for up to 15 minutes. Switching messages cancels outstanding requests. Small tracking images, blocked sources, redirects and unsupported content can be absent. Senders can still recognize a unique URL. Turn the option off to prevent external image requests. Sample mail stays offline.
+- **VPN by default.** Each message opens immediately. Letter requests up to 20 eligible external images in the background through the verified ExpressVPN worker at `C:\Letter\Letter.Images.exe`. If the worker or tunnel is unavailable, images pause. A failed VPN request never triggers a direct request.
+- **Load images** uses your normal connection for missing images in the open email. It works with the VPN off. The choice lasts through layout and color changes and ends when you leave the message. Opening any other email, even from the same sender, goes back to the default. Reopening the first email also resets the choice.
+- **Always show images from this sender** is a separate switch. Open the arrow beside **Load images**, the sidebar image status, or **More actions → External images**. Turning the switch on allows direct loading for the displayed From address in this receiving account, including after restart. A matching address alone does not verify the sender’s identity. Turn the switch off or remove the address under **Settings → Images** to restore the VPN default.
+- **Settings → Images → Allow external images** controls all accounts, including saved senders. Turn it off to block every external picture request. Sample mail stays offline.
+- Direct requests use the operating system’s normal route, which can include an active system VPN. They may reveal your IP address. A unique link can identify an email opening on either route. Letter skips known tiny images, redirects, local destinations and unsupported content. Access checks at the image server can still prevent some pictures from loading.
+- VPN images can be reused in memory for up to 15 minutes within the same account, message and tunnel session. Direct downloads stay in the current view. Switching messages cancels outstanding work. Neither path writes a remote image cache to disk.
 - Microsoft sign-in, mail synchronization, public release checks and the browser you explicitly open use normal system networking.
 
 ## Updates and maintenance

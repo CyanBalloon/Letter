@@ -79,6 +79,11 @@ export component LetterWindow inherits Window {
     in property <string> image-alert;
     in property <string> image-route;
     in property <string> image-sender;
+    in property <string> privacy-summary;
+    in property <string> sender-warning;
+    in property <string> reply-warning;
+    in property <bool> caution;
+    private property <string> sender-notice: root.sender-warning + (root.sender-warning!="" && root.reply-warning!="" ? "  ·  " : "") + root.reply-warning;
     in property <[string]> image-senders;
     in property <bool> can-load-direct;
     in property <bool> images-missing;
@@ -87,6 +92,8 @@ export component LetterWindow inherits Window {
     in property <string> error;
     in property <string> addressee;
     in property <string> link-host;
+    in property <[string]> link-hints;
+    in property <string> link-warning;
     in property <string> link-preview;
     in property <string> placeholder:"No messages";
     in-out property <string> query;
@@ -421,7 +428,8 @@ export component LetterWindow inherits Window {
             content-width:self.width;content-height:max(self.height,response.y + response.height + 30px);
             head := Rectangle {
                 width:min(940px,reader.width - 2 * pane.inset);x:round((reader.width - self.width) / 2px) * 1px;y:0;
-                height:address.y + address.height + 24px + root.files.length * 34px;
+                height:address.y + address.height + notice-height + 24px + root.files.length * 34px;
+                private property<length> notice-height:root.sender-notice==""?0px:26px;
                 title := Label {x:0;width:parent.width;y:25px;height:max(44px,min(208px,self.preferred-height));wrap:word-wrap;
                     text:root.mail.subject;font-family:"Letter Serif";font-size:pane.width < 580px ? 30px : 36px;}
                 address := Rectangle {
@@ -433,19 +441,37 @@ export component LetterWindow inherits Window {
                     Label {x:54px;y:26px;width:parent.width - 174px;height:22px;text:root.mail.from;font-size:13px;color:Theme.dim;}
                     TouchArea {x:0;width:parent.width - 222px;height:parent.height;mouse-cursor:pointer;clicked=>{Theme.action("details");}
                         Tooltip { Hint {caption:root.mail.from + "  ·  Message details";} }}
+                    if root.ready : Rectangle {
+                        x:24px;y:27px;width:22px;height:22px;border-radius:11px;background:Theme.paper;
+                        accessible-role:button;accessible-label:"Message privacy  " + root.privacy-summary;
+                        accessible-action-default=>{Theme.action("privacy");}
+                        Icon{x:3px;y:3px;width:16px;glyph:root.caution?"caution":"shield";colorize:root.caution?Theme.warn:shield-hover.has-hover?Theme.accent:Theme.dim;}
+                        shield-hover:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("privacy");}
+                            Tooltip{Hint{caption:"Message privacy" + (root.privacy-summary==""?"":"\n"+root.privacy-summary);}}}
+                    }
                     Label {x:parent.width - 219px;y:1px;width:110px;height:25px;text:root.mail.stamp;font-size:12px;color:Theme.dim;horizontal-alignment:right;}
                     if !root.draft-mail : Tool {x:parent.width - 103px;y:8px;glyph:"reply";hint:"Reply (R)";command:"reply";size:18px;enabled:root.ready;}
                     if !root.draft-mail : Tool {x:parent.width - 68px;y:8px;glyph:"reply-all";hint:"Reply all (Shift+R)";command:"replyAll";size:19px;enabled:root.ready;}
                     if !root.draft-mail : Tool {x:parent.width - 33px;y:8px;glyph:"forward";hint:"Forward (Shift+F)";command:"forward";enabled:root.ready;}
                 }
+                if root.sender-notice!="":Rectangle{
+                    x:0;y:address.y + address.height + 3px;width:parent.width;height:head.notice-height;
+                    Label{x:0;y:0;width:parent.width;height:parent.height;font-size:13px;color:Theme.warn;
+                        text:root.sender-notice;font-family:"Letter Medium";}
+                    TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("details");}
+                        Tooltip{Hint{caption:root.sender-notice+"\nView message details";}}}
+                }
                 for file[i] in root.files : Rectangle {
-                    x:0;y:address.y + address.height + 10px + i * 34px;width:parent.width;height:31px;border-radius:6px;
+                    x:0;y:address.y + address.height + head.notice-height + 10px + i * 34px;width:parent.width;height:31px;border-radius:6px;
                     background:file-hover.has-hover ? Theme.hover:Theme.middle;
-                    Icon {x:9px;y:8px;width:15px;glyph:"clip";}
-                    Label {x:33px;width:parent.width - 165px;height:parent.height;text:file.name;font-size:12px;}
-                    Label {x:parent.width - 124px;width:parent.width - self.x - 12px;height:parent.height;horizontal-alignment:right;
-                        color:Theme.dim;font-size:12px;text:file.enabled ? "Save  ·  "+file.size : root.has-outlook ? "Outlook ↗" : file.size;}
-                    file-hover := TouchArea {enabled:file.enabled||root.has-outlook;mouse-cursor:pointer;clicked=>{Theme.action("download:\{i}");}}
+                    Icon {x:9px;y:8px;width:15px;glyph:file.warning!=""?"caution":"clip";colorize:file.warning!=""?Theme.warn:Theme.dim;}
+                    Label {x:33px;width:file-action.x - 41px;height:parent.height;text:file.name;font-size:12px;}
+                    file-action:=Label {x:parent.width - self.width - 12px;width:min(self.preferred-width,parent.width * 0.53);height:parent.height;horizontal-alignment:right;
+                        color:file.warning!=""?Theme.warn:Theme.dim;font-size:12px;text:file.warning!=""?
+                            "Caution  ·  "+(file.enabled?"Save"+file.extension:root.has-outlook?"Outlook ↗":file.size):
+                            file.enabled ? "Save  ·  "+file.size : root.has-outlook ? "Outlook ↗" : file.size;}
+                    file-hover := TouchArea {enabled:file.enabled||root.has-outlook;mouse-cursor:pointer;clicked=>{Theme.action("download:\{i}");}
+                        Tooltip{Hint{caption:(file.warning!=""?file.warning+"\n":"")+file.name+"  ·  "+file.size;}}}
                 }
                 Rule {x:0;width:parent.width;y:parent.height - 1px;}
             }
@@ -465,6 +491,7 @@ export component LetterWindow inherits Window {
                     x:link.left * 1px;y:link.top * 1px;width:link.w * 1px;height:link.h * 1px;
                     enabled:root.ready && !root.waiting && !root.failed;
                     mouse-cursor:pointer;clicked=>{Theme.action("link:\{link.id}");}
+                    Tooltip{Hint{caption:root.link-hints[link.id];}}
                 }
                 if root.waiting : Rectangle {
                     x:0;y:0;width:parent.width;height:112px;
@@ -491,7 +518,8 @@ export component LetterWindow inherits Window {
                 Rectangle {
                     visible:root.quick;x:0;y:0;width:parent.width;height:parent.height;
                     background:Theme.middle;border-color:quick-input.has-focus ? Theme.accent : Theme.line;border-width:1px;border-radius:10px;
-                    Label{x:14px;y:8px;height:25px;width:parent.width - 102px;color:Theme.dim;font-size:12px;text:"Reply to " + root.recipient;}
+                    Label{x:14px;y:8px;height:25px;width:parent.width - 102px;color:root.reply-warning!=""?Theme.warn:Theme.dim;font-size:12px;text:"Reply to " + root.recipient;
+                        Tooltip{Hint{caption:root.recipient;}}}
                     Tool{x:parent.width - 72px;y:4px;glyph:"expand";hint:"Expand reply";command:"expand-editor";size:15px;}
                     Tool{x:parent.width - 38px;y:4px;glyph:"close";hint:"Save and close";command:"cancel";size:15px;}
                     quick-scroll := Flickable {
@@ -658,18 +686,23 @@ export component LetterWindow inherits Window {
     }
     if root.panel=="privacy" : ImagePrivacy {
         demo:root.demo;enabled:root.private-pictures;tunnel:root.tunnel;
+        selected:root.ready;summary:root.privacy-summary;caution:root.caution;
         available:root.ready && root.can-load-direct;missing:root.images-missing;
         route:root.direct-view?root.image-route:"vpn";sender:root.image-sender;error:root.error;
     }
     if root.panel=="link" || root.panel=="details" : Rectangle {
-        width:536px;height:root.panel=="details" ? 385px : 314px;
+        width:536px;height:root.panel=="details" ? 385px : 314px + caution-height;
+        private property<string> caution-text:root.panel=="details"?root.sender-notice:root.link-warning;
+        private property<length> caution-height:self.caution-text!=""?44px:0px;
         background:Theme.paper;border-radius:14px;
         TouchArea {}
         Label {x:26px;y:17px;height:44px;width:parent.width - 94px;font-family:"Letter Serif";font-size:27px;
             text:root.panel=="details" ? "Message details" : "Open in your browser?";}
         Tool {x:parent.width - 52px;y:19px;glyph:"close";hint:"Close";command:"cancel";}
+        Label{x:26px;y:62px;width:parent.width - 52px;height:parent.caution-height;
+            text:parent.caution-text;wrap:word-wrap;font-family:"Letter Medium";color:Theme.warn;font-size:13px;}
         info-scroll := Flickable {
-            x:26px;y:72px;width:parent.width - 52px;height:parent.height - self.y - 78px;
+            x:26px;y:72px + parent.caution-height;width:parent.width - 52px;height:parent.height - self.y - 78px;
             content-width:self.width;content-height:max(self.height,info.preferred-height + 3px);
             info := Text { x:0;y:0;width:info-scroll.width;height:self.preferred-height;font-size:14px;color:Theme.ink;wrap:word-wrap;
                 text:root.panel=="details" ? "From     " + root.mail.sender + "  <" + root.mail.from + ">\n\n" + root.addressee :
@@ -697,7 +730,7 @@ export component LetterWindow inherits Window {
         MenuItem{x:7px;y:331px;width:260px;glyph:"copy";text:"Select or copy text";command:"copy-body";enabled:root.ready;}
         MenuItem{x:7px;y:367px;width:260px;glyph:"refresh";text:"Refresh folder";shortcut:"F5";command:"refresh";enabled:!root.busy;}
         MenuItem{x:7px;y:403px;width:260px;glyph:"external";text:"Open in Outlook";command:"outlook";enabled:root.has-outlook;}
-        MenuItem{x:7px;y:439px;width:260px;glyph:"shield";text:"External images";command:"privacy";}
+        MenuItem{x:7px;y:439px;width:260px;glyph:"shield";text:"Message privacy";command:"privacy";}
     }
     if root.panel=="connect" : PopupCard {
         width:510px;height:root.has-client ? 291px:405px;border-radius:14px;

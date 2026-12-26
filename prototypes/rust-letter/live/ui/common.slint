@@ -5,7 +5,7 @@ export struct Message {
 export struct HitBox { id: int, left: float, top: float, w: float, h: float }
 export struct BoxEntry { idx:int, title: string, glyph: string, count: string, depth:int, section:bool, owner:int,kind:string,account:string,active:bool,opened:bool,pinned:bool,order:int }
 export struct IdentityRow { name:string, address:string, initials:string, selected:bool, count:string }
-export struct FileRow { name:string, size:string, enabled:bool }
+export struct FileRow { name:string, size:string, enabled:bool, warning:string, extension:string }
 export struct NamedOption {label:string, value:string, selected:bool, description:string}
 export global Theme {
     in property <bool> night;

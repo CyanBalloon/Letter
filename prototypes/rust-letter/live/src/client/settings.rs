@@ -27,17 +27,20 @@ impl Client {
         self.request(json!({"op":"connect","account":self.desk.reconnect,"client":self.ui.get_client_id().trim()}));
     }
     pub(super) fn set_image_senders(&self) {
-        let senders = self
-            .accounts
-            .get(self.desk.managed)
-            .map(|a| list(&a["imageSenders"]))
-            .unwrap_or_default();
-        self.ui.set_image_senders(model(
-            senders
-                .iter()
-                .filter_map(Value::as_str)
-                .map(SharedString::from),
-        ));
+        let Some(account) = self.accounts.get(self.desk.managed) else {
+            self.ui.set_image_senders(Default::default());
+            return;
+        };
+        let direct = list(&account["directSenders"]);
+        self.ui
+            .set_image_senders(model(list(&account["imageSenders"]).iter().map(|sender| {
+                let mode = if direct.contains(sender) {
+                    "Direct"
+                } else {
+                    "VPN only"
+                };
+                format!("{mode}  ·  {}", sender.as_str().unwrap_or("")).into()
+            })));
     }
     pub(super) fn settings(&mut self, panel: &str, account: usize) {
         self.desk.managed = account.min(self.accounts.len().saturating_sub(1));

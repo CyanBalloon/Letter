@@ -20,6 +20,11 @@ impl Client {
         self.ui.set_image_route("vpn".into());
         self.ui.set_image_sender("".into());
         self.ui.set_image_alert("".into());
+        self.ui.set_privacy_summary("".into());
+        self.ui.set_sender_warning("".into());
+        self.ui.set_reply_warning("".into());
+        self.ui.set_caution(false);
+        self.ui.set_link_hints(Default::default());
         self.ui.set_can_load_direct(false);
         self.ui.set_images_missing(false);
         self.ui.set_addressee("".into());
@@ -118,6 +123,65 @@ impl Client {
                 });
         }
     }
+    fn show_privacy(&self, v: &Value) {
+        let mut privacy = Vec::new();
+        match num(v, "blockedTrackers") {
+            0 => {}
+            1 => privacy.push("1 suspected tracker blocked".to_owned()),
+            n => privacy.push(format!("{n} suspected trackers blocked")),
+        }
+        match (num(v, "received"), num(v, "remote")) {
+            (_, 0) => {}
+            (0, 1) => privacy.push("1 external image not loaded".into()),
+            (1, 1) => privacy.push("1 external image loaded".into()),
+            (received, total) => {
+                privacy.push(format!("{received} of {total} external images loaded"))
+            }
+        }
+        let link_alerts = num(v, "linkAlerts");
+        let file_alerts = v["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|f| !s(f, "warning").is_empty())
+            .count();
+        if link_alerts > 0 {
+            privacy.push(if link_alerts == 1 {
+                "1 link to check".into()
+            } else {
+                format!("{link_alerts} links to check")
+            });
+        }
+        if file_alerts > 0 {
+            privacy.push(if file_alerts == 1 {
+                "1 attachment to check".into()
+            } else {
+                format!("{file_alerts} attachments to check")
+            });
+        }
+        let sender_warning = s(v, "senderWarning");
+        let reply_warning = s(v, "replyWarning");
+        if !sender_warning.is_empty() || !reply_warning.is_empty() {
+            privacy.push("Check sender details".to_owned());
+        }
+        self.ui.set_privacy_summary(privacy.join("  ·  ").into());
+        self.ui.set_sender_warning(sender_warning.into());
+        self.ui.set_reply_warning(reply_warning.into());
+        self.ui.set_caution(flag(v, "caution"));
+        self.ui
+            .set_link_hints(model(v["linkHints"].as_array().into_iter().flatten().map(
+                |h| {
+                    let destination = s(h, "destination");
+                    let warning = s(h, "warning");
+                    if warning.is_empty() {
+                        destination.into()
+                    } else {
+                        format!("{destination}\n{warning}").into()
+                    }
+                },
+            )));
+    }
+
     pub(super) fn display(&mut self, mut v: Value) {
         if s(&v["item"], "id") != self.selected {
             return;
@@ -132,6 +196,7 @@ impl Client {
         let via_vpn = route == "vpn";
         let can_load = flag(&v, "canLoadDirect");
         let missing = num(&v, "remote") > num(&v, "received");
+        self.show_privacy(&v);
         self.ui.set_image_route(route.into());
         self.ui.set_image_sender(s(&v, "imageSender").into());
         self.ui.set_can_load_direct(can_load);
@@ -186,10 +251,20 @@ impl Client {
         });
         self.ui
             .set_files(model(v["files"].as_array().into_iter().flatten().map(
-                |f| FileRow {
-                    name: s(f, "name").into(),
-                    size: size(num(f, "size")),
-                    enabled: flag(f, "canSave"),
+                |f| {
+                    FileRow {
+                        name: s(f, "name").into(),
+                        size: size(num(f, "size")),
+                        enabled: flag(f, "canSave"),
+                        warning: s(f, "warning").into(),
+                        extension: std::path::Path::new(s(f, "name"))
+                            .extension()
+                            .and_then(|ext| ext.to_str())
+                            .filter(|ext| ext.len() <= 10)
+                            .map(|ext| format!(" .{ext}"))
+                            .unwrap_or_default()
+                            .into(),
+                    }
                 },
             )));
         let cc = if s(&v, "copies").is_empty() {
@@ -235,6 +310,7 @@ impl Client {
     pub(super) fn image_rule(&mut self, allow: bool) {
         if self.ui.get_panel() != "privacy"
             || !self.ui.get_ready()
+            || (allow && self.ui.get_caution())
             || !self.ui.get_can_load_direct()
             || self.ui.get_image_sender().is_empty()
             || self.ui.get_opening()
@@ -247,6 +323,7 @@ impl Client {
     pub(super) fn image_rule_changed(&mut self, account: &str, mut value: Value) {
         if let Some(a) = self.accounts.iter_mut().find(|a| s(a, "id") == account) {
             a["imageSenders"] = value["senders"].take();
+            a["directSenders"] = value["directSenders"].take();
         }
         if self.ui.get_panel() == "images" && self.managed() == account {
             self.set_image_senders();
@@ -292,6 +369,9 @@ impl Client {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
+        let hint = &self.view["linkHints"][i];
+        let warning = s(hint, "warning").to_owned();
+        let destination = s(hint, "destination").to_owned();
         if let Ok(link) = url::Url::parse(&raw)
             && link.scheme() == "mailto"
         {
@@ -320,11 +400,20 @@ impl Client {
                     .unwrap_or_default();
                 self.writing.mailto = json!({"to":address,"subject":subject});
                 self.compose("new");
+                if !warning.is_empty() {
+                    self.notice(&warning);
+                }
             } else {
                 self.notice("That email address could not be opened.");
             }
         } else {
             self.confirm_link(raw);
+            if self.ui.get_panel() == "link" {
+                if !destination.is_empty() {
+                    self.ui.set_link_host(destination.into());
+                }
+                self.ui.set_link_warning(warning.into());
+            }
         }
     }
     pub(super) fn confirm_link(&mut self, raw: String) {
@@ -332,12 +421,12 @@ impl Client {
             self.popup("link");
             self.link = url.to_string();
             let caution = if url.scheme() == "http" {
-                "   ·   Unencrypted HTTP"
+                "Unencrypted HTTP"
             } else {
                 ""
             };
-            self.ui
-                .set_link_host(format!("{}{caution}", url.domain().unwrap_or("")).into());
+            self.ui.set_link_host(url.domain().unwrap_or("").into());
+            self.ui.set_link_warning(caution.into());
             self.ui.set_link_preview(self.link.clone().into());
         } else {
             self.notice("That link cannot be opened safely.");

@@ -170,6 +170,9 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 1 if rendered&&ui.get_image_note().is_empty()&&ui.get_links().row_count()>=2=>{
                     assert_eq!(ui.get_position(),1);
+                    assert!(!ui.get_caution()&&ui.get_sender_warning().is_empty()&&ui.get_reply_warning().is_empty());
+                    assert!(ui.get_privacy_summary().contains("1 suspected tracker blocked"));
+                    assert_eq!(ui.get_link_hints().row_data(0).unwrap(),"example.invalid");
                     shot("reader");app.action("link:0");
                 }
                 2 if ui.get_panel()=="link"=>{
@@ -613,7 +616,28 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 139 if rendered&&ui.get_image_route()=="vpn"&&!ui.get_images_missing()&&ui.get_tunnel()=>{
                     assert!(ui.get_image_alert().is_empty());
-                    fs::write(out.join("passed"),"140 mailbox UI checkpoints, simulated Graph only").unwrap();
+                    let idx=rows.iter().find(|row|row.subject=="Studio brief 7").unwrap().idx;
+                    app.action(&format!("open:{idx}"));
+                }
+                140 if rendered&&ui.get_files().row_count()==1&&ui.get_links().row_count()>0=>{
+                    assert!(ui.get_caution()&&ui.get_reply_warning().contains("outside.invalid"));
+                    assert!(ui.get_files().row_data(0).unwrap().warning.contains("Double extension"));
+                    assert!(ui.get_link_hints().row_data(0).unwrap().contains("outside.invalid"));
+                    assert!(!ui.get_images_missing());
+                    shot("message-warning");app.action("link:0");
+                }
+                141 if panel=="link"=>{
+                    assert!(ui.get_link_warning().contains("different domain"));
+                    assert_eq!(ui.get_link_host(),"outside.invalid");
+                    shot("link-warning");app.action("cancel");app.action("privacy");
+                }
+                142 if panel=="privacy"=>{
+                    assert!(ui.get_privacy_summary().contains("1 attachment to check"));
+                    shot("privacy-warning");app.action("cancel");app.action("open:1");
+                }
+                143 if rendered&&!ui.get_caution()&&ui.get_position()==2=>{
+                    assert!(ui.get_reply_warning().is_empty()&&ui.get_link_warning().is_empty());
+                    fs::write(out.join("passed"),"144 mailbox UI checkpoints, simulated Graph only").unwrap();
                     let _=slint::quit_event_loop();
                 }
                 _=>return,

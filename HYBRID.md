@@ -33,8 +33,9 @@ Sample mailboxes work offline. For real mail, open **Settings → Accounts**, ad
 
 External images use the VPN by default. Without the verified helper and a supported ExpressVPN connection, automatic loading pauses. Text and embedded images work independently.
 
-- **Load images** uses your normal connection for the open email only. Switching messages or reopening that email restores VPN-only loading.
-- To remember an exception, use the arrow next to **Load images** or **More actions → External images** and turn on **Always show images from this sender**. This allows direct loading for the exact address in that account, even with the VPN off. Direct requests may reveal your IP address.
+- The shield beside the sender opens **Message privacy**. It shows suspected trackers blocked before any image request, image loading status and any items that need a closer look.
+- **Load directly** uses your normal connection for the open email only. Direct requests may reveal your IP address. Leaving the message ends this permission.
+- To create an exception, open the shield and turn on **Always load directly for this sender**. This allows direct requests for the exact address in that account, even with the VPN off. Messages with warnings pause automatic direct access. Existing 0.3.1 permissions stay listed as **VPN only** until explicitly enabled again.
 - Remove saved permissions or block all remote images under **Settings → Images**. These choices stay local to this PC. See the [Hybrid reader guide](prototypes/rust-letter/live/README.md) for details.
 
 To build the optional VPN helper from the repository root, use the tested .NET SDK and run

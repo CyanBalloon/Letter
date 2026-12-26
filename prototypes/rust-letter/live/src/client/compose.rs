@@ -262,6 +262,7 @@ impl Client {
                 name: s(file, "name").into(),
                 size: size(num(file, "size")),
                 enabled: true,
+                ..Default::default()
             })));
     }
     pub(super) fn file_ids(&self) -> Vec<&str> {

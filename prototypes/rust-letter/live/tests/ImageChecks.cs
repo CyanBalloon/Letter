@@ -139,6 +139,49 @@ internal static partial class Checks
             await Run(allow);
             await Run(new(0, "disconnect", a));
             Verify(vault.Load<Prefs>("preferences")?.ImageSenders == null);
+            Verify(vault.Load<Prefs>("preferences")?.DirectImageSenders == null);
+
+            // Old "Always show" entries survive as VPN-only, even on a fresh
+            // start. The explicit direct grant is per account and per address.
+            engine.Stop();
+            users = new MockUsers();
+            vault.Save("preferences", new Prefs(Options: Workspace.Defaults(new()),
+                ImageSenders: new() { [a] = [sender] }));
+            engine = Create();
+            vpn.partial = false;
+            vpn.Available = false;
+            requests = direct.count;
+            graph.pictureBody = """
+                <img src="https://site.invalid/cover.jpg">
+                <img src="https://site.invalid/one" width="1" height="1">
+                <img src="https://site.invalid/open.gif?delivery=123">
+                """;
+            var prior = (await Run(new(0, "boot"))).GetProperty("accounts")[0];
+            Verify(prior.GetProperty("imageSenders")[0].GetString() == sender &&
+                prior.GetProperty("directSenders").GetArrayLength() == 0);
+            var blocked = await Run(open);
+            Verify(blocked.GetProperty("imageRoute").GetString() == "vpn" && direct.count == requests);
+            Verify(blocked.GetProperty("blockedTrackers").GetInt32() == 2 && !blocked.GetProperty("caution").GetBoolean());
+            Verify(vpn.seen is ["https://site.invalid/cover.jpg"]);
+            await Check(once, "once", "ok");
+            Verify(direct.seen is ["https://site.invalid/cover.jpg"]);
+            await Run(allow);
+            await Check(next, "sender", "ok");
+            Verify(direct.count == requests + 2 && direct.seen is ["https://site.invalid/cover.jpg"]);
+            graph.pictureBody += """<a href="https://other.invalid">site.invalid</a>""";
+            var suspicious = await Run(open);
+            Verify(suspicious.GetProperty("caution").GetBoolean() && suspicious.GetProperty("linkAlerts").GetInt32() == 1);
+            Verify(suspicious.GetProperty("imageRoute").GetString() == "vpn" && direct.count == requests + 2);
+            await Run(allow, false);
+            await Check(open with { Cached = true, ImageAction = "retry" }, "vpn", "offline");
+            Verify(direct.count == requests + 2);
+            graph.pictureBody = """<p>Only a tracker</p><img src="https://site.invalid/pixel.gif">""";
+            int before = vpn.count;
+            var only = await Run(next);
+            Verify(only.GetProperty("blockedTrackers").GetInt32() == 1 && only.GetProperty("remote").GetInt32() == 0);
+            Verify(!only.GetProperty("canLoadDirect").GetBoolean() && before == vpn.count && direct.count == requests + 2);
+            await Run(remove);
+            Verify(vault.Load<Prefs>("preferences") is { ImageSenders: null, DirectImageSenders: null });
         }
         finally { engine.Stop(); }
         await DirectTransportChecks();

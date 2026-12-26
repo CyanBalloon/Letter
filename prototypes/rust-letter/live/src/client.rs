@@ -299,6 +299,8 @@ impl Client {
         if panel != "link" {
             self.link.clear();
             self.ui.set_link_preview("".into());
+            self.ui.set_link_warning("".into());
+            self.ui.set_link_host("".into());
         }
         if panel != "copy" {
             self.ui.set_copy_text("".into());

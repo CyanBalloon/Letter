@@ -211,12 +211,19 @@ internal sealed class Presentation
         return declarations;
     }
 
+    internal static bool Transparent(Dictionary<string, string> css) =>
+        css.TryGetValue("opacity", out var value) &&
+        double.TryParse(value.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out var opacity) &&
+        opacity <= (value.EndsWith('%') ? 1 : 0.01);
     internal static bool Hidden(Dictionary<string, string> css) => css.GetValueOrDefault("display") == "none" ||
-        css.GetValueOrDefault("visibility") is "hidden" or "collapse" || css.GetValueOrDefault("opacity") is "0" or "0.0" ||
+        css.GetValueOrDefault("visibility") is "hidden" or "collapse" || Transparent(css) ||
         css.GetValueOrDefault("max-height") is "0" or "0px";
     internal static bool Tiny(string? length)
     {
-        if (length == null || length.EndsWith('%')) return false;
-        return double.TryParse(length.Replace("px", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 2;
+        if (length == null) return false;
+        var value = length.Trim().ToLowerInvariant();
+        var unit = value.EndsWith('%') ? "%" : value.EndsWith("pt") ? "pt" : value.EndsWith("px") ? "px" : "";
+        return double.TryParse(value.AsSpan(0, value.Length - unit.Length), NumberStyles.Float, CultureInfo.InvariantCulture, out var n)
+            && n >= 0 && n <= (unit switch { "%" => 0, "pt" => 1.5, _ => 2 });
     }
 }

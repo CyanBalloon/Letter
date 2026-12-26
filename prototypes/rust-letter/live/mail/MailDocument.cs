@@ -31,7 +31,7 @@ internal sealed class MailDocument
         {
             if (output.Length >= limit) break;
             if (ch is '\r' or '\n' or '\t') { output.Append(' '); continue; }
-            if (char.IsControl(ch) || ch is >= '\u202a' and <= '\u202e' or >= '\u2066' and <= '\u2069') continue;
+            if (char.IsControl(ch) || MailSafety.Disguised(ch)) continue;
             output.Append(ch);
         }
         if (output.Length != 0 && char.IsHighSurrogate(output[^1])) output.Length--;
@@ -45,19 +45,27 @@ internal sealed class MailDocument
     static readonly Regex QuoteMarker = new(@"\n(?:_{8,}\n(?:From|De|Von):|On [^\n]{1,300} wrote:\n|-----Original Message-----)", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
     readonly int width;
     readonly Dictionary<string, int> remote = new(StringComparer.Ordinal);
+    readonly ImageScreen screen = new();
     readonly Dictionary<string, int> inline = new(StringComparer.Ordinal);
     readonly List<string?> images = new();
     readonly List<string> links = new();
+    readonly string own;
+    internal SenderNotice Sender { get; }
+    internal List<LinkHint> LinkHints { get; } = new();
+    internal int LinkAlerts => LinkHints.Count(h => h.Warning != "");
     int bytes = 6 * 1024 * 1024, nodes = 0, chars = 0, styles = 0;
     Presentation? css;
     object? root;
-    internal string[] Remote => remote.Keys.ToArray();
+    internal string[] Remote => remote.Keys.Where(screen.Allows).ToArray();
+    internal int BlockedTrackers => screen.Count;
     internal string[] Links => links.ToArray();
     internal bool Truncated { get; private set; }
     internal int Count => images.Count(img => img != null);
-    internal MailDocument(LetterBody body, bool dark, int width, string display = "formatted", int size = 18, bool serif = false, bool quotes = false)
+    internal MailDocument(LetterBody body, bool dark, int width, string display = "formatted", int size = 18, bool serif = false, bool quotes = false, string account = "")
     {
         this.body = body;
+        own = MailSafety.Domain(account);
+        Sender = MailSafety.InspectSender(body, own);
         original = display == "original"; showQuotes = quotes;
         this.dark = dark && !original; this.width = width;
         this.serif = serif; readerSize = Math.Clamp(size, 16, 29);
@@ -85,7 +93,7 @@ internal sealed class MailDocument
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                remote.Clear(); inline.Clear(); images.Clear(); links.Clear();
+                remote.Clear(); inline.Clear(); images.Clear(); links.Clear(); LinkHints.Clear();
                 root = Plain(body.Item.Preview + "\n\nThe HTML in this message could not be displayed.");
                 Truncated = true;
             }
@@ -98,12 +106,15 @@ internal sealed class MailDocument
         else root = Plain(body.Text);
         css = null;
     }
-    int Link(string? url)
+    static bool AllowedLink(string? url)
     {
-        if (url == null || links.Count >= 384 || url.Length > 4096 || url.Any(char.IsControl)) return -1;
-        bool mailto = url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase);
-        if (!mailto && !MailPictures.Allowed(url) &&
-            !(url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && MailPictures.Allowed("https://" + url[7..]))) return -1;
+        if (url == null || url.Length > 4096 || url.Any(char.IsControl)) return false;
+        return url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) || MailPictures.Allowed(url) ||
+            url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && MailPictures.Allowed("https://" + url[7..]);
+    }
+    int Link(string url, string caption)
+    {
+        LinkHints.Add(MailSafety.InspectLink(url, caption, own));
         links.Add(url); return links.Count - 1;
     }
     string Readable(IElement root)
@@ -153,8 +164,7 @@ internal sealed class MailDocument
                 if (match.Index < start) continue;
                 bool annotated = match.Index > start && text[match.Index - 1] == '<' && match.Index + match.Length < text.Length && text[match.Index + match.Length] == '>';
                 string url = annotated ? match.Value : match.Value.TrimEnd('.', ',', ')', ';', ':', '!', '?');
-                int link = Link(url);
-                if (link < 0) continue;
+                if (!AllowedLink(url)) continue;
                 string before = text[start..(match.Index - (annotated ? 1 : 0))];
                 string caption = url;
                 if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
@@ -174,6 +184,7 @@ internal sealed class MailDocument
                         }
                     }
                 }
+                int link = Link(url, annotated ? caption : "");
                 if (before.Length > 0) list.Add(before);
                 list.Add(new { t = "a", link, s = new Dictionary<string, string> { { "color", dark ? "#acd8be" : "#276248" }, { "text-decoration-line", "underline" } }, c = new[] { caption } });
                 start = match.Index + url.Length + (annotated ? 1 : 0);
@@ -205,11 +216,14 @@ internal sealed class MailDocument
         if (remote.Count >= 20) return -1;
         int slot = images.Count; remote.Add(source, slot); images.Add(null); return slot;
     }
-    object? Walk(INode node, Tone parent, Tone foreground, int depth, bool pre = false)
+    object? Walk(INode node, Tone parent, Tone foreground, int depth, bool pre = false, StringBuilder? label = null)
     {
         if (++nodes > 6000 || depth > 60 || chars >= 240000 || styles > 900000) { Truncated = true; return null; }
         if (node is IText text)
         {
+            // Use visible text only. Hidden spans must not mask a misleading URL.
+            if (label != null && label.Length < 2048)
+                label.Append(text.Data.AsSpan(0, Math.Min(2048 - label.Length, text.Data.Length)));
             string data = Clean(text.Data, Math.Min(40000, 240000 - chars));
             chars += data.Length;
             if (!pre || !text.Data.Contains('\n')) return data;
@@ -220,11 +234,18 @@ internal sealed class MailDocument
             }
             return new { t = "span", c = seq };
         }
-        if (node is not IElement el || el.NamespaceUri != "http://www.w3.org/1999/xhtml" || el.HasAttribute("hidden")) return null;
+        if (node is not IElement el || el.NamespaceUri != "http://www.w3.org/1999/xhtml") return null;
         var t = el.LocalName;
-        if (Drop.Contains(t)) return null;
+        if (Drop.Contains(t) || t != "img" && el.HasAttribute("hidden")) return null;
         if (!Tags.Contains(t)) t = "div";
         var s = css!.Style(el);
+        if (t == "img")
+        {
+            bool tiny = el.HasAttribute("hidden") || Presentation.Transparent(s);
+            foreach (string dimension in new[] { "width", "height", "max-width", "max-height" })
+                tiny |= Presentation.Tiny(s.GetValueOrDefault(dimension)) || Presentation.Tiny(el.GetAttribute(dimension));
+            if (screen.Reject(el.GetAttribute("src"), tiny)) return null;
+        }
         if (Presentation.Hidden(s)) return null;
         var a = new Dictionary<string, string>();
         foreach (string name in Attrs) if (el.GetAttribute(name) is string v && PlainAttr.IsMatch(v)) a[name] = v;
@@ -240,17 +261,14 @@ internal sealed class MailDocument
         if (bg != null) s["background-color"] = bg.Value.ToString(); else s.Remove("background-color");
         Tone paper = bg ?? parent;
         var declared = Tone.Over(s.GetValueOrDefault("color") ?? el.GetAttribute("color"), paper);
-        int? link = null;
-        if (t == "a")
+        string? href = t == "a" && links.Count < 384 ? el.GetAttribute("href") : null;
+        if (href != null && AllowedLink(href))
         {
-            int index = Link(el.GetAttribute("href"));
-            if (index >= 0)
-            {
-                link = index;
-                s.TryAdd("text-decoration-line", "underline");
-                if (declared == null && s["text-decoration-line"] == "underline") declared = dark ? new Tone(169, 211, 183) : new Tone(31, 97, 70);
-            }
+            label = new StringBuilder();
+            s.TryAdd("text-decoration-line", "underline");
+            if (declared == null && s["text-decoration-line"] == "underline") declared = dark ? new Tone(169, 211, 183) : new Tone(31, 97, 70);
         }
+        else href = null;
         Tone ink = original ? declared ?? foreground : (declared ?? foreground).Legible(paper, dark);
         s["color"] = ink.ToString();
         foreach (var side in new[] { "top", "bottom", "left", "right" })
@@ -261,25 +279,26 @@ internal sealed class MailDocument
         }
         if (t == "img")
         {
-            foreach (string dimension in new[] { "width", "height", "max-width", "max-height" })
-                if (Presentation.Tiny(s.GetValueOrDefault(dimension)) || Presentation.Tiny(el.GetAttribute(dimension))) return null;
+            var alt = Clean(el.GetAttribute("alt") ?? "", 200);
+            if (label != null && label.Length < 2048) label.Append(alt);
             int slot = Allocate(el.GetAttribute("src"));
-            if (slot < 0) return Clean(el.GetAttribute("alt") ?? "", 200);
-            return new { t, a, s, @ref = slot, alt = Clean(el.GetAttribute("alt") ?? "", 200) };
+            if (slot < 0) return alt;
+            return new { t, a, s, @ref = slot, alt };
         }
         var children = new List<object>();
         if (t == "li") children.Add(el.ParentElement?.LocalName == "ol" ? (el.ParentElement.Children.TakeWhile(child => child != el).Count() + 1) + ".  " : "•  ");
         foreach (var child in node.ChildNodes)
         {
             if (Truncated) break;
-            var v = Walk(child, paper, ink, depth + 1, pre || t == "pre");
+            var v = Walk(child, paper, ink, depth + 1, pre || t == "pre", label);
             if (v != null) children.Add(v);
         }
+        int? link = href != null && links.Count < 384 ? Link(href, label!.ToString()) : null;
         return new { t, a, s, c = children, link };
     }
     internal void Add(Dictionary<string, string> pictures)
     {
-        foreach (var (url, slot) in remote) images[slot] = pictures.TryGetValue(url, out var data) && Images.Accept(data, out _) ? data[(data.IndexOf(',') + 1)..] : null;
+        foreach (var (url, slot) in remote) images[slot] = screen.Allows(url) && pictures.TryGetValue(url, out var data) && Images.Accept(data, out _) ? data[(data.IndexOf(',') + 1)..] : null;
     }
     internal string Scene()
     {

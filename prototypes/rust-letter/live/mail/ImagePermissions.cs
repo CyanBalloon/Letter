@@ -19,13 +19,23 @@ internal sealed partial class MailEngine
         ? "" : ImageAddress(view.Body.Item.From.Address);
 
     string[] ImageSenders(string account) => settings.ImageSenders?.GetValueOrDefault(account) ?? [];
+    // Older "Always show" entries are still listed, but never authorize direct traffic.
+    string[] DirectSenders(string account) => settings.DirectImageSenders?.GetValueOrDefault(account) ?? [];
 
-    Prefs WithImageSenders(string account, string[] senders)
+    Prefs WithImageSenders(string account, string[] senders, string[] directSenders)
     {
-        var rules = new Dictionary<string, string[]>(settings.ImageSenders ?? [], StringComparer.Ordinal);
-        if (senders.Length == 0) rules.Remove(account);
-        else rules[account] = senders;
-        return settings with { ImageSenders = rules.Count == 0 ? null : rules };
+        Dictionary<string, string[]>? Update(Dictionary<string, string[]>? prior, string[] values)
+        {
+            var rules = new Dictionary<string, string[]>(prior ?? [], StringComparer.Ordinal);
+            if (values.Length == 0) rules.Remove(account);
+            else rules[account] = values;
+            return rules.Count == 0 ? null : rules;
+        }
+        return settings with
+        {
+            ImageSenders = Update(settings.ImageSenders, senders),
+            DirectImageSenders = Update(settings.DirectImageSenders, directSenders)
+        };
     }
 
     static bool SameView(Loaded? view, Request r) =>
@@ -50,14 +60,16 @@ internal sealed partial class MailEngine
                 throw new LetterException("Choose a valid sender.");
             var allowed = r.Mode == "allow";
             if (allowed && (!SameView(current, r) || !current!.HasRemote || SenderForImages(current) != address ||
-                            current.State == "disabled" || (bool?)settings.Options?["privatePictures"] == false))
+                            current.Caution || current.State == "disabled" || (bool?)settings.Options?["privatePictures"] == false))
                 throw new LetterException("Open the message again before allowing images from this address.");
 
             var senders = ImageSenders(r.Account).ToHashSet(StringComparer.Ordinal);
-            if (allowed) senders.Add(address);
-            else senders.Remove(address);
+            var grants = DirectSenders(r.Account).ToHashSet(StringComparer.Ordinal);
+            if (allowed) { senders.Add(address); grants.Add(address); }
+            else { senders.Remove(address); grants.Remove(address); }
             var updated = senders.Order(StringComparer.Ordinal).ToArray();
-            var next = WithImageSenders(r.Account, updated);
+            var directSenders = grants.Order(StringComparer.Ordinal).ToArray();
+            var next = WithImageSenders(r.Account, updated, directSenders);
             vault.Save("preferences", next);
             settings = next;
             if (current?.Account == r.Account && SenderForImages(current) == address)
@@ -65,7 +77,7 @@ internal sealed partial class MailEngine
                 if (!allowed) ResetImageAccess();
                 else reader?.Cancel();
             }
-            return new { address, allowed, senders = updated };
+            return new { address, allowed, senders = updated, directSenders };
         }
     }
 
@@ -80,7 +92,9 @@ internal sealed partial class MailEngine
         var sender = SenderForImages(view);
         bool once = direct != null && (view.Route == "once" ||
             (r.ImageAction == "once" && r.Cached && SameView(current, r) && view.HasRemote && view.State != "disabled"));
-        string route = sender.Length > 0 && ImageSenders(r.Account).Contains(sender) ? "sender" : once ? "once" : "vpn";
+        bool granted = !view.Caution && sender.Length > 0 && ImageSenders(r.Account).Contains(sender)
+            && DirectSenders(r.Account).Contains(sender);
+        string route = granted ? "sender" : once ? "once" : "vpn";
         if (route != view.Route)
         {
             // Retain already displayed pixels when the reader opts in. Never copy

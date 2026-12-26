@@ -96,6 +96,7 @@ internal sealed class FakeGraph : HttpMessageHandler
         var state = states.GetValueOrDefault(id, (n % 3 != 1, n == 2));
         string sender = prefix == "B" ? "Studio " + (n + 1) : Names[p];
         var contact = ContactFor(sender, $"person{p}@example.invalid");
+        bool warning = injectStudioArrival && prefix == "B" && n == 7;
         return new
         {
             id,
@@ -103,13 +104,15 @@ internal sealed class FakeGraph : HttpMessageHandler
             subject = prefix == "B" ? "Studio brief " + n : Subjects[p],
             from = contact,
             sender = contact,
+            replyTo = warning ? new[] { ContactFor("Billing", "payments@outside.invalid") } : Array.Empty<object>(),
             toRecipients = new[] { ContactFor("Alex", "alex@example.invalid") },
             receivedDateTime = DateTimeOffset.Now.AddHours(n == 13 ? 0 : -n * 3 - 1).ToString("O"),
             bodyPreview = "A message in your mailbox. Open to read the details.",
-            body = n % 2 == 0 ? new { contentType = "html", content = n == 6 ? WideReport : n == 2 ? Weekly : pictureBody ?? PageHtml } : new { contentType = "text", content = n == 3 ? "Review the photos<https://example.invalid/photos?item=123>\n\nOn Sunday Noah wrote:\nDid you see the album?" : "Hi Alex,\n\nAre you still free on Saturday? We could meet at the café near the park, then walk over to the exhibition.\n\nMaya" },
+            body = warning ? new { contentType = "html", content = """<p>View the statement at <a href="https://outside.invalid/billing">https://example.invalid</a>.</p><img src="https://outside.invalid/open.gif">""" } :
+                n % 2 == 0 ? new { contentType = "html", content = n == 6 ? WideReport : n == 2 ? Weekly : pictureBody ?? PageHtml } : new { contentType = "text", content = n == 3 ? "Review the photos<https://example.invalid/photos?item=123>\n\nOn Sunday Noah wrote:\nDid you see the album?" : "Hi Alex,\n\nAre you still free on Saturday? We could meet at the café near the park, then walk over to the exhibition.\n\nMaya" },
             isRead = state.Item1,
             flag = new { flagStatus = state.Item2 ? "flagged" : "notFlagged" },
-            hasAttachments = n == 1,
+            hasAttachments = n == 1 || warning,
             isDraft = folder == "drafts",
             webLink = "https://outlook.live.com/mail/0/inbox/id/" + id,
             ccRecipients = n == 1 ? new[] { ContactFor("Bo", "bo@example.invalid") } : Array.Empty<object>(),
@@ -164,7 +167,8 @@ internal sealed class FakeGraph : HttpMessageHandler
         if (path.EndsWith("/attachments")) return Json(new
         {
             value = new[]{new Dictionary<string,object>{
-            ["id"]="doc1",["name"]="notes.txt",["size"]=4,["contentType"]="text/plain",["isInline"]=false,["@odata.type"]="#microsoft.graph.fileAttachment"
+            ["id"]="doc1",["name"]=injectStudioArrival && parts[2] == "B-7" ? "Statement.pdf.cmd" : "notes.txt",
+            ["size"]=4,["contentType"]="text/plain",["isInline"]=false,["@odata.type"]="#microsoft.graph.fileAttachment"
         }}
         });
         if (path.EndsWith("/$value")) return new(HttpStatusCode.OK) { Content = new ByteArrayContent("demo"u8.ToArray()) };

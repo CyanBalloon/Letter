@@ -98,6 +98,7 @@ try{
         keyboard='<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.5M10 9h.5M14 9h.5M18 9h.5M6 12h.5M10 12h.5M14 12h.5M18 12h.5M8 15h8"/>'
         copy='<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>'
         shield='<path d="M12 2 20 5v6c0 5-3 9-8 11-5-2-8-6-8-11V5z"/><path d="m8.5 12 2.3 2.2 4.7-4.8"/>'
+        caution='<path d="M12 2 20 5v6c0 5-3 9-8 11-5-2-8-6-8-11V5z"/><path d="M12 7v5m0 3v.2"/>'
         clip='<path d="m20 11-8.7 8.7a6 6 0 1 1-8.5-8.5l8.4-8.4a4 4 0 0 1 5.7 5.7l-8.4 8.4a2 2 0 0 1-2.8-2.8l8.1-8.1" transform="translate(1.5 .5)"/>'
         down='<path d="m6 9 6 6 6-6"/>'
         forward='<path d="m15 5 6 6-6 6M21 11H9c-3.5 0-6 2.5-6 6v2"/>'

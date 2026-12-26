@@ -100,11 +100,11 @@ export component Settings inherits PopupCard {
             x:0;y:0;width:body-panel.width;height:body-panel.height;content-height:310px + max(root.image-senders.length,1)*48px;
             Toggle{x:0;y:0;width:body-panel.width;text:"Allow external images";value:root.private-pictures;command:"pref:privatePictures";}
             Label{x:0;y:47px;width:body-panel.width;height:70px;wrap:word-wrap;font-size:13px;color:Theme.dim;
-                text:"All accounts use the VPN by default. Choose “Load images” for direct access in one email. Turning this off blocks external images from all senders.";}
+                text:"Letter blocks suspected tracking pixels and uses the VPN by default. “Load directly” applies to one email. Turn this off to block all external images.";}
             Rule{x:0;y:134px;width:body-panel.width;}
-            FieldTitle{x:0;y:149px;width:body-panel.width;text:"Always load directly";}
+            FieldTitle{x:0;y:149px;width:body-panel.width;text:"Saved senders";}
             Label{x:0;y:182px;width:body-panel.width;height:46px;wrap:word-wrap;font-size:13px;color:Theme.dim;
-                text:"These addresses can load images without the VPN for the account below. Remove an address to restore VPN-only loading.";}
+                text:"Older permissions use the VPN. Choose direct access from a message’s shield. Remove a sender to restore VPN-only loading.";}
             AccountPicker{x:0;y:242px;width:body-panel.width;caption:root.caption;multiple:root.accounts.length>1;}
             if root.image-senders.length==0:Label{x:0;y:298px;width:body-panel.width;height:42px;text:"No saved senders";color:Theme.dim;font-size:13px;}
             for sender[i] in root.image-senders:Rectangle {

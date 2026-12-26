@@ -17,9 +17,9 @@ internal record Request(long N, string Op, string Account = "", string Folder = 
 internal sealed record Draft(string Mode, string Original, string To, string Cc, string Bcc, string Subject, string Text, string ReplyAddress = "", StoredUpload[]? Attachments = null, string Signature = "", bool HadFiles = false, string Folder = "");
 internal sealed record StoredUpload(string Id, long Size, Upload File);
 internal sealed record Prefs(bool Dark = true, bool Compact = true, string Preferred = "", JsonObject? Options = null,
-    Dictionary<string, string[]>? ImageSenders = null);
+    Dictionary<string, string[]>? ImageSenders = null, Dictionary<string, string[]>? DirectImageSenders = null);
 internal sealed record Loaded(string Account, LetterBody Body, Dictionary<string, string> Pictures, string State,
-    string[]? Attempted = null, object? Tunnel = null, string Route = "vpn", bool HasRemote = false);
+    string[]? Attempted = null, object? Tunnel = null, string Route = "vpn", bool HasRemote = false, bool Caution = false);
 
 internal sealed partial class MailEngine
 {
@@ -115,6 +115,7 @@ internal sealed partial class MailEngine
             {
                 id = a.Id,
                 imageSenders = ImageSenders(a.Id),
+                directSenders = DirectSenders(a.Id),
                 address = Field(a.Address),
                 name = Field(Alias(a), 92),
                 initials = Initials(Alias(a))
@@ -174,6 +175,12 @@ internal sealed partial class MailEngine
             text = doc.Text,
             scene = doc.Scene(),
             links = doc.Links,
+            doc.LinkHints,
+            doc.LinkAlerts,
+            doc.BlockedTrackers,
+            senderWarning = doc.Sender.Sender,
+            replyWarning = doc.Sender.Reply,
+            loaded.Caution,
             remote = doc.Remote.Length,
             imageRoute = loaded.Route,
             imageSender = SenderForImages(loaded),
@@ -182,7 +189,7 @@ internal sealed partial class MailEngine
             status,
             doc.Truncated,
             b.MissingFiles,
-            files = b.Files.Select((file, i) => new { index = i, name = Field(file.Name, 180), file.Size, canSave = file.CanSave && file.Size <= 32 * 1024 * 1024 }).ToArray()
+            files = b.Files.Select(AttachmentSafety.Describe).ToArray()
         };
     }
     static bool IsOutlook(string? link)
@@ -206,7 +213,10 @@ internal sealed partial class MailEngine
             loaded = new Loaded(r.Account, body, new(), "pending");
         }
         ct.ThrowIfCancellationRequested();
-        var doc = new MailDocument(loaded.Body, r.Dark, r.Width, r.Display, r.Size, r.Serif, r.Quotes);
+        var doc = new MailDocument(loaded.Body, r.Dark, r.Width, r.Display, r.Size, r.Serif, r.Quotes, Known(r.Account).Address);
+        // A view change must never weaken an earlier warning and enable automatic direct requests.
+        if (doc.Sender.Flagged || doc.LinkAlerts != 0 || loaded.Body.Files.Any(file => AttachmentSafety.Warning(file) != ""))
+            loaded = loaded with { Caution = true };
         var urls = doc.Remote;
         lock (gate)
         {
@@ -343,22 +353,12 @@ internal sealed partial class MailEngine
         if (mail == null || mail.Account != r.Account || mail.Body.Item.Id != r.Key || (uint)r.Index >= mail.Body.Files.Length)
             throw new LetterException("Select the email again to save this attachment.");
         var file = mail.Body.Files[r.Index];
-        if (!file.CanSave || file.Size > 32 * 1024 * 1024) throw new LetterException("This attachment cannot be saved here.");
+        if (!file.CanSave || file.Size is < 0 or > AttachmentSafety.Limit) throw new LetterException("This attachment cannot be saved here.");
         LocalFile(r.Path);
         var box = await Box(r.Account, ct);
         byte[] data = await box.Download(r.Key, file.Id);
         if (data.Length != file.Size) throw new LetterException("That download was incomplete.");
-        await using var output = new FileStream(r.Path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        try
-        {
-            await File.WriteAllTextAsync(r.Path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n", ct);
-            await output.WriteAsync(data, ct);
-        }
-        catch
-        {
-            await output.DisposeAsync();
-            File.Delete(r.Path); throw;
-        }
+        await AttachmentSafety.Save(r.Path, data, ct);
     }
     async Task Dispatch(Request r, CancellationToken ct, Action<string, object> ok)
     {
@@ -440,7 +440,7 @@ internal sealed partial class MailEngine
                     {
                         reader?.Cancel(); current = null; listing?.Cancel();
                         ForgetFiles(r.Account);
-                        settings = WithImageSenders(r.Account, []);
+                        settings = WithImageSenders(r.Account, [], []);
                         if (settings.Preferred == r.Account) settings = settings with { Preferred = "" };
                     }
                     bool cleared = true;

@@ -88,9 +88,11 @@ internal static partial class Checks
             Verify(text.GetProperty("scene").GetString()!.Contains("Saturday") && text.GetProperty("files").GetArrayLength() == 1);
             Verify(pics.count == 1);
             string target = Path.Combine(temp, "notes.txt");
+            await AttachmentChecks(temp);
             var saveFile = new Request(++n, "download", a, Key: "A-1", Index: 0, Path: target);
             await Run(saveFile);
             Verify(File.ReadAllText(target) == "demo");
+            Verify(File.ReadLines(target + ":Zone.Identifier").Any(line => line is "ZoneId=3" or "ZoneId=4"));
             await Run(saveFile with { N = ++n }, false);
             await Run(saveFile with { N = ++n, Account = b }, false);
             await Run(saveFile with { N = ++n, Path = @"\\invalid.invalid\file" }, false);
@@ -323,6 +325,7 @@ internal static partial class Checks
             Verify(Tone.Over("#FF000000", new(100, 100, 100)) == null);
             var sample = new SampleMailbox(SampleMailbox.Identities[0], offlineVault);
             var letter = await sample.Read("mail-1");
+            SafetyChecks(letter);
             var doc = new MailDocument(letter with { Text = "Open the report<https://example.invalid/report>\n\nOn Thursday Alex wrote:\nOld body" }, false, 520);
             Verify(doc.HasQuotes && doc.Links is ["https://example.invalid/report"]);
             Verify(doc.Scene().Contains("Open the report") && !doc.Scene().Contains("https://") && !doc.Scene().Contains("Old body"));

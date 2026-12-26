@@ -1,4 +1,4 @@
-# Letter Hybrid 0.3.1 for Windows
+# Letter Hybrid 0.3.2 for Windows
 
 To work on Hybrid on a new PC, follow the [Windows setup and build guide](../../../HYBRID.md).
 
@@ -55,13 +55,22 @@ The reader’s **…** menu includes reply all, forward, move, original colors, 
 
 Close or minimize to keep the app in the Windows tray. Click the tray icon or launch the shortcut again to restore it. Right-click for Open, Compose, Refresh and Quit. `Letter-Hybrid.exe --tray` starts hidden. The installer leaves Windows startup alone.
 
-## Privacy and implementation
+## Message privacy
+
+Click the shield beside the sender or choose **More actions → Message privacy**. Ordinary messages have no extra prompts. An amber shield highlights details worth checking. These checks run locally and can miss threats or flag legitimate mail.
+
+- Click a sender warning to inspect the From and Reply-To addresses. Letter checks for misleading names, lookalike domains and replies going to another domain.
+- Hover over a link to see the destination domain. The existing link preview highlights mismatched text, lookalike domains and unencrypted HTTP. For Microsoft Safe Links, Letter can show the embedded destination and opens the original protected link. Letter does not contact a site to preview links.
+- Hover over **Caution** on an attachment to see why it was flagged. Checks include scripts, shortcuts, executable files, macro-enabled documents, disguised names and double extensions. Letter saves files without opening them. Windows Attachment Manager applies the configured Windows security checks. The destination must support Windows security markings. A blocked or failed check prevents the file from being saved at that destination.
+
+## Image loading and local storage
 
 - Rust runs the Slint interface. A Qt Gui worker draws mail. The .NET 10 mailbox component runs in-process using the existing MSAL, Graph and protected storage code. It keeps its profile under `%LOCALAPPDATA%\LetterHybrid`. It reads the original `%LOCALAPPDATA%\LetterMail` profile for import and never writes it.
 - The reader has no script engine or network URL loader. It accepts restricted drawing instructions and local raster images. Embedded pictures and text appear independently of external requests.
 - **VPN by default.** Each message opens immediately. Letter requests up to 20 eligible external images in the background through the verified ExpressVPN worker at `C:\Letter\Letter.Images.exe`. If the worker or tunnel is unavailable, images pause. A failed VPN request never triggers a direct request.
-- **Load images** uses your normal connection for missing images in the open email. It works with the VPN off. The choice lasts through layout and color changes and ends when you leave the message. Opening any other email, even from the same sender, goes back to the default. Reopening the first email also resets the choice.
-- **Always show images from this sender** is a separate switch. Open the arrow beside **Load images**, the sidebar image status, or **More actions → External images**. Turning the switch on allows direct loading for the displayed From address in this receiving account, including after restart. A matching address alone does not verify the sender’s identity. Turn the switch off or remove the address under **Settings → Images** to restore the VPN default.
+- **Load directly** uses your normal connection for missing images in the open email. It works with the VPN off. The choice lasts through layout and color changes and ends when you leave the message.
+- **Always load directly for this sender** grants an exception for the exact From address in this receiving account. An address can be forged. Letter pauses automatic direct loading for messages with sender, link or attachment warnings. Turn off the switch or remove the address under **Settings → Images** to restore the VPN default.
+- Previous **Always show** entries remain listed as **VPN only** until you explicitly grant direct access again. Both routes skip suspected tracking pixels before download. The shield counts distinct blocked URLs in the displayed message.
 - **Settings → Images → Allow external images** controls all accounts, including saved senders. Turn it off to block every external picture request. Sample mail stays offline.
 - Direct requests use the operating system’s normal route, which can include an active system VPN. They may reveal your IP address. A unique link can identify an email opening on either route. Letter skips known tiny images, redirects, local destinations and unsupported content. Access checks at the image server can still prevent some pictures from loading.
 - VPN images can be reused in memory for up to 15 minutes within the same account, message and tunnel session. Direct downloads stay in the current view. Switching messages cancels outstanding work. Neither path writes a remote image cache to disk.

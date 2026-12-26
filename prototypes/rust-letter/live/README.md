@@ -78,6 +78,8 @@ Click the shield beside the sender or choose **More actions → Message privacy*
 
 ## Updates and maintenance
 
+The Settings header shows the running version on every tab.
+
 Open **Settings → Updates** to check, download and explicitly restart into a verified release. Hybrid accepts only its own signed `Letter-Hybrid.update` files. It checks a local package and its own signed announcement on GitHub. If the new program exits at launch the installer attempts to restore the previous directory. Checking for updates does not publish a release or change the C# installation.
 
 See [development and verification](PARITY.md) for build instructions, test coverage and release packaging.

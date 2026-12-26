@@ -67,7 +67,9 @@ export component Settings inherits PopupCard {
     property<[string]> keys:["settings","favorites","signatures","appearance","images","shortcuts","updates"];
     property<[string]> icons:["user","star","edit","sun","shield","keyboard","refresh"];
     border-radius:15px;
-    Label{x:25px;y:17px;height:43px;width:parent.width - 106px;font-family:"Letter Serif";font-size:28px;text:"Settings";}
+    Label{x:25px;y:17px;height:43px;width:parent.width - 265px;font-family:"Letter Serif";font-size:28px;text:"Settings";}
+    if root.version!="":Label{x:parent.width - 232px;y:17px;width:164px;height:39px;horizontal-alignment:right;
+        text:"Version " + root.version;font-size:13px;color:Theme.dim;}
     Tool{x:parent.width - 53px;y:18px;glyph:"close";hint:"Close settings (Esc)";command:"cancel";enabled:!root.updating;}
     Rule{x:0;y:73px;width:parent.width;}
     Rectangle {x:root.rail-width;y:74px;width:1px;height:parent.height - self.y;background:Theme.line;}
@@ -188,8 +190,7 @@ export component Settings inherits PopupCard {
         if root.tab=="updates":Rectangle{
             x:0;y:0;width:body-panel.width;height:body-panel.height;
             Icon{x:0;y:7px;width:38px;glyph:"logo";hue:Theme.green;}
-            Label{x:54px;y:0;width:parent.width - 55px;height:30px;font-family:"Letter Medium";font-size:17px;text:"Letter Hybrid for Windows";}
-            Label{x:54px;y:29px;width:parent.width - 59px;height:22px;text:"Version " + root.version;font-size:13px;color:Theme.dim;}
+            Label{x:54px;y:0;width:parent.width - 55px;height:52px;font-family:"Letter Medium";font-size:17px;text:"Letter Hybrid for Windows";}
             Rule{x:0;y:75px;width:parent.width;}
             FieldTitle{x:0;y:92px;width:parent.width;text:root.release!=""?"Letter Hybrid " + root.release:"Software updates";}
             SettingsList{x:0;y:133px;width:parent.width;height:parent.height - 215px;content-height:details.preferred-height;

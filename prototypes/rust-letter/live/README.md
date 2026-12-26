@@ -1,0 +1,70 @@
+# Letter Hybrid 0.3.0 for Windows
+
+To work on Hybrid on a new PC, follow the [Windows setup and build guide](../../../HYBRID.md).
+
+Use **Letter Hybrid** for this build and **Letter** for the original C# app. Either can run while the other is open. Changes to live mail, including read status and moves, sync through Microsoft and can appear in both apps. Their local preferences, pins, drafts and sign-ins are independent after import.
+
+## First launch
+
+Open the Letter Hybrid shortcut. The app opens the last available account and folder and waits for you to select a message. On first setup it reads existing Microsoft sign-ins from Letter into its own Windows user profile. On upgrade it imports available account labels, favorites, local pin choices, signatures, display preferences and drafts for linked accounts. It keeps the hybrid’s existing theme, list density and matching drafts.
+
+- Open **Settings → Accounts** to rename a mailbox locally, show addresses, add an account, reconnect or remove a sign-in. Use the arrows to switch the account being edited. Removing it also removes that account’s hybrid drafts. Your mailbox and the original app remain available.
+- If a sign-in is required, choose **Reconnect**. The Microsoft flow opens in your normal browser. Without an existing registration, use the application ID described in the [Letter setup guide](../../../README.md#connect-hotmail-and-microsoft-365).
+- With no connected mailbox you can try two offline sample accounts. Sample sends stay in local Sent Items. Connect your real account before starting real drafts.
+
+## Find and organize mail
+
+Click an account’s arrow for Inbox, Archive, Sent Items, Drafts, Junk Email and Deleted Items. **Custom Folders** contains the other Outlook and personal folders, including nested folders. Its expansion state is shared by the sidebar, Favorites and Move for that account.
+
+Use the star beside a folder or its heading to toggle a favorite. **+** by Favorites opens a manager for reordering, removing and renaming shortcuts. Names only change on this PC. Message pins are separate from both stars and flags. Pins stay in Letter Hybrid and can include read-only Outlook hints when available.
+
+Search stays in the current folder. Use **All** to filter by unread, flagged or pinned. Use **Load more** for older mail or **Retry** after an interrupted page. Refresh preserves loaded pages. Live mail checks on return, about every 25 seconds while visible and about once per minute in the tray. F5 refreshes the folder tree too.
+
+Hover over a row for quick actions. The dot changes read status without opening the message. Unread senders and subjects are blue. Use **Undo** immediately after a move. In split view, archiving or deleting the current message opens the next visible message, checking for older mail at a page boundary. Moving another row leaves the current message in place. In a full-page reader a move returns to the list.
+
+## Read and write
+
+Use **Settings → Appearance** for the theme, reading size, serif text, unread counts, automatic read marking, single-line or preview rows, and reading pane. **Automatic** switches at 1,360 logical pixels. **Side by side** fits from 1,080. Drag the divider to resize, double-click to reset, or focus the divider and use the arrow keys and Enter.
+
+The reader’s **…** menu includes reply all, forward, move, original colors, simplified text, **Select or copy text** and **Open in Outlook**. The Qt reader renders a restricted HTML and CSS subset. Complex newsletters can differ from WebView2. Very wide tables can scroll horizontally. Review a link before opening it in the system browser. Save supported attachments to a new local file. Use Outlook for attached messages, unsupported items and server drafts.
+
+**Compose** starts or resumes a new draft for the current sender. **From** switches between senders and their separate new drafts. Replies and forwards use the account that received the original. Add Cc or Bcc, attach files, and choose a signature. Set defaults in **Settings → Signatures**. For a short reply, use **Write a reply** below the message and expand it to continue in the editor.
+
+**Drafts → Local drafts** lists saved messages, replies, replies to all and forwards. Drafts stay on this PC. Hybrid retains Windows-protected copies of attached files across restarts. A draft imported from Letter can require reattaching files. Outgoing messages support up to ten files totaling 2.5 MiB. Supported incoming files can be saved up to 32 MiB each.
+
+**Send** submits one request. Microsoft acceptance does not guarantee delivery. If a send result is uncertain, check Sent Items before trying again. If **Send & archive** sends successfully but the move fails, only the move needs attention.
+
+## Keyboard and tray
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+N | Compose or resume |
+| Ctrl+F or / | Search the current folder |
+| V, C | Toggle the reading pane or list density |
+| J / K or ↓ / ↑ | Next or previous message |
+| Enter, Esc | Open or expand, then step back |
+| A or E, Delete, M | Archive or return to Inbox, move to Deleted Items, choose a folder |
+| P, U, F | Pin, change read status, flag |
+| Shift+U | Toggle the unread filter |
+| R, Shift+R, Shift+F | Reply, reply all, forward |
+| Ctrl+O, Ctrl+S | Attach files, save and close the draft |
+| Ctrl+Enter, Ctrl+Shift+Enter | Send, send and archive while replying |
+| F5 or Ctrl+R | Refresh |
+| Ctrl+comma | Settings |
+| Ctrl+Q | Quit Letter Hybrid |
+
+Close or minimize to keep the app in the Windows tray. Click the tray icon or launch the shortcut again to restore it. Right-click for Open, Compose, Refresh and Quit. `Letter-Hybrid.exe --tray` starts hidden. The installer leaves Windows startup alone.
+
+## Privacy and implementation
+
+- Rust runs the Slint interface. A Qt Gui worker draws mail. The .NET 10 mailbox component runs in-process using the existing MSAL, Graph and protected storage code. It keeps its profile under `%LOCALAPPDATA%\LetterHybrid`. It reads the original `%LOCALAPPDATA%\LetterMail` profile for import and never writes it.
+- The reader has no script engine or network URL loader. It accepts restricted drawing instructions and local raster images. Embedded pictures and text appear independently of external requests.
+- **Settings → Accounts → Load external images through ExpressVPN** controls all accounts. The hybrid checks the pinned helper at `C:\Letter\Letter.Images.exe`, preserving its existing ExpressVPN routing. Only that worker can fetch remote message pictures. When it is missing or changed, the tunnel is unavailable, or the session changes, remote images stay blocked. There is no direct retry. The hybrid never installs or repairs the original helper.
+- Up to 20 eligible HTTPS images are requested asynchronously. The in-memory image cache is scoped to the account, message and tunnel for up to 15 minutes. Switching messages cancels outstanding requests. Small tracking images, blocked sources, redirects and unsupported content can be absent. Senders can still recognize a unique URL. Turn the option off to prevent external image requests. Sample mail stays offline.
+- Microsoft sign-in, mail synchronization, public release checks and the browser you explicitly open use normal system networking.
+
+## Updates and maintenance
+
+Open **Settings → Updates** to check, download and explicitly restart into a verified release. Hybrid accepts only its own signed `Letter-Hybrid.update` files. It checks a local package and its own signed announcement on GitHub. If the new program exits at launch the installer attempts to restore the previous directory. Checking for updates does not publish a release or change the C# installation.
+
+See [development and verification](PARITY.md) for build instructions, test coverage and release packaging.

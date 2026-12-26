@@ -1,0 +1,6 @@
+Letter Hybrid 0.3.0 • Local evaluation build
+Made with Slint 1.19.1   https://slint.dev/
+Qt 6.12.1 is dynamically linked. Its source is available at https://download.qt.io/archive/qt/6.12/6.12.1/
+.NET 10 and the Microsoft Authentication Library for .NET (MIT)   https://github.com/AzureAD/microsoft-authentication-library-for-dotnet
+AngleSharp (MIT)   https://github.com/AngleSharp/AngleSharp
+See the accompanying license files and font notices in assets/fonts.

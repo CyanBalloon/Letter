@@ -1,0 +1,184 @@
+import {BoxEntry,IdentityRow,NamedOption, Theme, Label, Caption, Icon, Tool, Button, FolderRow, Rule, InputLine, Toggle, MenuItem, PopupCard, Hint, ScrollRail} from "common.slint";
+
+component SettingsList inherits Rectangle {
+    in property<length> content-height;
+    items:=Flickable{
+        x:0;y:0;width:root.width;height:root.height;
+        content-width:self.width;content-height:max(self.height,root.content-height);
+        @children
+    }
+    ScrollRail{x:parent.width + 8px;y:0;height:items.height;extent:items.content-height;offset<=>items.content-y;}
+}
+component Segments inherits Rectangle {
+    in property<[string]> labels;in property<[string]> keys;
+    in property<string> value;in property<string> command;
+    height:40px;background:Theme.middle;border-radius:8px;
+    property<length> step:(self.width - 6px)/max(1,self.labels.length);
+    for label[i] in root.labels:Rectangle{
+        x:3px + i * root.step;y:3px;width:root.step;height:34px;border-radius:6px;
+        background:root.keys[i]==root.value?Theme.tint:touch.has-hover?Theme.hover:transparent;
+        Label{x:3px;y:0;width:parent.width - 6px;height:parent.height;font-size:13px;horizontal-alignment:center;
+            text:label;font-family:"Letter Medium";color:root.keys[i]==root.value?Theme.accent:Theme.dim;}
+        touch:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action(root.command+":"+root.keys[i]);}}
+    }
+}
+component FieldTitle inherits Label {font-family:"Letter Medium";font-size:14px;height:30px;}
+component AccountPicker inherits Rectangle{
+    in property<string> caption;in property<bool> multiple;
+    height:42px;border-radius:8px;background:Theme.middle;
+    Label{x:14px;y:0;width:parent.width - 104px;height:parent.height;font-family:"Letter Medium";text:root.caption;font-size:13px;Tooltip{Hint{caption:root.caption;}}}
+    if root.multiple: Tool{x:parent.width - 74px;y:4px;glyph:"left";command:"prev-account";hint:"Previous account";}
+    if root.multiple: Tool{x:parent.width - 38px;y:4px;glyph:"right";command:"next-account";hint:"Next account";}
+}
+export component Settings inherits PopupCard {
+    in property<string> tab;
+    in property<string> error;
+    in property<string> release;
+    in property<string> version;
+    in property<string> update-text;
+    in property<bool> checking;
+    in property<bool> ready;
+    in property<bool> updating;
+    in property<bool> demo;
+    in property<[IdentityRow]> accounts;
+    in property<string> caption;
+    in property<int> account-index;
+    in property<[BoxEntry]> favorites;
+    in property<[BoxEntry]> others;
+    in property<[NamedOption]> signs;
+    in property<bool> default-sign;
+    in property<bool> edit-sign;
+    in property<int> sign-index;
+    in property<bool> addresses;
+    in property<bool> private-pictures;
+    in property<bool> compact;
+    in property<bool> counts;
+    in property<bool> mark;
+    in property<bool> serif;
+    in property<string> layout-choice;
+    in property<string> theme-choice;
+    in property<int> size;
+    in-out property<string> alias-value;
+    in-out property<string> sig-title;
+    in-out property<string> sig-text;
+    property<length> rail-width:root.width<730px?143px:174px;
+    property<[string]> names:["Accounts","Favorites","Signatures","Appearance","Shortcuts","Updates"];
+    property<[string]> keys:["settings","favorites","signatures","appearance","shortcuts","updates"];
+    property<[string]> icons:["user","star","edit","sun","keyboard","refresh"];
+    border-radius:15px;
+    Label{x:25px;y:17px;height:43px;width:parent.width - 106px;font-family:"Letter Serif";font-size:28px;text:"Settings";}
+    Tool{x:parent.width - 53px;y:18px;glyph:"close";hint:"Close settings (Esc)";command:"cancel";enabled:!root.updating;}
+    Rule{x:0;y:73px;width:parent.width;}
+    Rectangle {x:root.rail-width;y:74px;width:1px;height:parent.height - self.y;background:Theme.line;}
+    for name[i] in root.names:MenuItem{
+        x:10px;y:90px + i*41px;width:root.rail-width - 20px;height:36px;
+        glyph:root.rail-width>150px?root.icons[i]:"";text:name;chosen:root.tab==root.keys[i];command:"tab:"+root.keys[i];enabled:!root.updating;
+    }
+    Button{x:16px;y:parent.height - 54px;width:root.rail-width - 32px;text:"Quit Letter";command:"quit";quiet:true;enabled:!root.updating;}
+    if root.error!="":Label{x:root.rail-width + 24px;y:parent.height - 54px;width:parent.width - self.x - 24px;
+        height:48px;wrap:word-wrap;font-size:12px;color:Theme.warn;text:root.error;}
+    body-panel:=Rectangle{
+        x:root.rail-width + 24px;y:91px;width:parent.width - self.x - 24px;height:parent.height - self.y - (root.error!=""?58px:18px);
+        if root.tab=="settings":SettingsList {
+            x:0;y:0;width:body-panel.width;height:body-panel.height;content-height:root.demo ? 480px:427px;
+            AccountPicker{x:0;y:0;width:body-panel.width;caption:root.caption;multiple:root.accounts.length>1;}
+            InputLine{x:0;y:57px;width:body-panel.width - 88px;label:"Name";value<=>root.alias-value;next=>{Theme.action("alias-save");}}
+            Button{x:body-panel.width - 78px;y:59px;height:37px;width:78px;text:"Save";command:"alias-save";}
+            Label{x:0;y:102px;width:body-panel.width;height:37px;wrap:word-wrap;font-size:12px;color:Theme.dim;text:"This name is only used in Letter Hybrid.";}
+            Button{x:0;y:153px;text:"Add account";command:"add";primary:true;}
+            if !root.demo:Button{x:131px;y:153px;text:"Reconnect";command:"reconnect-managed";}
+            if !root.demo:Button{x:245px;y:153px;text:"Remove";command:"disconnect-managed";quiet:true;}
+            Button{x:0;y:202px;text:"Manage signatures";command:"tab:signatures";quiet:true;}
+            Rule{x:0;y:255px;width:body-panel.width;}
+            Toggle{x:0;y:266px;width:body-panel.width;text:"Show email addresses";value:root.addresses;command:"pref:addresses";}
+            Toggle{x:0;y:310px;width:body-panel.width;text:"Load external images through ExpressVPN";value:root.private-pictures;command:"pref:privatePictures";}
+            Label{x:0;y:356px;height:68px;width:body-panel.width;wrap:word-wrap;font-size:13px;color:Theme.dim;
+                text:"External images load in the background. They stay paused when the tunnel is unavailable. Senders can still recognize unique image links.";}
+            if root.demo:Label{x:0;y:432px;height:42px;width:body-panel.width;wrap:word-wrap;font-size:13px;color:Theme.accent;text:"Sample inbox. Connect your Microsoft account to use live mail.";}
+        }
+        if root.tab=="appearance":appearance := SettingsList {
+            x:0;y:0;width:body-panel.width;height:body-panel.height;content-height:478px - appearance.trim;
+            property<length> trim:self.height<478px?48px:0px;
+            FieldTitle{x:0;y:0;width:body-panel.width;text:"Theme";}
+            Segments{x:0;y:32px;width:body-panel.width;labels:["Light","Dark","Windows"];keys:["light","dark","system"];value:root.theme-choice;command:"theme";}
+            FieldTitle{x:0;y:84px;width:body-panel.width;text:"Message list";}
+            Segments{x:0;y:116px;width:body-panel.width;labels:["With preview","One line"];keys:["roomy","compact"];value:root.compact?"compact":"roomy";command:"density";}
+            FieldTitle{x:0;y:168px;width:body-panel.width;text:"Reading pane";}
+            Segments{x:0;y:200px;width:body-panel.width;labels:["Automatic","Side by side","Full page"];keys:["auto","side","full"];value:root.layout-choice;command:"layout-set";}
+            if appearance.trim==0px:Label{x:0;y:250px;width:body-panel.width;height:35px;color:Theme.dim;font-size:12px;wrap:word-wrap;text:"Automatic shows both panes in wide windows. Narrow windows use a full page.";}
+            FieldTitle{x:0;y:301px - appearance.trim;width:140px;text:"Reading size";}
+            Label{x:body-panel.width - 42px;y:301px - appearance.trim;width:42px;height:30px;text:"\{root.size}";horizontal-alignment:right;color:Theme.dim;}
+            Rectangle {x:148px;y:301px - appearance.trim;width:body-panel.width - 188px;height:30px;
+                Rectangle{x:0;y:13px;width:parent.width;height:4px;border-radius:2px;background:Theme.line;}
+                Rectangle{x:0;y:13px;width:max(0px,parent.width * (root.size - 16) / 13);height:4px;border-radius:2px;background:Theme.accent;}
+                Rectangle{x:(parent.width - 16px) * (root.size - 16) / 13;y:7px;width:16px;height:16px;border-radius:8px;background:Theme.accent;}
+                TouchArea {mouse-cursor:pointer;
+                    clicked=>{Theme.action("size:" + round(16 + 13 * self.mouse-x / self.width));}
+                    moved=>{if(self.pressed){Theme.action("size:" + round(16 + 13 * self.mouse-x / self.width));}}
+                }
+            }
+            Toggle{x:0;y:340px - appearance.trim;width:body-panel.width;text:"Serif text in messages";value:root.serif;command:"pref:serif";}
+            Toggle{x:0;y:385px - appearance.trim;width:body-panel.width;text:"Show unread counts";value:root.counts;command:"pref:showCounts";}
+            Toggle{x:0;y:430px - appearance.trim;width:body-panel.width;text:"Mark messages as read when opened";value:root.mark;command:"pref:markRead";}
+        }
+        if root.tab=="favorites":SettingsList{
+            x:0;y:0;width:body-panel.width;height:body-panel.height;content-height:all.preferred-height + 6px;
+            all:=VerticalLayout{x:0;y:0;width:body-panel.width;height:self.preferred-height;spacing:4px;
+                FieldTitle{text:"Pinned folders";}
+                if root.favorites.length==0:Label{height:32px;text:"Star a folder below to add it.";color:Theme.dim;}
+                for f in root.favorites:FolderRow{entry:f;context:"manage";}
+                FieldTitle{text:"Other folders";height:42px;}
+                AccountPicker{caption:root.caption;multiple:root.accounts.length>1;}
+                for f in root.others:FolderRow{entry:f;context:"manage";}
+            }
+        }
+        if root.tab=="signatures":Rectangle{
+            width:body-panel.width;height:body-panel.height;
+            AccountPicker{x:0;y:0;width:body-panel.width;caption:root.caption;multiple:root.accounts.length>1;}
+            FieldTitle{x:0;y:56px;text:"Signatures";width:parent.width - 100px;}
+            Button{x:parent.width - 96px;y:51px;width:96px;height:36px;text:"+ New";command:"sig-new";quiet:true;}
+            picks:=SettingsList{x:0;y:94px;width:body-panel.width;height:min(min(114px,max(38px,body-panel.height - 298px)),root.signs.length * 38px);content-height:root.signs.length * 38px;
+                for entry[i] in root.signs:MenuItem{x:0;y:i * 38px;width:body-panel.width;height:35px;text:entry.label;shortcut:entry.description;command:"sig:\{i}";chosen:entry.selected;}
+            }
+            if !root.edit-sign && root.signs.length==0:Label{x:0;y:126px;width:body-panel.width;height:55px;wrap:word-wrap;text:"Create a signature for this account. Choose a default or switch signatures as you write.";color:Theme.dim;}
+            if root.edit-sign : Rectangle{
+                x:0;y:picks.y + picks.height + 6px;width:body-panel.width;height:body-panel.height - self.y;
+                InputLine{x:0;y:0;width:parent.width;label:"Name";value<=>root.sig-title;next=>{entry-text.focus();}}
+                Rectangle{x:0;y:49px;width:parent.width;height:max(42px,parent.height - 146px);background:Theme.middle;
+                    border-width:1px;border-color:entry-text.has-focus?Theme.accent:Theme.line;border-radius:8px;
+                    scroll:=Flickable{x:12px;y:8px;width:parent.width - 24px;height:parent.height - 16px;content-width:self.width;content-height:max(self.height,entry-text.preferred-height + 4px);
+                        entry-text:=TextInput{x:0;y:0;width:scroll.width;height:scroll.content-height;wrap:word-wrap;single-line:false;vertical-alignment:top;font-size:14px;color:Theme.ink;text<=>root.sig-text;
+                            cursor-position-changed(p)=>{if(p.y + scroll.content-y<0px){scroll.content-y= -p.y;}else if(p.y + scroll.content-y + 18px>scroll.height){scroll.content-y=scroll.height - p.y - 18px;}}}
+                    }
+                }
+                Toggle{x:0;y:parent.height - 90px;width:parent.width;value:root.default-sign;text:"Use by default for this account";command:"sig-default";}
+                if root.sign-index>=0 : Button{x:0;y:parent.height - 39px;text:"Delete";command:"sig-delete";quiet:true;}
+                Button{x:parent.width - 204px;y:parent.height - 39px;width:92px;text:"Cancel";command:"sig-reset";quiet:true;}
+                Button{x:parent.width - 102px;y:parent.height - 39px;width:102px;text:"Save";command:"sig-save";primary:true;}
+            }
+        }
+        if root.tab=="shortcuts":short-list := SettingsList{
+            x:0;y:0;width:body-panel.width;height:body-panel.height;content-height:keys.length * 38px;
+            property<[string]> keys:["Ctrl+N","Ctrl+F  or  /","V","Enter","K  /  J","↑  /  ↓","A  /  E","P","U","Shift+U","F","M","Delete","R  /  Shift+R","Shift+F","Ctrl+O","Ctrl+S","Ctrl+Enter","Ctrl+Shift+Enter","Esc","F5  /  Ctrl+R","Ctrl+,","C","Ctrl+Q"];
+            for name[i] in ["Compose","Search this folder","Toggle the reading pane","Open or expand the selected message","Previous / next message","Browse rows","Archive or return to Inbox","Pin or unpin","Mark read or unread","Toggle unread filter","Flag or unflag","Move to folder","Move to Deleted Items","Reply / Reply all","Forward","Attach files","Save draft","Send while writing","Send and archive while replying","Back or close","Refresh","Settings","One line / preview","Quit Letter"] : Rectangle{
+                x:0;y:i * 38px;width:body-panel.width;height:38px;
+                Label{x:0;y:0;width:parent.width - 138px;height:parent.height;text:name;font-size:13px;}
+                Label{x:parent.width - 134px;y:0;width:134px;height:parent.height;text:short-list.keys[i];font-family:"Letter Medium";color:Theme.accent;horizontal-alignment:right;font-size:13px;}
+                Rule{x:0;y:parent.height - 1px;width:parent.width;}
+            }
+        }
+        if root.tab=="updates":Rectangle{
+            x:0;y:0;width:body-panel.width;height:body-panel.height;
+            Icon{x:0;y:7px;width:38px;glyph:"logo";hue:Theme.green;}
+            Label{x:54px;y:0;width:parent.width - 55px;height:30px;font-family:"Letter Medium";font-size:17px;text:"Letter Hybrid for Windows";}
+            Label{x:54px;y:29px;width:parent.width - 59px;height:22px;text:"Version " + root.version;font-size:13px;color:Theme.dim;}
+            Rule{x:0;y:75px;width:parent.width;}
+            FieldTitle{x:0;y:92px;width:parent.width;text:root.release!=""?"Letter Hybrid " + root.release:"Software updates";}
+            SettingsList{x:0;y:133px;width:parent.width;height:parent.height - 215px;content-height:details.preferred-height;
+                details:=Text{x:0;y:0;width:body-panel.width;height:self.preferred-height;wrap:word-wrap;color:Theme.dim;font-size:14px;text:root.update-text;}
+            }
+            Button{x:0;y:parent.height - 47px;text:root.checking?"Checking…":"Check for updates";command:"check";enabled:!root.checking&&!root.updating;}
+            if root.release!="": Button{x:parent.width - self.width;y:parent.height - 47px;text:root.updating?"Please wait…":root.ready?"Restart and update":"Download update";command:root.ready?"install":"download-update";primary:true;enabled:!root.updating&&!root.checking;}
+        }
+    }
+}

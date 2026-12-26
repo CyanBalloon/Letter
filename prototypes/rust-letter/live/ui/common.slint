@@ -1,0 +1,248 @@
+export struct Message {
+    idx: int, pinned:bool, draft:bool, attached: bool, sender: string, from: string, subject: string, preview: string,
+    stamp: string, date: string, unread: bool, starred: bool, heading: string, initials: string,
+}
+export struct HitBox { id: int, left: float, top: float, w: float, h: float }
+export struct BoxEntry { idx:int, title: string, glyph: string, count: string, depth:int, section:bool, owner:int,kind:string,account:string,active:bool,opened:bool,pinned:bool,order:int }
+export struct IdentityRow { name:string, address:string, initials:string, selected:bool, count:string }
+export struct FileRow { name:string, size:string, enabled:bool }
+export struct NamedOption {label:string, value:string, selected:bool, description:string}
+export global Theme {
+    in property <bool> night;
+    out property <color> side: night ? #191d1a : #f5f5ef;
+    out property <color> middle: night ? #1d211f : #fcfbf8;
+    out property <color> paper: night ? #202421 : #fffefa;
+    out property <color> ink: night ? #f2efe7 : #222720;
+    out property <color> dim: night ? #afb8ae : #68716a;
+    out property <color> faint: night ? #8e9b90 : #737d73;
+    out property <color> line: night ? #353e36 : #e3e5dd;
+    out property <color> accent: night ? #b4d6ae : #25553c;
+    out property <color> tint: night ? #334838 : #e5eee2;
+    out property <color> chosen: night ? #303d33 : #eaf0e6;
+    out property <color> hover: night ? #292f2a : #edefe9;
+    out property <color> unread: night ? #a3cff2 : #1b5e85;
+    out property <string> tone: night ? "dark" : "ink";
+    out property <string> green: night ? "mint" : "green";
+    out property <string> gold: night ? "goldDark" : "gold";
+    out property <color> warn: night ? #f3c99b : #83501c;
+    pure callback asset(string) -> image;
+    callback action(string);
+}
+
+export component Label inherits Text {
+    font-family: "Letter Sans"; font-size: 14px; color: Theme.ink;
+    vertical-alignment: center; overflow: elide; wrap: no-wrap;
+}
+export component Caption inherits Label {
+    font-family: "Letter Medium"; font-size: 11px; color: Theme.faint; letter-spacing: 1.15px;
+}
+export component Icon inherits Image {
+    in property <string> glyph;
+    in property <string> hue: Theme.tone;
+    width: 18px; height: self.width;
+    source: Theme.asset("icons/\{hue}/\{glyph}.svg");
+    image-fit: contain;
+}
+export component Hint inherits Rectangle {
+    in property <string> caption;
+    width:min(430px,words.preferred-width + 26px);
+    height:max(32px,min(90px,words.preferred-height + 14px));
+    border-radius:7px; border-width:1px; border-color:Theme.line; background:Theme.paper;
+    words := Label {x:12px;y:5px;width:parent.width - 24px;height:parent.height - 10px;font-size:12px;text:root.caption;wrap:word-wrap;}
+}
+// A reserved edge keeps long lists reachable without covering row text.
+export component ScrollRail inherits Rectangle {
+    in property<length> extent;
+    in-out property<length> offset;
+    width:9px;
+    visible:root.extent>root.height && root.height>0px;
+    private property<length> range:max(1px,root.extent - root.height);
+    private property<length> travel:max(1px,root.height - grip.height);
+    private property<length> grab:0px;
+    grip:=Rectangle {
+        x:(parent.width - self.width)/2;y:max(0px,min(root.travel, -root.offset / root.range * root.travel));
+        width:drag.has-hover || drag.pressed ? 5px:3px;
+        height:min(parent.height,max(18px,parent.height * parent.height/max(1px,root.extent)));
+        background:Theme.dim;opacity:drag.has-hover || drag.pressed ? 0.72:0.33;border-radius:3px;
+    }
+    function seek(pos:length){
+        root.offset= -root.range * max(0,min(1,(pos - root.grab)/root.travel));
+    }
+    drag:=TouchArea{
+        pointer-event(p)=>{
+            if(p.kind==PointerEventKind.down && p.button==PointerEventButton.left){
+                root.grab=self.mouse-y>=grip.y && self.mouse-y<grip.y + grip.height? self.mouse-y - grip.y:grip.height / 2;
+                root.seek(self.mouse-y);
+            }
+        }
+        moved=>{if(self.pressed){root.seek(self.mouse-y);}}
+    }
+}
+
+export component Tool inherits Rectangle {
+    in property <string> glyph;
+    in property <string> hue: Theme.tone;
+    in property <length> size: 18px;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <string> command;
+    in property <string> hint;
+    in property<bool> tab-stop;
+    out property<bool> focused:key-target.has-focus;
+    out property<bool> over:tap.has-hover || key-target.has-focus;
+    callback clicked;
+    width: 34px; height: 34px; border-radius: 7px;
+    accessible-role: button;
+    accessible-label: hint;
+    accessible-enabled:root.enabled;
+    accessible-action-default=>{if(root.enabled){tap.clicked();}}
+    forward-focus:key-target;
+    border-width:self.focused?1px:0px;border-color:Theme.accent;
+    key-target:=FocusScope{
+        width:0px;enabled:root.tab-stop && root.enabled;
+        key-pressed(event)=>{
+            if(event.text==Key.Space || event.text==Key.Return){if(!event.repeat){tap.clicked();}return accept;}
+            return reject;
+        }
+    }
+    Tooltip { Hint {caption:root.hint;} }
+    opacity: enabled ? 1 : 0.33;
+    background: tap.has-hover && enabled ? Theme.hover : active ? Theme.tint : transparent;
+    Icon { x:(parent.width - self.width)/2; y:(parent.height - self.width)/2; width:root.size; glyph:root.glyph; hue:root.hue; }
+    tap := TouchArea {
+        enabled:root.enabled; mouse-cursor:pointer;
+        clicked => {
+            if (root.command != "") { Theme.action(root.command); }
+            root.clicked();
+        }
+    }
+}
+export component Rule inherits Rectangle { height: 1px; background: Theme.line; }
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> command;
+    in property <bool> primary;
+    in property <bool> enabled:true;
+    in property <bool> quiet;
+    accessible-role:button;accessible-label:text;
+    accessible-enabled:root.enabled;
+    accessible-action-default=>{if(root.enabled){Theme.action(root.command);}}
+    height:38px; width:title.preferred-width + 32px; border-radius:8px;
+    background:primary ? (hot.has-hover ? #346a4a : #27573d) : (hot.has-hover ? Theme.hover : quiet ? transparent : Theme.middle);
+    border-color:Theme.line;border-width:primary || quiet ? 0px : 1px;
+    opacity:enabled ? 1 : 0.48;
+    title := Label { width:parent.width; height:parent.height; horizontal-alignment:center; font-size:13px;
+        color:root.primary ? white : Theme.ink; font-family:"Letter Medium"; text:root.text; }
+    hot := TouchArea { enabled:root.enabled;mouse-cursor:pointer;clicked=>{Theme.action(root.command);} }
+}
+export component InputLine inherits Rectangle {
+    in property<string> label;
+    in property<bool> fixed;
+    in-out property<string> value;
+    callback next;
+    public function grab() { field.focus(); }
+    height:41px;
+    Label { x:0;y:0;width:74px;height:parent.height; color:Theme.dim; font-size:13px; text:root.label; }
+    field := TextInput {
+        x:82px;y:0; width:parent.width - 82px;height:parent.height;
+        text <=> root.value;read-only:root.fixed;single-line:true; color:Theme.ink; font-size:14px;
+        vertical-alignment:center;accepted=>{root.next();} edited=>{Theme.action("typed");}
+    }
+    Rule {width:parent.width;y:parent.height - 1px;background:field.has-focus ? Theme.accent : Theme.line;}
+}
+
+export component Toggle inherits Rectangle {
+    in property<bool> value;
+    in property<string> text;
+    in property<string> command;
+    height:43px;
+    accessible-role:checkbox;
+    accessible-label:text;
+    accessible-checked:value;
+    accessible-action-default=>{Theme.action(root.command);}
+    Label {x:0;y:0;height:parent.height;width:parent.width - 60px;text:root.text;wrap:word-wrap;font-size:14px;}
+    Rectangle {x:parent.width - 40px;y:round((parent.height - self.height) / 2px) * 1px;width:40px;height:23px;border-radius:12px;
+        background:root.value ? #3b7552 : Theme.night ? #485248 : #c6cbc2;
+        Rectangle {x:root.value ? 20px : 3px;y:3px;width:17px;height:17px;border-radius:9px;background:white;}
+    }
+    TouchArea {mouse-cursor:pointer;clicked=>{Theme.action(root.command);}}
+}
+export component MenuItem inherits Rectangle {
+    in property<string> text;
+    in property<string> shortcut;
+    in property<string> glyph;
+    in property<string> command;
+    in property<bool> chosen;
+    in property<bool> enabled:true;
+    height:36px;border-radius:6px;
+    opacity:root.enabled ? 1 : 0.45;
+    background:root.chosen ? Theme.tint : event.has-hover && root.enabled ? Theme.hover : transparent;
+    accessible-role:button;accessible-label:root.text;
+    accessible-enabled:root.enabled;
+    accessible-action-default=>{if(root.enabled){Theme.action(root.command);}}
+    if root.glyph!="" : Icon {x:10px;y:10px;width:16px;glyph:root.glyph;}
+    Label {x:root.glyph=="" ? 12px : 36px;y:0;height:parent.height;width:parent.width - self.x - (root.shortcut=="" ? 12px : 88px);
+        text:root.text;color:root.chosen ? Theme.accent : Theme.ink;font-size:13px;}
+    if root.shortcut!="" : Label {x:parent.width - 87px;y:0;height:parent.height;width:74px;text:root.shortcut;color:Theme.dim;font-size:12px;horizontal-alignment:right;}
+    event := TouchArea {enabled:root.enabled;mouse-cursor:pointer;clicked=>{Theme.action(root.command);}}
+}
+export component PopupCard inherits Rectangle {
+    background:Theme.paper;border-radius:10px;border-color:Theme.line;border-width:1px;
+    drop-shadow-color:#080f101c;drop-shadow-blur:18px;drop-shadow-offset-y:5px;
+    TouchArea {}
+    @children
+}
+export component FolderRow inherits Rectangle {
+    in property<BoxEntry> entry;
+    in property<string> context:"side";
+    property<bool> sidebar:root.context=="side";
+    property<bool> account-row:entry.kind=="account";
+    property<bool> favored:entry.kind=="favorite";
+    property<bool> manager:context=="manage";
+    property<bool> can-pin:!root.favored && !entry.section && !account-row && context!="move";
+    property<bool> show-pin:can-pin && (manager||entry.pinned||hot.has-hover||over.has-hover);
+    property<length> indent:min(4,entry.depth) * 12px;
+    property<string> ref:"\{entry.owner}:\{entry.idx}";
+    property<length> reserved:manager && !entry.section ? (favored ? 134px : 70px) :
+        show-pin || account-row || entry.section ? 34px : entry.count!="" ? 47px : 10px;
+    height:favored ? 54px : 38px;border-radius:8px;
+    accessible-role:button;accessible-label:entry.title;
+    accessible-action-default=>{if(hot.enabled){hot.clicked();}else if(over.enabled){over.clicked();}}
+    background:entry.active && sidebar && !account-row ? Theme.tint : hot.has-hover ? Theme.hover : transparent;
+    Icon {x:12px + root.indent;y:(parent.height - self.width)/2;width:root.account-row ? 15px : 18px;
+          glyph:root.account-row ? (root.entry.opened ? "down":"right") : root.entry.glyph;
+          hue:root.entry.active && root.sidebar && !root.account-row ? Theme.green : Theme.tone;}
+    if root.favored : Label {x:42px;y:6px;width:parent.width - self.x - root.reserved;height:17px;
+        font-size:11px;color:root.entry.active ? Theme.accent:Theme.dim;text:root.entry.account;}
+    Label {x:(root.account-row ? 36px:42px) + root.indent;y:root.favored ? 22px:0px;
+        width:max(10px,parent.width - self.x - root.reserved);height:root.favored ? 26px:parent.height;
+        text:root.entry.title;font-size:root.entry.section ? 13px : 14px;
+        color:root.entry.active && root.sidebar && !root.account-row ? Theme.accent : Theme.ink;
+        font-family:root.entry.active || root.entry.section || root.account-row ? "Letter Medium":"Letter Sans";}
+    if !root.account-row && !root.entry.section && !root.manager && !root.show-pin : Label {
+        x:parent.width - 45px;y:root.favored ? 22px:0px;width:34px;height:root.favored ? 26px : parent.height;
+        text:root.entry.count;font-size:12px;font-family:"Letter Medium";color:root.entry.active ? Theme.accent : Theme.dim;horizontal-alignment:right;}
+    if entry.section : Icon {x:parent.width - 26px;y:(parent.height - self.width)/2;width:14px;glyph:root.entry.opened ? "down" : "right";}
+    hot := TouchArea {
+        enabled:root.sidebar || root.context=="move" || root.entry.section;
+        mouse-cursor:pointer;
+        clicked=>{Theme.action(root.account-row ? "expand-account:\{root.entry.owner}" : root.entry.section ?
+            "custom:\{root.entry.owner}" : root.context=="move" ? "move-folder:" + root.ref : "go:" + root.ref);}
+        Tooltip {Hint {caption:root.entry.account=="" ? root.entry.title : root.entry.account + "  ·  " + root.entry.title;}}
+    }
+    over := TouchArea {x:parent.width - 34px;y:0;width:34px;height:parent.height;
+        enabled:root.can-pin||root.account-row||(root.manager && root.favored);
+        mouse-cursor:pointer;
+        clicked=>{Theme.action(root.account-row ? "edit-account:\{root.entry.owner}":root.entry.idx<0?"unpin-missing:\{root.entry.order}":"favorite:" + root.ref);}
+        Tooltip {Hint {caption:root.account-row ? "Manage account" : root.entry.pinned ? "Remove from Favorites":"Add to Favorites";}}
+    }
+    if root.show-pin || root.account-row || (root.manager && root.favored) : Icon {
+        x:parent.width - 25px;y:(parent.height - self.width)/2;width:16px;
+        glyph:root.account-row ? "dots" : root.entry.pinned ? "star-fill" : "star";
+        hue:root.entry.pinned ? Theme.green : Theme.tone;
+    }
+    if root.manager && !root.entry.section && root.entry.idx>=0 : Tool {x:parent.width - 68px;y:(parent.height - self.height)/2;glyph:"edit";size:16px;command:"rename:" + root.ref;hint:"Rename folder";}
+    if root.manager && root.favored : Tool {x:parent.width - 100px;y:(parent.height - self.height)/2;glyph:"down";size:15px;command:"lower:\{root.entry.order}";hint:"Move down";}
+    if root.manager && root.favored : Tool {x:parent.width - 132px;y:(parent.height - self.height)/2;glyph:"up";size:15px;command:"raise:\{root.entry.order}";hint:"Move up";enabled:root.entry.order>0;}
+}

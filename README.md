@@ -1,5 +1,7 @@
 # Letter
 
+> **Working on Letter Hybrid?** Start with the [Windows setup and build guide](HYBRID.md). The [Hybrid source](prototypes/rust-letter/live), [user guide](prototypes/rust-letter/live/README.md) and [feature comparison](prototypes/rust-letter/live/PARITY.md) are on this branch. The downloads and instructions below cover the original C# app.
+
 Letter is a minimalist Windows mail app for Hotmail, Outlook.com, and Microsoft 365. Each mailbox has its own inbox, archive, and folders.
 
 **[Download Letter for Windows x64](https://github.com/CyanBalloon/Letter/releases/latest/download/Letter-Windows-x64.zip)** · [Release notes](https://github.com/CyanBalloon/Letter/releases/latest) · [Updating Letter](#updating-letter)

@@ -1,0 +1,66 @@
+# Continue working on Letter Hybrid
+
+The `hybrid` branch contains the Windows x64 client. Start in [prototypes/rust-letter/live](prototypes/rust-letter/live). The Rust and Slint interface uses Qt for mail rendering and .NET for Microsoft sign-in, mail and protected local storage.
+
+## Get the source
+
+Open PowerShell 7 on the new PC and clone the entire branch. Hybrid links shared source files from the rest of the repository.
+
+```powershell
+git clone --branch hybrid https://github.com/CyanBalloon/Letter.git Letter-Hybrid
+Set-Location Letter-Hybrid
+```
+
+For an existing clean clone, use `git fetch origin` and `git switch hybrid`. Keep your work on this branch with `git pull --ff-only` and `git push`.
+
+## Build and run
+
+Install the x64 MSVC C++ build tools with a Windows SDK, Rust for `x86_64-pc-windows-msvc`, the .NET 10 x64 SDK and Qt 6 for MSVC x64. The tested versions are Rust 1.101.0, .NET SDK 10.0.405 and Qt 6.12.1. The native host locates the x64 runtime under `%ProgramFiles%\dotnet`. Use the standard Windows .NET installer. Python 3 is only needed for the optional UI tests.
+
+Run from the repository root. The script detects `C:\Qt\6.12.1\msvc2022_64\bin\qmake.exe` or `qmake.exe` on PATH. For a different Qt installation, set `$env:QMAKE` to that kit's full path to `qmake.exe` first.
+
+```powershell
+$live = '.\prototypes\rust-letter\live'
+& "$live\build-windows.ps1"
+& '.\artifacts\hybrid-parity\app\Letter-Hybrid.exe'
+```
+
+The first build restores locked Cargo and NuGet dependencies. Quit Hybrid with **Ctrl+Q** before rebuilding. Closing the window leaves it in the tray. After a successful restore, `-Offline` reuses the local caches. Building Hybrid requires no Node.js installation, signing key or running copy of Letter. Signed updates are unavailable in builds without the release verification key.
+
+## Accounts and pictures
+
+Sample mailboxes work offline. For real mail, open **Settings → Accounts**, add the account and sign in with Microsoft. If prompted, use your existing public application (client) ID from [the Microsoft registration](README.md#connect-hotmail-and-microsoft-365). An existing Letter profile on that PC can be imported automatically. Mail syncs from Microsoft after sign-in. Git leaves sign-ins, local drafts, preferences, Windows-protected data and signing keys on the original PC.
+
+External images stay paused without the verified helper and a supported ExpressVPN connection. Text and embedded images work independently. To build the optional helper from the repository root, use the tested .NET SDK and run
+
+```powershell
+& '.\prototypes\rust-letter\live\build-windows.ps1' -WithImageWorker
+```
+
+The script compares the result with the SHA-256 pinned in [PrivateImages.cs](prototypes/rust-letter/live/mail/PrivateImages.cs). Only use a build that prints **Verified image worker**. If it differs, check the SDK version and leave external images paused. The helper is staged in `artifacts\hybrid-parity\image-worker`. The script leaves installations and VPN rules alone.
+
+On a new PC, place the verified `Letter.Images.exe` at `C:\Letter\Letter.Images.exe` and configure ExpressVPN to route that executable through the VPN before enabling remote pictures. If the matching helper is already installed, keep it. There is no direct image fallback.
+
+## Test with simulated mail
+
+From the repository root, run
+
+```powershell
+$live = '.\prototypes\rust-letter\live'
+& "$live\build-windows.ps1" -Fixtures
+dotnet run --project "$live\tests\Hybrid.Tests.csproj" -c Release --no-restore
+python -B "$live\tests\gui.py" .\artifacts\hybrid-parity\qa .\artifacts\hybrid-parity\wide 1440 900 1
+```
+
+These commands use in-memory mailboxes. The UI test runs on a separate Windows desktop and saves sample screenshots under `artifacts\hybrid-parity\wide`. The [development guide](prototypes/rust-letter/live/PARITY.md) covers additional layouts, optional live checks and installer tests.
+
+## Where to edit
+
+| Area | Source |
+| --- | --- |
+| Window, list and settings | [Slint components](prototypes/rust-letter/live/ui) |
+| Mailbox actions, navigation and composition | [Rust client](prototypes/rust-letter/live/src/client) |
+| Qt rendering and Windows integration | [Native code](prototypes/rust-letter/live/src) |
+| Accounts, sync, message content and drafts | [Managed mail component](prototypes/rust-letter/live/mail) |
+| VPN-only image helper | [Pictures](pictures) |
+| Automated checks | [Tests](prototypes/rust-letter/live/tests) |

@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "letter-live"
+version = "0.3.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "software-renderer-systemfonts", "compat-1-2", "unstable-winit-030"] }
+image = { version = "=0.25.10",default-features=false,features=["webp"] }
+serde_json = "1"
+url = "=2.5.9"
+png = {version="0.18",optional=true}
+
+[features]
+qa = ["dep:png"]
+
+[build-dependencies]
+slint-build = "=1.19.1"
+cc = "1"
+
+[profile.release]
+opt-level = 3
+strip = "symbols"

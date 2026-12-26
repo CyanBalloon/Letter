@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <SelfContained>false</SelfContained>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RootNamespace>Letter</RootNamespace>
+    <AssemblyName>Letter.Hybrid.Mail</AssemblyName>
+    <Version>0.3.0</Version>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../desktop/Contracts.cs;../../../../desktop/Identity.cs;../../../../desktop/GraphMailbox.cs;../../../../desktop/Pins.cs;../../../../desktop/MessageCursors.cs;../../../../desktop/Vault.cs;../../../../pictures/Shared/MailPictures.cs;../../../../pictures/ExpressVpn.cs;../../../../pictures/ImageDns.cs" Link="Shared/%(Filename)%(Extension)" />
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.94.0"/>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16"/>
+    <PackageReference Include="AngleSharp" Version="1.11.4"/>
+    <InternalsVisibleTo Include="Hybrid.Tests"/>
+    <AssemblyMetadata Include="LetterHybridUpdateKey" Value="$(LetterHybridUpdateKey)" Condition="'$(LetterHybridUpdateKey)' != ''" />
+  </ItemGroup>
+</Project>

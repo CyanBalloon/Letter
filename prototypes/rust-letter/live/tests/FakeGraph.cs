@@ -1,0 +1,198 @@
+using System.Text.Json;
+using System.Net;
+using System.Net.Http.Json;
+using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
+
+namespace Letter;
+
+internal sealed class MockUsers : IAccounts
+{
+    internal const string One = "account-A", Two = "account-B";
+    public Profiles Profiles { get; private set; } = new(Guid.Empty.ToString(), [new(One, "alex@example.invalid", "Alex Reed"), new(Two, "studio@example.invalid", "Design Studio")]);
+    public string Alias(Account a) => a.Id == One ? "Personal" : "Studio";
+    public string Preferred => One;
+    public Task<string> Access(string id, CancellationToken ct) => Task.FromResult("sim-" + id);
+    public Task<Account> Connect(string app, string expected, CancellationToken ct) => Task.FromResult(Profiles.Accounts[0]);
+    public Task Disconnect(string id, CancellationToken ct)
+    {
+        Profiles = Profiles with { Accounts = Profiles.Accounts.Where(a => a.Id != id).ToArray() };
+        return Task.CompletedTask;
+    }
+    public void Cancel() { }
+}
+internal sealed class MockPictures : IImageSource
+{
+    public bool Available { get; set; } = true;
+    internal int count;
+    internal string[]? seen;
+    internal int delay = 60;
+    public async Task<PictureBatch> Retrieve(string[] urls, CancellationToken ct, Action<Dictionary<string, string>>? progress = null)
+    {
+        count++; seen = urls;
+        await Task.Delay(delay, ct);
+        if (!Available) return new([], "offline");
+        var file = Path.Combine(Path.GetDirectoryName(typeof(TestHost).Assembly.Location)!, "fixture.jpg");
+        if (!File.Exists(file)) return new([], "partial");
+        var result = new Dictionary<string, string>();
+        result[urls.Single()] = "data:image/jpeg;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(file, ct));
+        return new(result, "ok");
+    }
+}
+
+internal sealed class FakeGraph : HttpMessageHandler
+{
+    internal int sends = 0, updates = 0, moves = 0, reads = 0;
+    internal bool injectStudioArrival;
+    int studioVisits;
+    internal string? lastAction, principal, lastSend;
+    internal bool fail = false, lost = false, failMove = false, outlookPin = false;
+    internal const string PageHtml = """
+    <html><head><style>.spacer{display:none} .title{font-size:28px;font-weight:600;line-height:34px}
+    @media (max-width:600px){ .feature { width:100%; } }</style></head><body>
+    <div class="spacer"><img src="https://tracker.invalid/hidden">not visible</div>
+    <table width="100%"><tr><td style="padding:0 0 16px;color:#296343;font-size:12px;font-weight:600;letter-spacing:1px">FIELD NOTES &nbsp; / &nbsp; WINTER ISSUE</td></tr>
+    <tr><td style="padding:0 0 16px"><div class="title">A quiet evening in the valley</div></td></tr>
+    <tr><td><a href="https://example.invalid/story"><img class="feature" src="https://pictures.invalid/valley.jpg" alt="Evening in the valley" style="border-radius:10px;max-width:560px" width="560"></a></td></tr>
+    <tr><td style="padding-top:20px;font-size:17px;line-height:26px">The last light of the day settled over the mountains. We spent the evening following the river as it wound through the valley.</td></tr>
+    <tr><td style="padding-top:20px"><a href="https://example.invalid/story">Read the field notes</a></td></tr>
+    </table><img src="https://tracker.invalid/pixel" width="1" height="1">
+    <img src="http://insecure.invalid/file"><img src="file:///C:/tmp.png">
+    <svg><image href="https://tracker.invalid/bad"/></svg><script>alert("bad")</script>
+    </body></html>
+    """;
+    const string WideReport = """
+    <p>Weekly overview</p>
+    <table style="min-width:2600px;background-color:#dcefe4"><tr><td style="padding:14px;text-align:right"><a href="https://example.invalid/totals">Report totals</a></td></tr></table><p>End of report</p>
+    """;
+    const string Weekly = """
+    <style>.badge{color:rgba(8,88,49,.95);background:rgba(5,90,62,.16);border-radius:12px;padding:10px;}
+    .days td{font-weight:600;text-align:center;padding:10px 4px;}</style>
+    <table width="658" align="center"><tr><td><img src="https://pictures.invalid/valley.jpg" height="26"></td>
+    <td align="right">WEEK IN REVIEW</td></tr><tr><td style="font-size:26px;font-weight:600;padding:18px 0">Stride Weekly</td></tr>
+    <tr><td><table width="100%" class="days">
+    <tr><td>Mon</td><td>Tue</td><td>Wed</td><td>Thu</td><td>Fri</td><td>Sat</td><td>Sun</td></tr>
+    <tr><td>2.1 km</td><td>2.4 km</td><td>3.8 km</td><td>3.1 km</td><td>1.5 km</td><td>5.4 km</td><td>6.2 km</td></tr>
+    </table></td></tr><tr><td class="badge">A new personal best on Sunday.</td></tr></table>
+    """;
+    internal int Delay { get; set; }
+    static HttpResponseMessage Json(object data) => new(HttpStatusCode.OK) { Content = JsonContent.Create(data, options: Wire.Json) };
+    static object ContactFor(string who, string address) => new { emailAddress = new { name = who, address } };
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool read, bool flag)> states = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> moved = new();
+    static readonly string[] Names = ["Field Notes", "Maya Chen", "Stride Weekly", "Noah Martin", "Studio North", "Harbor Rail", "Elena Brooks", "The Garden"];
+    static readonly string[] Subjects = ["December on film", "Saturday plans", "Your weekly activity", "A few more photos", "The winter collection, new prints and a little something from Studio North for the holidays", "Your trip is confirmed", "Book club this month", "A guide to winter herbs"];
+    object Message(int n, string prefix, string folder)
+    {
+        int p = n % Names.Length;
+        var id = prefix + "-" + n + (folder == "inbox" ? "" : "-" + folder);
+        var state = states.GetValueOrDefault(id, (n % 3 != 1, n == 2));
+        string sender = prefix == "B" ? "Studio " + (n + 1) : Names[p];
+        var contact = ContactFor(sender, $"person{p}@example.invalid");
+        return new
+        {
+            id,
+            parentFolderId = moved.GetValueOrDefault(id, folder),
+            subject = prefix == "B" ? "Studio brief " + n : Subjects[p],
+            from = contact,
+            sender = contact,
+            toRecipients = new[] { ContactFor("Alex", "alex@example.invalid") },
+            receivedDateTime = DateTimeOffset.Now.AddHours(n == 13 ? 0 : -n * 3 - 1).ToString("O"),
+            bodyPreview = "A message in your mailbox. Open to read the details.",
+            body = n % 2 == 0 ? new { contentType = "html", content = n == 6 ? WideReport : n == 2 ? Weekly : PageHtml } : new { contentType = "text", content = n == 3 ? "Review the photos<https://example.invalid/photos?item=123>\n\nOn Sunday Noah wrote:\nDid you see the album?" : "Hi Alex,\n\nAre you still free on Saturday? We could meet at the café near the park, then walk over to the exhibition.\n\nMaya" },
+            isRead = state.Item1,
+            flag = new { flagStatus = state.Item2 ? "flagged" : "notFlagged" },
+            hasAttachments = n == 1,
+            isDraft = folder == "drafts",
+            webLink = "https://outlook.live.com/mail/0/inbox/id/" + id,
+            ccRecipients = n == 1 ? new[] { ContactFor("Bo", "bo@example.invalid") } : Array.Empty<object>(),
+            singleValueExtendedProperties = outlookPin && n == 10 ? new[] { new { id = "SystemTime 0x0F02", value = "4500-09-01T00:00:00Z" } } : null
+        };
+    }
+    static object FolderFor(string role, string name, int kids = 0) => new { id = role, displayName = name, unreadItemCount = role == "inbox" ? 3 : 0, childFolderCount = kids };
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (Delay > 0) await Task.Delay(Delay, ct);
+        var url = request.RequestUri!;
+        if (url.Host != "graph.microsoft.com" || url.Scheme != "https") throw new InvalidOperationException();
+        var token = request.Headers.Authorization!.Parameter!;
+        var prefix = token == "sim-" + MockUsers.One ? "A" : token == "sim-" + MockUsers.Two ? "B" : throw new InvalidOperationException();
+        string path = url.AbsolutePath[6..];
+        string[] parts = path.Split('/');
+        if (path == "$batch")
+        {
+            var batch = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            var entries = batch.GetProperty("requests").EnumerateArray().ToList();
+            if (entries.Count > 0 && entries[0].GetProperty("url").GetString()!.Contains("/messages/"))
+            {
+                var responses = entries.Select(e =>
+                {
+                    var id = e.GetProperty("id").GetString();
+                    var source = e.GetProperty("url").GetString()!.Split('?')[0].Split('/')[^1].Split('-', 3);
+                    if (source.Length < 2 || source[0] != prefix || !int.TryParse(source[1], out int item) || item >= 12) return (object)new { id, status = 404 };
+                    return new { id, status = 200, body = Message(item, prefix, source.Length == 3 ? source[2] : "inbox") };
+                });
+                return Json(new { responses });
+            }
+            var roles = new Dictionary<string, string> { { "inbox", "Inbox" }, { "archive", "Archive" }, { "sentitems", "Sent Items" }, { "drafts", "Drafts" }, { "junkemail", "Junk Email" }, { "deleteditems", "Deleted Items" }, { "conversationhistory", "Conversation History" } };
+            return Json(new { responses = roles.Select(kv => new { id = kv.Key, status = 200, body = FolderFor(kv.Key, kv.Value) }) });
+        }
+        if (path == "me/mailFolders") return Json(new { value = new[] { FolderFor("inbox", "Inbox"), FolderFor("conversationhistory", "Conversation History"), FolderFor("travel", "Travel", 1), FolderFor("receipts", "Receipts") } });
+        if (path.EndsWith("/childFolders")) return Json(new { value = new[] { FolderFor("summer", "Summer plans") } });
+        if (path.StartsWith("me/mailFolders/") && path.EndsWith("/messages"))
+        {
+            if (url.Query.Contains("singleValueExtendedProperties")) return Json(new { value = outlookPin ? new[] { Message(10, prefix, parts[2]) } : Array.Empty<object>() });
+            bool later = url.Query.Contains("skiptoken");
+            int num = parts[2] == "inbox" ? (later ? 4 : 8) : 2;
+            if (url.Query.Contains("search")) num = 1;
+            var entries = Enumerable.Range(later ? 8 : 0, num).Select(n => Message(n, prefix, parts[2]));
+            if (injectStudioArrival && prefix == "B" && num == 8 && Interlocked.Increment(ref studioVisits) >= 3)
+                entries = entries.Prepend(Message(13, prefix, "inbox"));
+            return Json(new Dictionary<string, object?>
+            {
+                ["value"] = entries,
+                ["@odata.nextLink"] = later || num < 8 ? null : url.GetLeftPart(UriPartial.Path) + "?$skiptoken=next"
+            });
+        }
+        if (path.EndsWith("/attachments")) return Json(new
+        {
+            value = new[]{new Dictionary<string,object>{
+            ["id"]="doc1",["name"]="notes.txt",["size"]=4,["contentType"]="text/plain",["isInline"]=false,["@odata.type"]="#microsoft.graph.fileAttachment"
+        }}
+        });
+        if (path.EndsWith("/$value")) return new(HttpStatusCode.OK) { Content = new ByteArrayContent("demo"u8.ToArray()) };
+        if (path.StartsWith("me/messages/") && request.Method == HttpMethod.Get)
+        {
+            reads++;
+            var keys = parts[2].Split('-', 3);
+            return Json(Message(int.Parse(keys[1]), prefix, keys.Length == 3 ? keys[2] : "inbox"));
+        }
+        if (request.Method == HttpMethod.Patch)
+        {
+            updates++;
+            var p = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            int i = int.Parse(parts[2].Split('-')[1]);
+            var old = states.GetValueOrDefault(parts[2], (read: i % 3 != 1, flag: i == 2));
+            states[parts[2]] = (p.TryGetProperty("isRead", out var read) ? read.GetBoolean() : old.read,
+                    p.TryGetProperty("flag", out var f) ? f.GetProperty("flagStatus").GetString() == "flagged" : old.flag);
+            return Json(new { });
+        }
+        if (path.EndsWith("/move"))
+        {
+            var d = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            moves++;
+            if (failMove) return new(HttpStatusCode.Forbidden) { Content = new StringContent("{}") };
+            var folder = d.GetProperty("destinationId").GetString()!;
+            moved[parts[4]] = folder;
+            return Json(new { id = parts[4], parentFolderId = folder });
+        }
+        if (request.Method == HttpMethod.Post && (path == "me/sendMail" || parts[^1] is "reply" or "replyAll" or "forward"))
+        {
+            sends++; principal = prefix; lastAction = path;
+            lastSend = await request.Content!.ReadAsStringAsync(ct);
+            if (lost) throw new HttpRequestException("Simulated connection failure");
+            return new(fail ? HttpStatusCode.Forbidden : HttpStatusCode.Accepted) { Content = new StringContent("{}") };
+        }
+        throw new InvalidOperationException("Unexpected fake mail request");
+    }
+}

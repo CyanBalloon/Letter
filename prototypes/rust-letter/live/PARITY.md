@@ -1,0 +1,59 @@
+# Maintaining Letter Hybrid
+
+The Windows desktop client lives in this directory. See [setup on another PC](../../../HYBRID.md) for prerequisites and the first build. Use the [user guide](README.md) for controls, keyboard shortcuts, privacy settings and behavior in each pane.
+
+## Port from Letter 0.6.9
+
+| Original area | Where to find it in Hybrid | Implementation |
+| --- | --- | --- |
+| Microsoft accounts and reconnect | Settings → Accounts, account switcher | `mail/Accounts.cs` and `mail/Engine.cs` initialize an independent MSAL profile. `mail/Workspace.cs` imports local customization and drafts once. |
+| Folder hierarchy and Favorites | Account groups, Custom Folders, star by folder title, Favorites manager | `src/client/workspace.rs` keeps local names, ordering and expansion by account and folder ID. |
+| Search, filters, pins and refresh | Folder search, All, row actions, Load more, Retry | `mail/Pages.cs` and `src/client/messages.rs` maintain scoped continuations, loaded depth, pin membership and selection. |
+| Archive, delete, move, read, flag and undo | List, reader toolbar and More | Graph changes use account and folder-scoped IDs. A move refreshes changed offsets before continuing to older rows. |
+| Layout and appearance | Settings → Appearance, compact button, divider, expand | `ui/letter.slint` implements the two densities, pane breakpoints, keyboard navigation, resizing and full-page reader. |
+| Formatted, original and simplified mail | Reader → …, message details, earlier messages, Open in Outlook | `mail/MailDocument.cs` and `mail/Presentation.cs` reduce markup to constrained drawing data. `src/flow.hpp` and `src/render.rs` lay out and draw it on a worker, including overflow tables. |
+| Pictures | Settings → Accounts and image status | `mail/PrivateImages.cs` checks the installed, hash-pinned worker and the active ExpressVPN session. There is no direct image client. |
+| Compose, reply, reply all, forward, Send & archive | Compose, reader header, inline reply and expanded editor | `src/client/compose.rs` and the mail engine handle account-specific drafts, sender switching, Cc/Bcc, uploads, confirmation and send outcomes. |
+| Signatures and drafts | Settings → Signatures, signature picker, Drafts → Local drafts | The draft shelf stores separate new, reply, reply-all and forward records under Windows user protection, including attached file copies. |
+| Tray and shortcuts | Windows tray, Settings → Shortcuts | `src/host.cpp` owns the tray subclass. `src/client/actions.rs` routes native and keyboard actions and prevents repeat sends while busy. |
+| Offline samples | Work and Personal appear with no connected accounts | `mail/Samples.cs` has a local mailbox implementation and no Graph transport. |
+| Updates | Settings → Updates and release notices | `mail/Updates.cs` verifies announcements and packages. `mail/HybridInstaller.cs` stages a verified directory and rolls back a failed early launch. |
+
+### Deliberate differences
+
+- Slint controls and the Qt drawing engine replace the WebView2 document. The reader supports bounded HTML, text, tables, common CSS and raster formats. Some complex layouts, animations, fonts and blocked images can differ. Use **Select or copy text** to select a passage, or **Open in Outlook** for provider-specific content. The app never silently opens a browser to obtain pictures.
+- Link destinations are reviewed before the system browser opens. The image helper remains at the path protected by the existing VPN rule. A changed helper needs a verified build-time hash update. The app uses .NET 10 x64 for the in-process mail library and needs the Windows runtime on the machine.
+- File attachments selected in Hybrid can survive a restart in the encrypted local draft. Drafts from Letter that retained only a file flag require reattachment. The encrypted profiles stay separate, and local changes are independent after import.
+- Update packages and release names are specific to Hybrid. The C# updater and executable remain separate. Verification of update packages is distinct from Windows Authenticode.
+
+## Build
+
+Use PowerShell on Windows x64. Install the Rust MSVC toolchain and Windows SDK, Qt 6.12.1, .NET 10 x64 SDK and Python. The build script recognizes this checkout’s tools under `.tools`, or uses Cargo and dotnet on PATH and Qt’s qmake via `QMAKE`. The build links selected source files in `desktop` and `pictures`. It does not build or install the original desktop app.
+
+Run from `prototypes\rust-letter\live`. Use a clean production directory and a separate fixture directory.
+
+```powershell
+.\build-windows.ps1 -Fixtures
+dotnet run --project .\tests\Hybrid.Tests.csproj -c Release
+$base = Resolve-Path ..\..\..\artifacts\hybrid-parity
+python -B .\tests\gui.py "$base\qa" "$base\wide" 1440 900 1
+.\tests\restart.ps1
+.\build-windows.ps1
+```
+
+After dependency restore, add `-Offline` to reuse the locked caches. The output folders default to `artifacts\hybrid-parity\qa` and `artifacts\hybrid-parity\app`. The normal production build omits the QA feature, screenshot driver, test assemblies, fake identities and fixture pictures. A release needs all production files beside the executable, including fonts, plugins, managed libraries and notices.
+
+### Verification
+
+- `tests/Checks.cs` and `FakeGraph.cs` test the mail engine with simulated users and in-memory Graph writes. They cover cross-account isolation, pin hydration, paging, refresh anchors, draft recovery, attachment limits, send failures, picture routing and responsive CSS. Use the installed matching worker when checking the worker fingerprint.
+- `tests/gui.py` runs the QA build on a private Windows desktop. A Win32 click opens a synthetic message. `src/qa.rs` exercises the rest of the workflow through the controller and Slint input events. It captures only fixture mail. The window matrix uses logical sizes and scale factors of 680×576 at 1, 940×632 at 1, 1040×720 at 1.25, 1120×736 at 1.5, 1080×576 at 1, 1440×900 at 1 and 1680×1000 at 1. The tray check uses an isolated shell stub.
+- `tests/read_ui.py` is an optional live smoke check. Set the process environment variable `LETTER_TEST_SUBJECT` to the exact subject of an already-read test message in the first page of your inbox. The check expects a message with remote images and at least two pages of mail. It allows read-only Graph requests, blocks external pictures and never takes screenshots. The separate `--read-video` diagnostic uses the same subject and requests remote images through the real helper. Neither check runs during the default fixture tests.
+- `tests/UpdateChecks.cs` checks accepted and rejected packages and simulated launches. `tests/restart.ps1` exercises the actual two-process handshake against disposable dummy applications, an isolated profile and a throwaway signing key. It tests a healthy launch, a premature exit and restoration of the old files. It never launches a real mailbox or uses the production signing key.
+
+### Preparing future releases
+
+Build a clean stage. Only the public Windows CNG verification material from `Letter.Release.1` is embedded when present. Without it, update verification is unavailable. The packaging script is a separate explicit operation. It requires a matching signing key, a stage, an empty output location and release notes.
+
+`package-update.ps1` produces `Letter-Hybrid.latest.json` and `Letter-Hybrid.update` locally. It never publishes them. The release reader looks under the repository’s latest release for the signed announcement and under `hybrid-v<version>` for the matching package. Coordinate the latest announcement with other repository releases if both clients are distributed. Keep the existing C# files available to their clients.
+
+The installer validates the release identity, signature, version, digest, extraction limits and paths before staging. It waits for explicit restart and for the original process to exit. A short-lived copy of the managed library performs the swap. The previous directory stays beside the updated version for rollback. The profile is outside that directory.

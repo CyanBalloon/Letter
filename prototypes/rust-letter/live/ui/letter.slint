@@ -1,0 +1,844 @@
+import "../../assets/fonts/inter-400.ttf";
+import "../../assets/fonts/inter-600.ttf";
+import "../../assets/fonts/newsreader-500.ttf";
+
+import {Message, BoxEntry, FileRow, IdentityRow, NamedOption, HitBox, Theme, Label, Caption, Icon, Tool, Button, FolderRow, Rule, InputLine, Toggle, MenuItem, PopupCard, Hint, ScrollRail} from "common.slint";
+import { Settings } from "settings.slint";
+export { Theme }
+export component LetterWindow inherits Window {
+    in property <[Message]> rows;
+    in property <[BoxEntry]> folders;
+    in property <[IdentityRow]> accounts;
+    in property <[FileRow]> files;
+    in property <[FileRow]> uploads;
+    in property <[HitBox]> links;
+    in property <image> document;
+    in property <int> document-height;
+    in property<int> document-width;
+    in-out property<float> pan;
+    private property<int> excess:max(0,root.document-width - root.reader-width);
+    out property<int> document-x:round(root.pan * root.excess);
+    changed document-x=>{root.reflow();}
+    changed excess=>{if(root.excess==0){root.pan=0;}}
+    in property <int> strip-top;
+    in property <int> strip-height;
+    in property <bool> waiting;
+    in property <bool> failed;
+    out property <int> reader-width:round(rich.width / 1px);
+    out property <int> scroll-top:max(0,round((-reader.content-y - rich.y)/1px));
+    out property <int> reader-height:round(reader.height/1px);
+    callback reflow();
+    callback reader-resized();
+    changed scroll-top => {root.reflow();}
+    changed reader-height => {root.reflow();}
+    changed reader-width => {root.reflow();root.reader-resized();}
+    in property <Message> mail;
+    in property <int> folder:-1;
+    in property <bool> folder-favorite;
+    in property <int> position;
+    in property <string> box-title:"Inbox";
+    in property <string> folder-role;
+    in property <bool> compact:true;
+    in property <bool> unread-only;
+    in property<bool> retry-page;
+    in property<bool> settings-visible;
+    in property<string> signature-preview;
+    in property<string> disconnect-email;
+    in property<bool> has-template;
+    in property<string> copy-text;
+    in property <bool> hide-list;
+    in property <bool> has-account;
+    in property <bool> has-client;
+    in property <bool> has-more;
+    in property <bool> busy;
+    in property <bool> signing;
+    in property <bool> opening;
+    in property <bool> changing;
+    in property <bool> sending;
+    in property <bool> filing;
+    in property <bool> attaching;
+    in property <bool> resuming;
+    in property <[BoxEntry]> destinations;
+    in property <bool> deleting;
+    in property <bool> expanded;
+    in property <bool> tunnel;
+    in property <bool> auth-error;
+    in property <bool> loading:true;
+    in property <bool> ready;
+    in property <bool> draft-ready;
+    in property <bool> saved-draft;
+    in property <bool> reply;
+    in property <bool> forward;
+    in property <string> user:"Accounts";
+    in property <string> email;
+    in property <string> initials;
+    in property <string> panel;
+    in property <string> status;
+    in property <string> image-note;
+    in property <string> notice;
+    in property <string> error;
+    in property <string> addressee;
+    in property <string> link-host;
+    in property <string> link-preview;
+    in property <string> placeholder:"No messages";
+    in-out property <string> query;
+    in-out property <string> recipient;
+    in-out property <string> cc;
+    in-out property <string> bcc;
+    in-out property <string> subject;
+    in-out property <string> prose;
+    in-out property <string> client-id;
+    in-out property <bool> copies;
+    private property <bool> editor:root.panel == "compose";
+    in property <bool> show-counts;
+    in property <bool> addresses;
+    in property <bool> private-pictures;
+    in property <bool> mark-read;
+    in property <bool> serif;
+    in property <bool> can-undo;
+    in property<bool> view-folder;
+    in property <bool> demo;
+    in property <bool> draft-mail;
+    in property <bool> has-outlook;
+    in property <bool> has-html;
+    in property <bool> has-quotes;
+    in property <bool> quotes;
+    in property <bool> reply-all;
+    in property <bool> sending-archive;
+    in property <bool> can-archive;
+    in property <bool> had-files;
+    in property <bool> updating;
+    in property <bool> ready-update;
+    in property <bool> update-checking;
+    in property <bool> show-update;
+    in property <bool> raw-paper;
+    in property <bool> editing-signature;
+    in property <bool> signature-default;
+    in property <bool> quick;
+    in property <bool> quick-busy;
+    in property <int> font-size-pref;
+    in property <int> manage-index;
+    in property <int> sig-index:-1;
+    in property <int> focus-index:-1;
+    out property <int> action-row:root.focus-index>=0?root.focus-index:root.mail.idx;
+    in property <int> draft-count;
+    in property <string> theme-choice;
+    in property <string> layout-choice;
+    in property <string> display-mode;
+    in property <string> filter;
+    in property <string> sender;
+    in property <string> writer-account;
+    in property <string> signature-name;
+    in property <string> edit-name;
+    in property <string> edit-folder;
+    in property <string> account-caption;
+    in property <string> overlay;
+    in property <string> confirm-mode;
+    in property <string> version;
+    in property <string> release-version;
+    in property <string> update-text;
+    in property <string> draft-note;
+    in property <string> last-sync;
+    in property <[BoxEntry]> sidebar-items;
+    in property <[BoxEntry]> favorites;
+    in property <[BoxEntry]> managed-pins;
+    in property <[BoxEntry]> manage-folders;
+    in property <[NamedOption]> signature-items;
+    in property <[NamedOption]> draft-items;
+    in-out property<string> alias-value;
+    in-out property<string> nickname;
+    in-out property<string> folder-value;
+    in-out property<string> signature-title;
+    in-out property<string> signature-text;
+    in-out property<bool> drawer;
+    in-out property<float> list-fraction;
+    out property<bool> in-split:root.width>=1080px && (root.layout-choice=="side" || (root.layout-choice=="auto" && root.width>=1360px));
+    out property<bool> showing-list: split || root.position==0;
+    out property<bool> small-screen: root.width<940px;
+    out property<bool> split:root.in-split && !root.hide-list;
+    out property<int> list-pixels:round(root.list-w / 1px);
+    private property<length> side-w: root.small-screen ? 0px : root.width >= 1320px ? 242px : root.width >= 1100px ? 224px : 208px;
+    private property<length> content-w:root.width - root.side-w;
+    private property<length> lower:max(332px,root.content-w * 0.22);
+    private property<length> upper:max(root.lower,min(root.content-w - 456px,root.content-w * 0.66));
+    private property<length> list-w:root.split ? round(max(root.lower,min(root.upper,root.list-fraction>0 ? root.content-w * root.list-fraction : root.compact ? root.content-w * 0.423 : root.content-w * 0.345))/1px) * 1px : root.content-w;
+    public function resize-list(n:length){root.list-fraction=max(root.lower,min(root.upper,n))/root.content-w;}
+    changed small-screen=>{if(!self.small-screen){self.drawer=false;}}
+    title:"Letter Hybrid";
+    preferred-width:1440px;preferred-height:900px;min-width:680px;min-height:576px;
+    background:Theme.paper;default-font-family:"Letter Sans";
+    public function reset-reader(){reader.content-y=0px;root.pan=0;}
+    public function reset-list(){list.content-y=0px;}
+    public function reset-folders(){boxes.content-y=0px;}
+    public function reveal(top:float,bottom:float){
+        if(top * 1px + list.content-y < 0px){list.content-y= -top * 1px;}
+        else if(bottom * 1px + list.content-y > list.height){list.content-y=list.height - bottom * 1px;}
+    }
+    public function begin-input(){scroller.content-y=0px;if(reply){message-input.focus();}else{to-input.grab();}}
+    public function end-input(){shortcuts.focus();}
+    public function begin-search(){search.focus();search.select-all();}
+    public function start-quick(){quick-input.focus();}
+    public function scroll-body(dy:float){reader.content-y=max(reader.height - reader.content-height,min(0px,reader.content-y - dy * 1px));}
+    forward-focus:shortcuts;
+    shortcuts := FocusScope {
+        width:root.width;height:root.height;x:0;y:0;
+        key-pressed(event)=>{
+            if(event.modifiers.control && event.text=="q"){Theme.action("quit");return accept;}
+            if(event.text==Key.Escape){
+                if(root.drawer){root.drawer=false;}
+                else if(root.panel!=""){Theme.action("cancel");}
+                else if(quick-input.has-focus){shortcuts.focus();}
+                else if(root.hide-list || root.position>0){Theme.action("back");}
+                else if(root.query!=""){root.query="";Theme.action("find");}
+                else {Theme.action("stop-advance");}
+                return accept;
+            }
+            if(root.overlay!=""){return reject;}
+            if(root.editor || quick-input.has-focus){
+                if(event.modifiers.control && event.text=="s"){Theme.action("save");return accept;}
+                if(event.modifiers.control && event.text=="o"){Theme.action("attach");return accept;}
+                if(event.modifiers.control && event.text==Key.Return){Theme.action(event.modifiers.shift ? "send-archive":"send");return accept;}
+                return reject;
+            }
+            if(root.panel!=""||root.drawer||search.has-focus||event.modifiers.alt||event.modifiers.meta){return reject;}
+            if(event.modifiers.control){
+                if(event.text=="f"){Theme.action("begin-search");return accept;}
+                if(event.text=="n"){Theme.action("compose");return accept;}
+                if(event.text=="r"){Theme.action("refresh");return accept;}
+                if(event.text==","){Theme.action("settings");return accept;}
+                return reject;
+            }
+            if(event.text==Key.F5){Theme.action("refresh");return accept;}
+            if(event.text==Key.DownArrow || event.text==Key.UpArrow){Theme.action(event.text==Key.DownArrow ? "down-row":"up-row");return accept;}
+            if(event.text==Key.PageDown || event.text==Key.PageUp){root.scroll-body((event.text==Key.PageDown?1:-1)*root.reader-height*0.8);return accept;}
+            if(event.repeat && event.text!="j" && event.text!="k"){return reject;}
+            if(event.text==Key.Return){Theme.action("enter");return accept;}
+            if(event.text==Key.Delete){Theme.action("trash");return accept;}
+            if(event.text=="/"){Theme.action("begin-search");return accept;}
+            if(event.text!=""){Theme.action((event.modifiers.shift ? "shift:" : "key:") + event.text);}
+            return reject;
+        }
+    screen := Rectangle {
+      x:0;y:0;width:root.width;height:root.height - (root.notice=="" ? 0px:42px);
+
+      mailbox := Rectangle {
+        x:root.side-w; y:0; visible:root.showing-list;
+        width:root.list-w;height:parent.height;background:Theme.middle;
+        property<length> title-left:root.small-screen ? 60px:20px;
+        if root.small-screen : Tool {x:15px;y:19px;glyph:"menu";hint:"Show folders";clicked=>{root.drawer=true;}}
+        if root.small-screen&&root.show-update:Rectangle{x:40px;y:21px;width:8px;height:8px;border-radius:4px;background:Theme.accent;}
+        property<length> title-reserve:root.width>=1080px || root.small-screen ? 164px:130px;
+        box-name:=Label {x:mailbox.title-left;y:11px;height:49px;width:min(parent.width - self.x - mailbox.title-reserve,self.preferred-width + 2px);text:root.box-title;
+            font-size:mailbox.width<385px ? 26px:31px;font-family:"Letter Serif";
+            Tooltip {Hint {caption:root.user+"  ·  "+root.box-title;}}}
+        if root.folder>=0:Tool{x:box-name.x + box-name.width + 4px;y:16px;size:16px;
+            glyph:root.folder-favorite?"star-fill":"star";hue:root.folder-favorite?Theme.green:Theme.tone;
+            command:"favorite-current";hint:root.folder-favorite?"Unpin folder":"Pin folder";}
+        if root.small-screen:Tool{x:parent.width - 122px;y:16px;glyph:"compose";command:"compose";enabled:root.has-account && root.draft-ready;hint:"Compose (Ctrl+N)";}
+        if root.width>=1080px : Tool {x:parent.width - 122px;y:16px;glyph:"menu";active:root.in-split;command:"layout";hint:"Toggle reading pane (V)";}
+        Tool {x:parent.width - 85px;y:16px;glyph:root.compact ? "roomy":"compact";active:root.compact;command:"compact";hint:root.compact ? "Show previews (C)":"One line per email (C)";}
+        Tool {x:parent.width - 48px;y:16px;glyph:"refresh";hint:"Refresh mail and folders (F5)";command:"refresh";enabled:root.has-account&&!root.busy;}
+        Rectangle {
+            x:18px; y:77px; width:parent.width - 152px; height:40px; border-radius:8px; background:Theme.paper;
+            border-width:1px; border-color:search.has-focus ? Theme.accent : Theme.line;
+            Icon { x:12px; y:11px; glyph:"search"; width:17px; }
+            if root.query == "" : Label { x:38px; width:parent.width - 57px; height:parent.height; font-size:13px; text:parent.width < 240px ? "Search":"Search this folder"; color:Theme.faint; }
+            TouchArea { clicked => { search.focus(); } }
+            search := TextInput {
+                x:38px; width:parent.width - 72px; height:parent.height; font-size:13px;
+                vertical-alignment:center; single-line:true; color:Theme.ink; text <=> root.query;
+                edited => { Theme.action("search:" + self.text); }
+                accepted => { shortcuts.focus();Theme.action("find"); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) { root.query = ""; Theme.action("search:"); shortcuts.focus(); return accept; }
+                    return reject;
+                }
+            }
+            if root.query != "" : Tool { x:parent.width - 32px; y:6px; width:28px; height:28px; glyph:"close"; size:15px; hint:"Clear";
+                clicked => { root.query = ""; Theme.action("search:"); } }
+        }
+
+        Rectangle {x:parent.width - 124px;y:77px;width:106px;height:40px;border-radius:8px;
+            background:root.filter!="All" ? Theme.tint : filter-click.has-hover ? Theme.hover : Theme.paper;
+            border-width:1px;border-color:Theme.line;
+            Label {x:12px;y:0;width:66px;height:parent.height;font-size:13px;text:root.filter;color:root.filter=="All" ? Theme.ink:Theme.accent;}
+            Icon {x:parent.width - 26px;y:13px;width:14px;glyph:"down";}
+            filter-click := TouchArea {mouse-cursor:pointer;clicked=>{Theme.action("filters");}}
+        }
+        property<length> extra:root.folder-role=="drafts" && root.draft-count>0 ? 45px : 0px;
+        if mailbox.extra>0px : Rectangle {
+            x:18px;y:128px;width:parent.width - 36px;height:37px;border-radius:7px;background:Theme.tint;
+            Icon {x:11px;y:10px;width:17px;glyph:"draft";hue:Theme.green;}
+            Label {x:38px;y:0;width:parent.width - 74px;height:parent.height;color:Theme.accent;text:"Local drafts   ·   \{root.draft-count}";font-size:13px;}
+            Icon {x:parent.width - 27px;y:11px;width:15px;glyph:"right";}
+            TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("drafts");}}
+        }
+        list := Flickable {
+            x:0;y:133px + mailbox.extra;width:parent.width;height:parent.height - self.y - 42px;
+            content-width:self.width;content-height:max(self.height,letters.preferred-height + 10px);
+            letters := VerticalLayout {
+                x:0;y:0;width:list.width;height:self.preferred-height;spacing:0px;padding:0px;
+                for entry[i] in root.rows: tile-row := Rectangle {
+                    property<bool> chosen:root.mail.idx==entry.idx;
+                    property<length> offset:entry.heading=="" ? 0px:36px;
+                    height:self.offset + (root.compact ? 46px:98px);
+                    if tile-row.offset>0px : Caption {x:22px;y:4px;height:24px;width:parent.width - 44px;text:entry.heading;}
+                    tile := Rectangle {
+                        x:9px;y:tile-row.offset;width:parent.width - 18px;height:parent.height - self.y - (root.compact ? 3px:5px);border-radius:8px;
+                        background:tile-row.chosen ? Theme.chosen : row-click.has-hover || read-click.has-hover || tools.over || root.focus-index==entry.idx ? Theme.hover:transparent;
+                        property<bool> hovered:row-click.has-hover || read-click.has-hover || tools.over;
+                        property<bool> tab-actions:root.panel=="" && !root.drawer && !root.quick && root.showing-list && (entry.idx==root.action-row || (root.action-row<0 && i==0));
+                        accessible-role:button;accessible-label:entry.sender+"  ·  "+entry.subject;
+                        accessible-action-default=>{row-click.clicked();}
+                        property<length> gutter:24px;
+                        property<length> info-width:tile.hovered ? 132px : min(64px,stamp.preferred-width) + 23px +
+                            (entry.attached?17px:0px) + (entry.pinned?17px:0px) + (entry.starred?17px:0px);
+                        property<length> sender-width:root.compact ? min(274px,round(parent.width * 0.257 / 1px) * 1px) : self.width - self.info-width - self.gutter;
+                        stamp := Label {x:parent.width - 79px;y:root.compact ? 0px:10px;width:64px;height:root.compact ? parent.height:24px;
+                            visible:!tile.hovered;text:entry.date;font-size:11px;color:entry.unread ? Theme.unread:Theme.dim;horizontal-alignment:right;}
+                        if !tile.hovered : Rectangle {
+                            x:parent.width - tile.info-width + 5px;y:15px;width:53px;height:13px;
+                            if entry.pinned : Icon {x:0;y:0;width:13px;glyph:"pin-fill";hue:Theme.green;}
+                            if entry.starred : Icon {x:entry.pinned?17px:0px;y:0;width:13px;glyph:"flag-fill";hue:Theme.gold;}
+                            if entry.attached : Icon {x:(entry.pinned?17px:0px) + (entry.starred?17px:0px);y:0;width:13px;glyph:"clip";}
+                        }
+                        if entry.unread || tile.hovered : Rectangle {
+                            x:9px;y:root.compact ? 18px : 19px;width:6px;height:6px;border-radius:3px;
+                            border-width:1px;border-color:entry.unread?Theme.unread:Theme.dim;background:entry.unread?Theme.unread:transparent;
+                        }
+                        who := Label {
+                            x:tile.gutter;y:root.compact ? 0px:10px;height:root.compact ? parent.height:24px;width:tile.sender-width;
+                            text:entry.sender;color:entry.unread ? Theme.unread:Theme.ink;
+                            font-family:"Letter Medium";font-size:root.compact ? 13px:14px;
+                        }
+                        Label {
+                            x:root.compact ? who.x + who.width + 10px:tile.gutter;y:root.compact ? 2px:35px;
+                            width:max(12px,parent.width - (root.compact ? tile.info-width : 14px) - self.x);
+                            height:root.compact ? parent.height:25px;text:entry.subject;font-family:"Letter Serif";font-size:root.compact ? 17px:19px;
+                            color:entry.unread ? Theme.unread:Theme.ink;
+                        }
+                        if !root.compact : Label {x:tile.gutter;y:59px;height:22px;width:parent.width - self.x - 16px;text:entry.preview;font-size:13px;color:Theme.dim;}
+                        row-click := TouchArea {mouse-cursor:pointer;
+                            clicked=>{shortcuts.focus();Theme.action("open:\{entry.idx}");}
+                            double-clicked=>{Theme.action("expand:\{entry.idx}");}
+                            Tooltip {Hint {caption:entry.sender+"  ·  "+entry.subject;}}
+                        }
+                        read-click := TouchArea {x:0;y:0;width:22px;height:root.compact ? parent.height : 44px;mouse-cursor:pointer;
+                            clicked=>{Theme.action("read:\{entry.idx}");} Tooltip { Hint {caption:entry.unread ? "Mark as read (U)":"Mark as unread (U)";}}}
+                        tools := Rectangle {
+                            property<bool> over:action-hover.has-hover||pin.over||mark.over||flag.over||file.over;
+                            property<bool> keyed:pin.focused || mark.focused || flag.focused || file.focused;
+                            changed keyed=>{if(self.keyed){Theme.action("reveal:"+entry.idx);}}
+                            x:parent.width - 129px;y:root.compact ? 5px:6px;width:122px;height:32px;
+                            opacity:tile.hovered ? 1:0;
+                            action-hover := TouchArea {}
+                            pin := Tool {x:0;y:0;width:30px;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.pinned ? "pin-fill":"pin";hue:entry.pinned ? Theme.green:Theme.tone;command:"pin:\{entry.idx}";hint:entry.pinned ? "Unpin (P)":"Pin (P)";}
+                            mark := Tool {x:30px;y:0;width:30px;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.unread?"read":"unread";command:"read:\{entry.idx}";hint:entry.unread?"Mark as read (U)":"Mark as unread (U)";enabled:!root.changing;}
+                            flag := Tool {x:60px;y:0;width:30px;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.starred?"flag-fill":"flag";hue:entry.starred ? Theme.gold:Theme.tone;command:"star:\{entry.idx}";hint:entry.starred?"Remove flag (F)":"Flag (F)";enabled:!root.changing;}
+                            file := Tool {x:90px;y:0;width:30px;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:root.folder-role=="archive"?"inbox":"archive";command:"archive:\{entry.idx}";hint:root.folder-role=="archive"?"Return to Inbox (A)":"Archive (A)";enabled:!root.changing;}
+                        }
+                    }
+                }
+            }
+        }
+        ScrollRail{x:parent.width - 10px;y:list.y;height:list.height;extent:list.content-height;offset<=>list.content-y;}
+        if root.rows.length==0 : Label {x:12px;y:list.y + 24px;width:parent.width - 24px;height:42px;horizontal-alignment:center;text:root.placeholder;color:Theme.dim;wrap:word-wrap;}
+        if root.rows.length==0 && root.filter!="All" && !root.busy : Button {x:(parent.width - self.width)/2;y:list.y + 72px;text:"Clear filter";command:"filter:All";quiet:true;}
+        Rule {x:18px;y:parent.height - 42px;width:parent.width - 36px;}
+        Label {x:20px;y:parent.height - 41px;height:40px;width:parent.width - (root.has-more?142px:40px);color:Theme.dim;font-size:12px;text:root.status;
+            Tooltip { Hint {caption:root.last-sync;}}}
+        if root.has-more : Button {x:parent.width - 117px;y:parent.height - 37px;height:32px;width:106px;text:root.retry-page?"Retry":"Load more";command:"more";enabled:!root.changing;quiet:true;}
+      }
+      divider := FocusScope {
+          x:root.side-w + root.list-w;y:0;visible:root.split;width:9px;height:parent.height;
+          enabled:root.split && root.panel=="" && !root.drawer;
+          key-pressed(e)=>{
+              if(e.text==Key.LeftArrow||e.text==Key.RightArrow){root.resize-list(root.list-w + (e.text==Key.LeftArrow ? -16px:16px));Theme.action("save-width");return accept;}
+              if(e.text==Key.Return){root.list-fraction=0;Theme.action("save-width");return accept;}
+              return reject;
+          }
+          Rectangle {x:0;y:0;width:4px;height:parent.height;background:Theme.middle;}
+          Rectangle {x:4px;y:0;width:1px;height:parent.height;background:Theme.line;}
+          Rectangle {x:3px;y:(parent.height - self.height)/2;width:3px;height:36px;border-radius:2px;background:drag.has-hover||drag.pressed||divider.has-focus?Theme.accent:Theme.line;}
+          drag := TouchArea {mouse-cursor:col-resize;
+              pointer-event(e)=>{if(e.kind==PointerEventKind.down){divider.focus();}if(e.kind==PointerEventKind.up){Theme.action("save-width");}}
+              moved=>{if(self.pressed){root.resize-list(root.list-w + self.mouse-x - self.pressed-x);}}
+              double-clicked=>{root.list-fraction=0;Theme.action("save-width");}
+              Tooltip {Hint {caption:"Resize message list  ·  Double-click to reset";}}
+          }
+      }
+
+      pane := Rectangle {
+        x:root.side-w + (root.split ? root.list-w + 9px:0px);y:0;width:parent.width - self.x;height:parent.height;
+        property<length> inset:self.width<620px ? 24px:42px;
+        property<length> bar:self.width<600px ? 12px : 25px;
+        property<length> start:self.bar + (root.split?0px:42px);
+        visible:root.position>0;
+        if !root.split : Tool {x:pane.bar;y:16px;glyph:"left";hint:"Back (Esc)";command:"back";}
+        Tool{x:pane.start;y:16px;glyph:root.folder-role=="archive"?"inbox":"archive";
+            hint:root.folder-role=="archive"?"Return to Inbox (A)":"Archive (A)";command:"archive";enabled:!root.changing;}
+        Tool{x:pane.start + 36px;y:16px;glyph:"trash";hint:"Move to Deleted Items (Delete)";command:"trash";enabled:!root.changing && root.folder-role!="deleteditems";}
+        Rectangle{x:pane.start + 75px;y:22px;width:1px;height:22px;background:Theme.line;}
+        Tool{x:pane.start + 82px;y:16px;glyph:root.mail.unread?"read":"unread";hint:root.mail.unread?"Mark read (U)":"Mark unread (U)";command:"read";enabled:!root.changing;}
+        Tool{x:pane.start + 117px;y:16px;glyph:root.mail.pinned?"pin-fill":"pin";hint:root.mail.pinned?"Unpin (P)":"Pin (P)";hue:root.mail.pinned?Theme.green:Theme.tone;command:"pin";}
+        Tool{x:pane.start + 152px;y:16px;glyph:root.mail.starred?"flag-fill":"flag";hint:root.mail.starred?"Remove flag (F)":"Flag (F)";hue:root.mail.starred?Theme.gold:Theme.tone;command:"star";enabled:!root.changing;}
+        Tool{x:pane.start + 187px;y:16px;glyph:"folder";hint:"Move to folder (M)";command:"move-to";enabled:!root.changing;}
+        Tool{x:pane.start + 222px;y:16px;glyph:"dots";hint:"More actions";command:"more-actions";}
+        if !root.split && pane.width>=735px:Rectangle{
+            x:pane.start + 277px;y:16px;width:parent.width - self.x - pane.bar - 263px;height:34px;border-radius:7px;background:crumb.has-hover?Theme.hover:transparent;
+            Label{x:8px;y:0;width:parent.width - 16px;height:parent.height;color:Theme.dim;font-size:13px;text:root.user+"  /  "+root.box-title;horizontal-alignment:center;}
+            crumb:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("unselect");}Tooltip{Hint{caption:root.user+"  /  "+root.box-title;}}}
+        }
+        if pane.width>=590px: Label {x:parent.width - pane.bar - 244px;y:16px;width:90px;height:34px;text:"\{root.position} of \{root.rows.length}";horizontal-alignment:right;color:Theme.dim;font-size:12px;}
+        Tool{x:parent.width - pane.bar - 138px;y:16px;glyph:"left";hint:"Previous message (K)";command:"prev";enabled:root.position>1;}
+        Tool{x:parent.width - pane.bar - 104px;y:16px;glyph:"right";hint:"Next message (J)";command:"next";enabled:root.position<root.rows.length || root.has-more;}
+        Tool{x:parent.width - pane.bar - 70px;y:16px;glyph:root.split?"expand":"menu";hint:root.split?"Expand message (Enter)":"Restore reading pane (V)";command:"focus";enabled:root.width>=1080px;}
+        Tool{x:parent.width - pane.bar - 34px;y:16px;glyph:"close";hint:"Close message (Esc)";command:"unselect";}
+        Rule {x:0;y:65px;width:parent.width;}
+        if root.excess>0 : Rectangle {
+            x:0;y:pane.height - 36px;height:36px;width:pane.width;background:Theme.paper;
+            Rule{x:0;y:0;width:parent.width;}
+            Tool{x:10px;y:1px;glyph:"left";size:15px;hint:"Scroll table left";enabled:root.pan>0;clicked=>{root.pan=max(0,root.pan - root.reader-width * 0.7/root.excess);}}
+            Tool{x:parent.width - 44px;y:1px;glyph:"right";size:15px;hint:"Scroll table right";enabled:root.pan<1;clicked=>{root.pan=min(1,root.pan + root.reader-width * 0.7/root.excess);}}
+            track:=Rectangle{x:52px;y:15px;height:7px;width:parent.width - 104px;border-radius:4px;background:Theme.line;
+                thumb:=Rectangle{x:root.pan * (parent.width - self.width);height:parent.height;width:max(32px,parent.width * root.reader-width / root.document-width);background:Theme.dim;border-radius:4px;}
+                TouchArea{x:0;y:-10px;width:parent.width;height:27px;mouse-cursor:pointer;
+                    pointer-event(e)=>{if(e.kind==PointerEventKind.down){root.pan=max(0,min(1,(self.mouse-x - thumb.width/2) / (self.width - thumb.width)));}}
+                    moved=>{if(self.pressed){root.pan=max(0,min(1,(self.mouse-x - thumb.width/2)/(self.width - thumb.width)));}}
+                }
+            }
+        }
+        reader := Flickable {
+            x:0;y:66px;width:parent.width;height:parent.height - self.y - (root.excess>0?36px:0px);
+            content-width:self.width;content-height:max(self.height,response.y + response.height + 30px);
+            head := Rectangle {
+                width:min(940px,reader.width - 2 * pane.inset);x:round((reader.width - self.width) / 2px) * 1px;y:0;
+                height:address.y + address.height + 24px + root.files.length * 34px;
+                title := Label {x:0;width:parent.width;y:25px;height:max(44px,min(208px,self.preferred-height));wrap:word-wrap;
+                    text:root.mail.subject;font-family:"Letter Serif";font-size:pane.width < 580px ? 30px : 36px;}
+                address := Rectangle {
+                    x:0;width:parent.width;y:title.y + title.height + 17px;height:50px;
+                    Rectangle {x:0;y:4px;width:42px;height:42px;border-radius:21px;background:Theme.tint;
+                        Label {width:parent.width;height:parent.height;horizontal-alignment:center;text:root.mail.initials;font-family:"Letter Medium";color:Theme.accent;}
+                    }
+                    Label {x:54px;y:1px;width:parent.width - 274px;height:25px;text:root.mail.sender;font-family:"Letter Medium";font-size:15px;}
+                    Label {x:54px;y:26px;width:parent.width - 174px;height:22px;text:root.mail.from;font-size:13px;color:Theme.dim;}
+                    TouchArea {x:0;width:parent.width - 222px;height:parent.height;mouse-cursor:pointer;clicked=>{Theme.action("details");}
+                        Tooltip { Hint {caption:root.mail.from + "  ·  Message details";} }}
+                    Label {x:parent.width - 219px;y:1px;width:110px;height:25px;text:root.mail.stamp;font-size:12px;color:Theme.dim;horizontal-alignment:right;}
+                    if !root.draft-mail : Tool {x:parent.width - 103px;y:8px;glyph:"reply";hint:"Reply (R)";command:"reply";size:18px;enabled:root.ready;}
+                    if !root.draft-mail : Tool {x:parent.width - 68px;y:8px;glyph:"reply-all";hint:"Reply all (Shift+R)";command:"replyAll";size:19px;enabled:root.ready;}
+                    if !root.draft-mail : Tool {x:parent.width - 33px;y:8px;glyph:"forward";hint:"Forward (Shift+F)";command:"forward";enabled:root.ready;}
+                }
+                for file[i] in root.files : Rectangle {
+                    x:0;y:address.y + address.height + 10px + i * 34px;width:parent.width;height:31px;border-radius:6px;
+                    background:file-hover.has-hover ? Theme.hover:Theme.middle;
+                    Icon {x:9px;y:8px;width:15px;glyph:"clip";}
+                    Label {x:33px;width:parent.width - 165px;height:parent.height;text:file.name;font-size:12px;}
+                    Label {x:parent.width - 124px;width:parent.width - self.x - 12px;height:parent.height;horizontal-alignment:right;
+                        color:Theme.dim;font-size:12px;text:file.enabled ? "Save  ·  "+file.size : root.has-outlook ? "Outlook ↗" : file.size;}
+                    file-hover := TouchArea {enabled:file.enabled||root.has-outlook;mouse-cursor:pointer;clicked=>{Theme.action("download:\{i}");}}
+                }
+                Rule {x:0;width:parent.width;y:parent.height - 1px;}
+            }
+            rich := Rectangle {
+                clip:true;
+                width:min(740px,head.width);background:root.raw-paper ? #ffffff : transparent;x:round((reader.width - self.width) / 2px) * 1px;y:head.height + 31px;
+                height:root.waiting || root.failed ? 170px : root.document-height * 1px;
+                if !root.waiting && !root.failed && root.document-height > 0 : Image {
+                    x:0;y:root.strip-top * 1px;width:parent.width;height:root.strip-height * 1px;
+                    source:root.document;image-fit:fill;
+                }
+                for link in root.links : TouchArea {
+                    x:link.left * 1px;y:link.top * 1px;width:link.w * 1px;height:link.h * 1px;
+                    enabled:root.ready && !root.waiting && !root.failed;
+                    mouse-cursor:pointer;clicked=>{Theme.action("link:\{link.id}");}
+                }
+                if root.waiting : Rectangle {
+                    x:0;y:0;width:parent.width;height:112px;
+                    for ratio[i] in [0.35,0.84,0.69] : Rectangle {x:0;y:12px + i * 26px;width:parent.width * ratio;height:12px;border-radius:6px;background:Theme.hover;}
+                }
+                if root.failed : Label {y:0;height:55px;width:parent.width;wrap:word-wrap;color:Theme.dim;text:"Unable to display this email.";}
+                if root.failed : Button {y:62px;x:0;text:"Try again";command:"retry";}
+            }
+            if root.image-note!="" && !root.waiting : Label {x:rich.x;y:rich.y + rich.height + 13px;height:35px;width:rich.width;wrap:word-wrap;font-size:12px;color:Theme.dim;text:root.image-note;}
+            response := Rectangle {
+                x:rich.x;y:rich.y + rich.height + (root.image-note==""?22px:63px) + (root.has-quotes?42px:0px);
+                width:rich.width;height:!root.ready?0px:root.draft-mail?42px:root.quick?168px:52px;
+                visible:root.ready;
+                if root.has-quotes : Button {x:0;y:-42px;height:33px;text:root.quotes ? "Hide earlier messages":"Show earlier messages";command:"quotes";quiet:true;}
+                if root.draft-mail : Button {x:0;y:0;text:"Edit draft in Outlook  ↗";command:"outlook";enabled:root.has-outlook;}
+                if !root.draft-mail && !root.quick : Rectangle {
+                    x:0;y:0;width:parent.width;height:50px; background:response-click.has-hover ? Theme.hover:Theme.middle;border-width:1px;border-color:Theme.line;border-radius:9px;
+                    Icon{x:15px;y:16px;glyph:"reply";}
+                    Label {x:46px;y:0;width:parent.width - 130px;height:parent.height;color:Theme.dim;text:root.quick-busy?"Opening draft…":"Write a reply…";}
+                    response-click := TouchArea {mouse-cursor:pointer;clicked=>{Theme.action("quick");}}
+                    Tool{x:parent.width - 80px;y:8px;glyph:"reply-all";hint:"Reply all (Shift+R)";command:"replyAll";}
+                    Tool{x:parent.width - 42px;y:8px;glyph:"forward";hint:"Forward (Shift+F)";command:"forward";}
+                }
+                Rectangle {
+                    visible:root.quick;x:0;y:0;width:parent.width;height:parent.height;
+                    background:Theme.middle;border-color:quick-input.has-focus ? Theme.accent : Theme.line;border-width:1px;border-radius:10px;
+                    Label{x:14px;y:8px;height:25px;width:parent.width - 102px;color:Theme.dim;font-size:12px;text:"Reply to " + root.recipient;}
+                    Tool{x:parent.width - 72px;y:4px;glyph:"expand";hint:"Expand reply";command:"expand-editor";size:15px;}
+                    Tool{x:parent.width - 38px;y:4px;glyph:"close";hint:"Save and close";command:"cancel";size:15px;}
+                    quick-scroll := Flickable {
+                        x:14px;y:40px;width:parent.width - 28px;height:65px;content-width:self.width;content-height:max(self.height,quick-input.preferred-height + 6px);
+                        quick-input := TextInput {x:0;y:0;width:quick-scroll.width;height:quick-scroll.content-height;
+                            font-size:15px;color:Theme.ink;vertical-alignment:top;wrap:word-wrap;single-line:false;text<=>root.prose;read-only:root.sending;
+                            edited=>{Theme.action("typed");}
+                            key-pressed(e)=>{if(e.modifiers.control && e.text==Key.Return){Theme.action(e.modifiers.shift?"send-archive":"send");return accept;} return reject;}
+                            cursor-position-changed(pos)=>{
+                                if(pos.y + quick-scroll.content-y < 0px){quick-scroll.content-y= -pos.y;}
+                                else if(pos.y + quick-scroll.content-y + 20px > quick-scroll.height){quick-scroll.content-y=quick-scroll.height - pos.y - 20px;}
+                            }
+                        }
+                    }
+                    Tool{x:9px;y:121px;glyph:"clip";hint:"Attach files (Ctrl+O)";command:"attach";enabled:!root.sending;}
+                    Label{x:50px;y:120px;height:36px;width:max(10px,parent.width - (root.can-archive?295px:166px));font-size:12px;color:Theme.dim;text:root.signature-name;}
+                    if root.can-archive : Button{x:parent.width - 231px;y:120px;height:36px;width:125px;text:"Send & archive";command:"send-archive";quiet:true;enabled:!root.sending;}
+                    Button{x:parent.width - 98px;y:120px;width:85px;height:36px;primary:true;text:"Send";command:"send";enabled:!root.sending;}
+                }
+            }
+        }
+        ScrollRail{x:parent.width - 10px;y:reader.y;height:reader.height;extent:reader.content-height;offset<=>reader.content-y;}
+      }
+      if root.position==0 && root.split : Rectangle {
+        x:pane.x;y:0;width:pane.width;height:parent.height;
+        Rectangle {
+            width:parent.width - 24px;height:162px;
+            Icon {x:(parent.width - self.width)/2;y:0;width:34px;glyph:"logo";hue:Theme.green;}
+            Label {width:parent.width;y:43px;height:48px;font-size:28px;font-family:"Letter Serif";horizontal-alignment:center;
+                text:root.loading ? "Opening Letter…" : root.auth-error ? "Reconnect your account" : root.has-account ? "Select a message" : "Connect your inbox";}
+            if !root.loading && (!root.has-account || root.auth-error) : Button {x:(parent.width - self.width)/2;y:103px;text:root.auth-error ? "Reconnect" : "Add Microsoft account";command:root.auth-error ? "reconnect" : "add";primary:true;}
+            if !root.loading && root.has-account && !root.auth-error : Label {width:parent.width;y:93px;height:24px;font-size:13px;color:Theme.dim;horizontal-alignment:center;text:root.email;}
+        }
+      }
+    }
+
+    if root.small-screen && root.drawer : Rectangle{
+        x:0;y:0;width:parent.width;height:parent.height;background:#0c171666;
+        TouchArea{clicked=>{root.drawer=false;}}
+    }
+    sidebar := Rectangle {
+        x:0;y:0;width:root.small-screen ? 276px : root.side-w;height:screen.height;visible:!root.small-screen || root.drawer;background:Theme.side;
+        TouchArea{}
+        Icon{x:23px;y:23px;width:25px;glyph:"logo";hue:Theme.green;}
+        Label{x:59px;y:19px;width:parent.width - 99px;height:38px;text:"Letter";font-size:31px;font-family:"Letter Serif";color:Theme.accent;}
+        if root.small-screen: Tool{x:parent.width - 46px;y:16px;glyph:"close";hint:"Close folders";clicked=>{root.drawer=false;}}
+        Rectangle {
+            x:16px;y:77px;width:parent.width - 32px;height:41px;border-radius:8px;
+            background:write-click.has-hover?#376a4b:#28533d;opacity:root.has-account && root.draft-ready?1:0.5;
+            Icon{x:parent.width/2 - 51px;y:11.5px;glyph:"compose";hue:"white";}
+            Label{x:parent.width/2 - 24px;y:0;height:parent.height;width:88px;color:white;font-family:"Letter Medium";text:"Compose";}
+            write-click:=TouchArea{enabled:root.has-account && root.draft-ready;mouse-cursor:pointer;clicked=>{root.drawer=false;Theme.action("compose");}Tooltip{Hint{caption:"Compose (Ctrl+N)";}}}
+        }
+        property<length> foot:root.show-update ? 158px : 118px;
+        boxes := Flickable {
+            x:0;y:130px;width:parent.width;height:parent.height - self.y - sidebar.foot;
+            content-width:self.width;content-height:max(self.height,tree.preferred-height + 8px);
+            tree:=VerticalLayout {
+                x:0;y:0;width:boxes.width;height:self.preferred-height;spacing:3px;
+                Rectangle {height:36px;
+                    Caption{x:24px;y:0;width:parent.width - 73px;height:parent.height;text:"FAVORITES";}
+                    Tool{x:parent.width - 46px;y:1px;glyph:"plus";size:16px;command:"favorites";hint:"Manage favorites";}
+                }
+                if root.favorites.length==0: Rectangle {height:36px;
+                    Button{x:13px;y:0;height:36px;text:"Pin a folder";command:"favorites";quiet:true;}
+                }
+                for f in root.favorites: Rectangle{height:54px;
+                    FolderRow{x:11px;y:0;width:parent.width - 22px;entry:f;}
+                }
+                Rectangle {height:46px;
+                    Caption{x:24px;y:11px;width:parent.width - 73px;height:34px;text:"ACCOUNTS";}
+                    Tool{x:parent.width - 46px;y:11px;glyph:"plus";size:16px;command:"add";hint:"Add Microsoft account";}
+                }
+                for item in root.sidebar-items: Rectangle{height:38px;
+                    FolderRow{x:11px;y:0;width:parent.width - 22px;entry:item;}
+                }
+                if !root.has-account: Rectangle{height:42px;Button{x:14px;y:2px;text:"Connect account";command:"add";}}
+            }
+        }
+        ScrollRail{x:parent.width - 10px;y:boxes.y;height:boxes.height;extent:boxes.content-height;offset<=>boxes.content-y;}
+        Rule{x:16px;y:parent.height - parent.foot + 3px;width:parent.width - 32px;}
+        if root.show-update:Rectangle {x:12px;y:parent.height - 148px;width:parent.width - 24px;height:32px;
+            Button{x:0;y:0;width:parent.width - 34px;height:32px;text:root.ready-update?"Update ready":"Update available";command:"updates";quiet:true;}
+            Tool{x:parent.width - 34px;y:0;height:32px;glyph:"close";command:"hide-update";hint:"Dismiss update";size:14px;}
+        }
+        Rectangle{x:11px;y:parent.height - 108px;width:parent.width - 22px;height:31px;border-radius:7px;background:privacy-click.has-hover?Theme.hover:transparent;
+            Icon{x:12px;y:8px;width:15px;glyph:"shield";hue:root.tunnel&&root.private-pictures?Theme.green:Theme.tone;}
+            Label{x:36px;y:0;width:parent.width - 43px;height:parent.height;font-size:12px;color:!root.tunnel&&root.private-pictures&&!root.demo?Theme.warn:Theme.dim;
+                text:root.demo?"Sample inbox":!root.private-pictures?"External images off":root.tunnel?"Images via VPN":"Images paused";}
+            privacy-click:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("privacy");}}
+        }
+        Rectangle{x:11px;y:parent.height - 69px;width:parent.width - 95px;height:52px;border-radius:8px;background:profile-click.has-hover?Theme.hover:transparent;
+            Rectangle {x:7px;y:9px;width:34px;height:34px;border-radius:17px;background:Theme.tint;
+                Label {x:0;y:0;width:parent.width;height:parent.height;text:root.initials;font-family:"Letter Medium";font-size:13px;horizontal-alignment:center;color:Theme.accent;}}
+            Label{x:49px;y:root.addresses?7px:0px;height:root.addresses?20px:parent.height;width:parent.width - self.x - 3px;text:root.user;font-family:"Letter Medium";font-size:13px;}
+            if root.addresses:Label{x:49px;y:27px;height:18px;width:parent.width - self.x - 3px;text:root.email;color:Theme.dim;font-size:11px;}
+            profile-click:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("accounts");}Tooltip{Hint{caption:root.email+"  ·  Switch accounts";}}}
+        }
+        Tool{x:parent.width - 82px;y:parent.height - 60px;glyph:"settings";command:"settings";hint:"Settings (Ctrl+,)";}
+        Tool{x:parent.width - 45px;y:parent.height - 60px;glyph:Theme.night?"sun":"moon";command:"dark";hint:"Change theme";}
+        Rectangle{x:parent.width - 1px;y:0;width:1px;height:parent.height;background:Theme.line;}
+    }
+    if root.notice!="" : Rectangle {
+        x:0;y:root.height - 42px;width:parent.width;height:42px;background:Theme.tint;
+        Label{x:20px;y:0;width:parent.width - (root.view-folder ? 185px:root.can-undo?157px:72px);height:parent.height;text:root.notice;font-size:13px;wrap:word-wrap;}
+        if root.view-folder:Button{x:parent.width - 155px;y:4px;height:34px;width:110px;text:"View folder";command:"view-folder";quiet:true;}
+        if root.can-undo:Button{x:parent.width - 134px;y:4px;height:34px;width:85px;text:"Undo";command:"undo";enabled:!root.changing;quiet:true;}
+        Tool{x:parent.width - 42px;y:4px;glyph:"close";hint:"Dismiss";command:"dismiss";}
+    }
+
+    if root.panel!="" : Rectangle {
+        x:0;y:0;width:parent.width;height:parent.height;background:root.panel=="filters"||root.panel=="more-actions" ? transparent : Theme.night ? #090f0eb0 : #10241955;
+        TouchArea {clicked=>{if !root.editor {Theme.action("cancel");}}}
+    }
+    if root.panel=="move-to" : Rectangle {
+        width:448px;height:min(586px,parent.height - 80px);border-radius:14px;background:Theme.paper;
+        TouchArea {}
+        Label {x:24px;y:18px;width:parent.width - 90px;height:42px;font-family:"Letter Serif";font-size:27px;text:"Move to folder";}
+        Tool {x:parent.width - 52px;y:19px;glyph:"close";hint:"Close";command:"cancel";}
+        move-list := Flickable {
+            x:0;y:73px;width:parent.width;height:parent.height - self.y - 18px;
+            content-width:self.width;content-height:max(self.height,root.destinations.length * 41px);
+            for place[i] in root.destinations : FolderRow {
+                x:12px;y:i * 41px;width:move-list.width - 26px;entry:place;context:"move";
+            }
+        }
+        ScrollRail{x:parent.width - 10px;y:move-list.y;height:move-list.height;extent:move-list.content-height;offset<=>move-list.content-y;}
+    }
+    if root.panel=="accounts" : Rectangle {
+        width:500px;height:menu-list.height + 203px;
+        background:Theme.paper;border-radius:14px;
+        TouchArea {}
+        Label {x:26px;y:17px;height:44px;width:parent.width - 92px;font-family:"Letter Serif";font-size:27px;text:root.demo?"Sample accounts":"Microsoft accounts";}
+        Tool {x:parent.width - 52px;y:19px;glyph:"close";hint:"Close";command:"cancel";}
+        menu-list := Flickable {
+            x:16px;y:73px;width:parent.width - 32px;height:min(root.accounts.length * 66px,root.height - 330px);
+            content-width:self.width;content-height:root.accounts.length * 66px;
+            for a[i] in root.accounts : Rectangle {
+                x:0;y:i * 66px;width:menu-list.width;height:62px;background:a.selected ? Theme.tint : select-hit.has-hover ? Theme.hover : transparent;border-radius:9px;
+                Rectangle {x:10px;y:12px;width:38px;height:38px;border-radius:19px;background:Theme.paper;
+                    Label {width:parent.width;height:parent.height;horizontal-alignment:center;text:a.initials;font-family:"Letter Medium";color:Theme.accent;}}
+                Label {x:61px;y:8px;width:parent.width - 131px;height:24px;font-family:"Letter Medium";text:a.name;}
+                Label {x:61px;y:32px;width:parent.width - 74px;height:21px;font-size:13px;color:Theme.dim;text:a.address;}
+                Label {x:parent.width - 61px;y:9px;width:45px;height:21px;horizontal-alignment:right;font-size:13px;color:Theme.accent;text:a.count;}
+                select-hit := TouchArea {enabled:!root.signing;mouse-cursor:pointer;clicked=>{Theme.action("account:\{i}");}}
+            }
+        }
+        ScrollRail{x:parent.width - 12px;y:menu-list.y;height:menu-list.height;extent:menu-list.content-height;offset<=>menu-list.content-y;}
+        Label {x:26px;y:parent.height - 123px;width:parent.width - 52px;height:50px;font-size:13px;wrap:word-wrap;color:root.error=="" ? Theme.dim : Theme.warn;
+            text:root.signing ? "Finish signing in with Microsoft in your browser." : root.error!="" ? root.error : root.demo ? "Explore a sample inbox or add your own Microsoft account." : "Select an account to switch inboxes.";}
+        if root.has-account && !root.demo : Button {x:22px;y:parent.height - 61px;command:"reconnect";text:"Reconnect";enabled:!root.signing;}
+        if root.has-account : Button {x:root.demo ? 22px:137px;y:parent.height - 61px;command:"settings";text:"Settings";quiet:true;enabled:!root.signing && !root.changing;}
+        Button {x:parent.width - self.width - 26px;y:parent.height - 61px;command:root.signing ? "cancel" : "add";text:root.signing ? "Cancel sign-in" : "Add Microsoft account";primary:true;}
+    }
+    if root.panel=="disconnect" : Rectangle {
+        width:490px;height:260px;border-radius:14px;background:Theme.paper;
+        TouchArea {}
+        Label {x:26px;y:17px;width:parent.width - 65px;height:44px;text:"Disconnect this account?";font-family:"Letter Serif";font-size:26px;}
+        Label {x:26px;y:67px;width:parent.width - 52px;height:24px;text:root.disconnect-email;font-family:"Letter Medium";}
+        Label {x:26px;y:92px;width:parent.width - 52px;height:88px;wrap:word-wrap;color:root.error!="" ? Theme.warn : Theme.dim;
+            text:root.error!="" ? root.error : "This removes the account and its local drafts from Letter Hybrid. The mailbox at Microsoft and your original Letter installation are unaffected.";}
+        Button {x:26px;y:parent.height - 62px;text:"Cancel";command:"cancel";enabled:!root.deleting;}
+        Button {x:parent.width - self.width - 26px;y:parent.height - 62px;text:"Disconnect";command:"confirm-disconnect";enabled:!root.deleting;}
+    }
+    if root.panel=="privacy" || root.panel=="link" || root.panel=="details" : Rectangle {
+        width:536px;height:root.panel=="details" ? 385px : 314px;
+        background:Theme.paper;border-radius:14px;
+        TouchArea {}
+        Label {x:26px;y:17px;height:44px;width:parent.width - 94px;font-family:"Letter Serif";font-size:27px;
+            text:root.panel=="details" ? "Message details" : root.panel=="link" ? "Open in your browser?" : "External images";}
+        Tool {x:parent.width - 52px;y:19px;glyph:"close";hint:"Close";command:"cancel";}
+        info-scroll := Flickable {
+            x:26px;y:72px;width:parent.width - 52px;height:parent.height - self.y - 78px;
+            content-width:self.width;content-height:max(self.height,info.preferred-height + 3px);
+            info := Text { x:0;y:0;width:info-scroll.width;height:self.preferred-height;font-size:14px;color:Theme.ink;wrap:word-wrap;
+                text:root.panel=="details" ? "From     " + root.mail.sender + "  <" + root.mail.from + ">\n\n" + root.addressee :
+                    root.panel=="link" ? root.link-host + "\n\nYour browser uses its own network settings.\n\n" + root.link-preview :
+                    (root.demo?"Images are disabled in the sample inbox.":!root.private-pictures?"External images are turned off.":root.tunnel ? "ExpressVPN is connected." : "External images are paused.") +
+                    "\n\nLetter fetches external images only over the ExpressVPN tunnel. If it disconnects, there is no direct fallback. Senders may still recognize unique image links.\n\nMicrosoft mail sync uses your normal connection."; }
+        }
+        if root.panel=="link" : Button {x:26px;y:parent.height - 61px;text:"Cancel";command:"cancel";}
+        if root.panel=="privacy" && root.ready && root.private-pictures && !root.demo : Button {x:26px;y:parent.height - 61px;text:"Retry images";command:"retry";}
+        Button {x:parent.width - self.width - 26px;y:parent.height - 61px;text:root.panel=="link" ? "Open link" : "Done";command:root.panel=="link" ? "open-link":"cancel";primary:true;}
+    }
+    if root.panel=="filters" : PopupCard {
+        x:mailbox.x + mailbox.width - self.width - 18px;y:121px;width:196px;height:160px;
+        for filter-name[i] in ["All","Unread","Flagged","Pinned"] : MenuItem {
+            x:7px;y:7px + i * 36px;width:182px;text:filter-name;shortcut:i==1?"Shift+U":"";chosen:root.filter==filter-name;command:"filter:" + filter-name;}
+    }
+    if root.panel=="more-actions" : PopupCard {
+        x:min(root.width - self.width - 14px,pane.x + pane.start + 177px);y:56px;width:274px;height:446px;
+        MenuItem{x:7px;y:7px;width:260px;glyph:"reply";text:"Reply";shortcut:"R";command:"reply";enabled:root.ready&&!root.draft-mail;}
+        MenuItem{x:7px;y:43px;width:260px;glyph:"reply-all";text:"Reply all";shortcut:"Shift+R";command:"replyAll";enabled:root.ready&&!root.draft-mail;}
+        MenuItem{x:7px;y:79px;width:260px;glyph:"forward";text:"Forward";shortcut:"Shift+F";command:"forward";enabled:root.ready&&!root.draft-mail;}
+        MenuItem{x:7px;y:115px;width:260px;glyph:"pin";text:root.mail.pinned?"Unpin from Letter":"Pin in Letter";shortcut:"P";command:"pin";}
+        MenuItem{x:7px;y:151px;width:260px;glyph:"flag";text:root.mail.starred?"Remove flag":"Flag";shortcut:"F";command:"star";}
+        MenuItem{x:7px;y:187px;width:260px;glyph:"read";text:root.mail.unread?"Mark as read":"Mark as unread";shortcut:"U";command:"read";}
+        MenuItem{x:7px;y:223px;width:260px;glyph:"folder";text:"Move to folder";shortcut:"M";command:"move-to";}
+        MenuItem{x:7px;y:259px;width:260px;glyph:"roomy";text:root.display-mode=="simple"?"Show formatted message":"Show simplified text";command:"simple";enabled:root.has-html;}
+        MenuItem{x:7px;y:295px;width:260px;glyph:"sun";text:root.raw-paper?"Match Letter theme":"Use original colors";command:"original";enabled:root.has-html && root.display-mode!="simple";}
+        MenuItem{x:7px;y:331px;width:260px;glyph:"copy";text:"Select or copy text";command:"copy-body";enabled:root.ready;}
+        MenuItem{x:7px;y:367px;width:260px;glyph:"refresh";text:"Refresh folder";shortcut:"F5";command:"refresh";enabled:!root.busy;}
+        MenuItem{x:7px;y:403px;width:260px;glyph:"external";text:"Open in Outlook";command:"outlook";enabled:root.has-outlook;}
+    }
+    if root.panel=="connect" : PopupCard {
+        width:510px;height:root.has-client ? 291px:405px;border-radius:14px;
+        Label{x:24px;y:16px;width:parent.width - 88px;height:43px;font-size:26px;font-family:"Letter Serif";text:"Connect Microsoft mail";}
+        Tool{x:parent.width - 52px;y:19px;glyph:"close";hint:"Cancel";command:"cancel";}
+        InputLine{x:25px;y:71px;width:parent.width - 50px;label:"Name";value<=>root.nickname;fixed:root.signing;next=>{Theme.action("sign-in");}}
+        if !root.has-client:InputLine{x:25px;y:120px;width:parent.width - 50px;label:"Client ID";value<=>root.client-id;fixed:root.signing;next=>{Theme.action("sign-in");}}
+        if !root.has-client:Button{x:24px;y:167px;text:"Microsoft app registrations  ↗";command:"registration";quiet:true;enabled:!root.signing;}
+        Label{x:25px;y:parent.height - 162px;width:parent.width - 50px;height:85px;font-size:13px;wrap:word-wrap;color:root.error==""?Theme.dim:Theme.warn;
+            text:root.signing?"Complete sign-in in your browser.":root.error!=""?root.error:"Choose an optional local name for this mailbox. Microsoft will open in your browser to sign you in.";}
+        Button{x:25px;y:parent.height - 62px;text:"Cancel";command:"cancel";}
+        Button{x:parent.width - self.width - 25px;y:parent.height - 62px;text:"Sign in with Microsoft";command:"sign-in";primary:true;enabled:!root.signing;}
+    }
+    if root.settings-visible : Settings {
+        width:min(810px,root.width - 38px);height:min(644px,root.height - 32px);
+        tab:root.panel;caption:root.account-caption;accounts:root.accounts;account-index:root.manage-index;
+        favorites:root.managed-pins;others:root.manage-folders;signs:root.signature-items;
+        edit-sign:root.editing-signature;sign-index:root.sig-index;default-sign:root.signature-default;
+        sig-title<=>root.signature-title;sig-text<=>root.signature-text;alias-value<=>root.alias-value;
+        addresses:root.addresses;private-pictures:root.private-pictures;compact:root.compact;counts:root.show-counts;
+        serif:root.serif;mark:root.mark-read;size:root.font-size-pref;theme-choice:root.theme-choice;layout-choice:root.layout-choice;
+        version:root.version;release:root.release-version;checking:root.update-checking;updating:root.updating;
+        ready:root.ready-update;update-text:root.update-text;demo:root.demo;error:root.error;
+    }
+    if root.panel=="drafts" : PopupCard{
+        width:min(602px,root.width - 62px);height:min(root.height - 80px, max(214px,118px + root.draft-items.length*63px));border-radius:14px;
+        Label{x:25px;y:15px;width:parent.width - 84px;height:44px;text:"Local drafts";font-size:26px;font-family:"Letter Serif";}
+        Tool{x:parent.width - 52px;y:19px;glyph:"close";hint:"Close";command:"cancel";}
+        drafts-list:=Flickable{x:14px;y:69px;width:parent.width - 28px;height:parent.height - 88px;content-width:self.width;content-height:max(self.height,root.draft-items.length * 63px);
+            for draft[i] in root.draft-items : Rectangle{x:0;y:i * 63px;width:drafts-list.width;height:60px;background:dclick.has-hover?Theme.hover:Theme.middle;border-radius:7px;
+                Label{x:12px;y:6px;width:parent.width - 72px;height:25px;font-family:"Letter Medium";text:draft.label;}
+                Label{x:12px;y:31px;width:parent.width - 72px;height:22px;font-size:12px;text:draft.description;color:Theme.dim;}
+                dclick:=TouchArea {mouse-cursor:pointer;clicked=>{Theme.action("resume:\{i}");}}
+                Tool{x:parent.width - 41px;y:13px;glyph:"trash";hint:"Discard local draft";command:"drop:\{i}";}
+            }
+            if root.draft-count==0: Label{x:12px;y:0;width:drafts-list.width - 24px;height:48px;text:"No local drafts";color:Theme.dim;}
+        }
+        ScrollRail{x:parent.width - 12px;y:drafts-list.y;height:drafts-list.height;extent:drafts-list.content-height;offset<=>drafts-list.content-y;}
+    }
+    if root.panel=="copy" : PopupCard{
+        width:min(710px,root.width - 76px);height:min(630px,root.height - 86px);
+        Label{x:22px;y:18px;width:parent.width - 85px;height:40px;font-family:"Letter Serif";font-size:25px;text:"Message text";}
+        Tool{x:parent.width - 53px;y:18px;glyph:"close";hint:"Close";command:"cancel";}
+        text-scroll:=Flickable{x:22px;y:72px;width:parent.width - 44px;height:parent.height - 149px;content-width:self.width;content-height:max(self.height,body-text.preferred-height);
+            body-text:=TextInput{x:0;y:0;width:text-scroll.width;height:text-scroll.content-height;read-only:true;single-line:false;wrap:word-wrap;vertical-alignment:top;font-size:15px;text:root.copy-text;color:Theme.ink;}
+        }
+        ScrollRail{x:parent.width - 18px;y:text-scroll.y;height:text-scroll.height;extent:text-scroll.content-height;offset<=>text-scroll.content-y;}
+        Rectangle {x:parent.width - 140px;y:parent.height - 60px;width:118px;height:38px;background:Theme.tint;border-radius:7px;
+            Label{x:0;y:0;width:parent.width;height:parent.height;text:"Copy all";horizontal-alignment:center;color:Theme.accent;}
+            TouchArea{mouse-cursor:pointer;clicked=>{body-text.select-all();body-text.copy();Theme.action("copied");}}
+        }
+    }
+
+    writer := Rectangle {
+        visible:root.editor;
+        width:min(752px,parent.width - 34px);height:min(720px,parent.height - 34px);border-radius:14px;
+        background:Theme.paper;
+        TouchArea {}
+        Label {x:28px;y:17px;height:42px;width:parent.width - 95px;font-family:"Letter Serif";font-size:27px;
+            text:root.reply-all?"Reply all":root.reply?"Reply" : root.forward ? "Forward" : root.resuming ? "Continue draft" : "New message";}
+        Tool {x:parent.width - 55px;y:19px;glyph:"close";hint:"Save and close";command:"cancel";enabled:!root.sending && !root.attaching;}
+        Label {x:28px;y:60px;height:31px;width:74px;font-size:13px;color:Theme.dim;text:"From";}
+        Rectangle{x:110px;y:57px;height:37px;width:parent.width - 340px;border-radius:6px;background:from-hit.has-hover && from-hit.enabled ? Theme.hover:transparent;
+            Label{x:0;y:0;width:parent.width - 25px;height:parent.height;text:root.sender;font-size:14px;}
+            if !root.reply&&!root.forward : Icon{x:parent.width - 19px;y:11px;width:15px;glyph:"down";}
+            from-hit:=TouchArea{enabled:!root.sending && !root.reply && !root.forward;mouse-cursor:pointer;clicked=>{Theme.action("choose-from");}
+                Tooltip{Hint{caption:root.writer-account;}}}
+        }
+        Rectangle{x:parent.width - 220px;y:57px;width:192px;height:37px;background:sign-hit.has-hover?Theme.hover:transparent;border-radius:6px;
+            Icon{x:8px;y:11px;width:15px;glyph:"edit";}
+            Label{x:31px;y:0;height:parent.height;width:parent.width - 58px;text:root.signature-name==""?"Signature":root.signature-name;font-size:13px;color:Theme.dim;}
+            Icon{x:parent.width - 21px;y:11px;width:14px;glyph:"down";}
+            sign-hit:=TouchArea{enabled:!root.sending;mouse-cursor:pointer;clicked=>{Theme.action("choose-signature");}}
+        }
+        to-input := InputLine {x:28px;y:94px;width:parent.width - 138px;label:"To";value<=>root.recipient;fixed:root.reply || root.sending;
+            next=>{if(root.copies){cc-input.grab();}else if(root.reply || root.forward){message-input.focus();}else{subject-input.grab();}}}
+        Button {x:parent.width - 108px;y:96px;width:80px;height:34px;text:"Cc  Bcc";quiet:!root.copies;command:"copies";enabled:!root.sending && !root.attaching && (root.cc=="" && root.bcc=="");}
+        cc-input := InputLine {visible:root.copies;x:28px;y:135px;width:parent.width - 56px;label:"Cc";value<=>root.cc;fixed:root.sending;next=>{bcc-input.grab();}}
+        bcc-input := InputLine {visible:root.copies;x:28px;y:176px;width:parent.width - 56px;label:"Bcc";value<=>root.bcc;fixed:root.sending;next=>{if(root.reply || root.forward){message-input.focus();}else{subject-input.grab();}}}
+        subject-input := InputLine {x:28px;y:root.copies ? 217px : 135px;width:parent.width - 56px;label:"Subject";fixed:root.reply || root.forward || root.sending;
+            value<=>root.subject;next=>{message-input.focus();}}
+        scroller := Flickable {
+            x:28px;y:subject-input.y + subject-input.height + 19px;width:parent.width - 56px;height:max(31px,sign-preview.y - self.y - 8px);
+            content-width:self.width;content-height:max(self.height,message-input.preferred-height + 6px);
+            message-input := TextInput { x:0;y:0;width:scroller.width;height:scroller.content-height;wrap:word-wrap;single-line:false;
+                font-size:15px;color:Theme.ink;vertical-alignment:top;text <=> root.prose;read-only:root.sending;
+                key-pressed(e)=>{if(e.modifiers.control && e.text==Key.Return){Theme.action(e.modifiers.shift?"send-archive":"send");return accept;} return reject;}
+                edited=>{Theme.action("typed");}
+                cursor-position-changed(pos)=>{
+                    if(pos.y + scroller.content-y < 0px){scroller.content-y= -pos.y;}
+                    else if(pos.y + scroller.content-y + 22px > scroller.height){scroller.content-y=scroller.height - pos.y - 22px;}
+                }
+            }
+        }
+        ScrollRail{x:parent.width - 18px;y:scroller.y;height:scroller.height;extent:scroller.content-height;offset<=>scroller.content-y;}
+        sign-preview:=Label{x:28px;y:upload-list.y - self.height;width:parent.width - 56px;height:root.signature-preview==""?0px:parent.height<620px?26px:46px;wrap:word-wrap;
+            color:Theme.dim;font-size:13px;text:root.signature-preview;
+            Tooltip{Hint{caption:root.signature-preview;}}}
+        upload-list := Flickable {
+            x:28px;y:parent.height - self.height - 112px;width:parent.width - 56px;height:min(parent.height<654px?37px:74px,root.uploads.length * 37px);
+            content-width:self.width;content-height:root.uploads.length * 37px;
+            for file[i] in root.uploads : Rectangle {
+                x:0;y:i * 37px;width:upload-list.width;height:34px;background:Theme.middle;border-radius:6px;
+                Icon {x:10px;y:9px;glyph:"clip";width:16px;}
+                Label {x:36px;width:parent.width - 187px;height:parent.height;text:file.name;font-size:13px;}
+                Label {x:parent.width - 147px;width:102px;height:parent.height;horizontal-alignment:right;text:file.size;font-size:12px;color:Theme.dim;}
+                Tool {x:parent.width - 34px;y:0;glyph:"close";hint:"Remove";size:15px;command:"remove:\{i}";enabled:!root.sending && !root.attaching;}
+            }
+        }
+        ScrollRail{x:parent.width - 18px;y:upload-list.y;height:upload-list.height;extent:upload-list.content-height;offset<=>upload-list.content-y;}
+        Label {x:28px;y:parent.height - 111px;width:parent.width - (root.had-files?225px:56px);height:41px;font-size:12px;wrap:word-wrap;color:root.error=="" ? Theme.dim : Theme.warn;
+            text:root.error!="" ? root.error : root.had-files?"Files are missing. Reattach or choose to continue without files.":root.attaching ? "Preparing attachment…" : root.sending ? (root.filing ? "Saving…" : "Sending…") : root.saved-draft ? "Draft saved on this computer" : root.demo?"Sample message. No email will be delivered.":"Separate addresses with commas.";}
+        if root.had-files : Button{x:parent.width - 196px;y:parent.height - 106px;height:32px;width:168px;text:"Continue without files";command:"no-files";}
+        Button {x:28px;y:parent.height - 62px;text:"Attach file";command:"attach";enabled:!root.sending && root.uploads.length<10 && !root.attaching;}
+        Button {x:145px;y:parent.height - 62px;text:"Discard";command:"discard";quiet:true;enabled:!root.sending && !root.attaching;}
+        if root.can-archive : Button{x:parent.width - 405px;y:parent.height - 62px;width:136px;text:"Send & archive";command:"send-archive";enabled:!root.sending && !root.attaching;}
+        Button {x:parent.width - 263px;y:parent.height - 62px;text:"Save draft";command:"save";width:113px;enabled:!root.sending && !root.attaching;}
+        Button {x:parent.width - 137px;y:parent.height - 62px;text:root.sending ? "Please wait" : "Send";command:"send";width:109px;primary:true;enabled:!root.sending && !root.attaching;}
+    }
+    if root.overlay!="" : Rectangle {
+        x:0;y:0;width:parent.width;height:parent.height;background:root.overlay=="from"||root.overlay=="sign" ? #00000013:#0a171376;
+        TouchArea {clicked=>{Theme.action("cancel-overlay");}}
+    }
+    if root.overlay=="from" : PopupCard{
+        x:writer.x + 97px;y:writer.y + 96px;width:326px;height:min(339px,root.accounts.length * 54px + 58px);
+        sender-list:=Flickable{x:7px;y:7px;width:parent.width - 14px;height:parent.height - 58px;content-width:self.width;content-height:max(self.height,root.accounts.length * 54px);
+            for acc[i] in root.accounts:Rectangle{x:0;y:i * 54px;width:sender-list.width;height:51px;border-radius:6px;background:root.writer-account==acc.address ? Theme.tint:sender-hit.has-hover?Theme.hover:transparent;
+                Label{x:10px;y:root.addresses?4px:0px;height:root.addresses?22px:parent.height;width:parent.width - 20px;text:acc.name;font-family:"Letter Medium";}
+                if root.addresses: Label{x:10px;y:25px;height:20px;width:parent.width - 20px;text:acc.address;color:Theme.dim;font-size:12px;}
+                sender-hit:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("from:\{i}");}Tooltip{Hint{caption:acc.address;}}}
+            }
+        }
+        Rule{x:12px;y:parent.height - 48px;width:parent.width - 24px;}
+        MenuItem{x:7px;y:parent.height - 43px;width:parent.width - 14px;text:"Edit account name";command:"edit-sender";glyph:"edit";}
+    }
+    if root.overlay=="sign" : PopupCard{
+        x:writer.x + writer.width - 298px;y:writer.y + 95px;width:270px;height:min(345px,root.signature-items.length * 37px + 87px);
+        MenuItem{x:7px;y:7px;width:parent.width - 14px;text:"No signature";chosen:root.signature-name=="";command:"use-sign:none";}
+        sig-list:=Flickable{x:7px;y:43px;width:parent.width - 14px;height:parent.height - 87px;content-width:self.width;content-height:max(self.height,root.signature-items.length * 37px);
+            for item[i] in root.signature-items:MenuItem{x:0;y:i * 37px;width:sig-list.width;chosen:item.selected;text:item.label;shortcut:item.description;command:"use-sign:\{i}";}
+        }
+        MenuItem{x:7px;y:parent.height - 43px;width:parent.width - 14px;text:"Manage signatures";command:"edit-signatures";glyph:"edit";}
+    }
+    if root.overlay=="rename":PopupCard{
+        width:460px;height:195px;
+        Label{x:24px;y:17px;width:parent.width - 48px;height:38px;text:root.edit-folder;font-family:"Letter Serif";font-size:24px;}
+        InputLine{x:24px;y:63px;width:parent.width - 48px;label:"Name";value<=>root.folder-value;next=>{Theme.action("folder-save");}}
+        Button{x:24px;y:132px;text:"Cancel";command:"cancel-overlay";quiet:true;}
+        Button{x:parent.width - 124px;y:132px;width:100px;text:"Save";command:"folder-save";primary:true;}
+    }
+    if root.overlay=="confirm":PopupCard{
+        width:442px;height:188px;
+        Label{x:24px;y:20px;width:parent.width - 48px;height:42px;font-family:"Letter Serif";font-size:24px;text:root.confirm-mode=="subject"?"Send without a subject?":root.confirm-mode=="signature"?"Delete this signature?":"Discard this draft?";}
+        Label{x:24px;y:62px;width:parent.width - 48px;height:42px;wrap:word-wrap;color:Theme.dim;font-size:13px;text:root.confirm-mode=="subject"?"This message has no subject line.":"This removes the saved copy from Letter Hybrid.";}
+        Button{x:23px;y:123px;text:root.confirm-mode=="draft"?"Keep writing":"Cancel";quiet:true;command:"cancel-overlay";}
+        Button{x:parent.width - 158px;y:123px;width:134px;text:root.confirm-mode=="subject"?"Send anyway":root.confirm-mode=="signature"?"Delete":"Discard";command:"confirm";primary:true;}
+    }
+    }
+}

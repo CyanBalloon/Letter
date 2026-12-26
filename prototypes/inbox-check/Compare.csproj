@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>Letter</RootNamespace>
+    <AssemblyName>Letter.Tests</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Letter"><HintPath>../../desktop/bin/Release/net10.0-windows/win-x64/Letter.dll</HintPath></Reference>
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.94.0"/>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50"/>
+    <Compile Include="../../pictures/ExpressVpn.cs" Link="ExpressVpn.cs"/>
+    <Compile Include="../../pictures/ImageDns.cs" Link="ImageDns.cs"/>
+  </ItemGroup>
+  <Target Name="WebViewWinFormsOnly" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'"/>
+    </ItemGroup>
+  </Target>
+</Project>

@@ -1,8 +1,9 @@
+import { PictureCache } from './pictures'
 import { MailError, request } from './bridge'
 import { fitsPane, showsPane } from './layout'
 import type { MailFilter, ReadingLayout } from './types'
 import { newSamples, prepareSamples, samples } from './sample'
-import { addresses, draftKey, isEmail, maxUpload, newAccountPrefs, newPrefs, pictureSender, preferenceKey, same, unique } from './types'
+import { addresses, draftKey, isEmail, maxUpload, newAccountPrefs, newPrefs, preferenceKey, same, unique } from './types'
 import type { Account, AccountPrefs, Attachment, Body, DemoData, Draft, Folder, Item, Location, MessageState, Mode, Outgoing, Page, Prefs, Role, Sheet, Toast, UpdateInfo, Upload } from './types'
 
 const why = (e:unknown) => e instanceof Error ? e.message : 'The action could not be completed.'
@@ -14,6 +15,7 @@ type Advance = { rows:Item[]; index:number; more:boolean }
 
 // Account + folder IDs, never display names, determine every read and move.
 export class Mail {
+  readonly pictures=new PictureCache()
   private revision = 0
   private observers = new Set<() => void>()
   subscribe = (fn:()=>void) => { this.observers.add(fn); return () => this.observers.delete(fn) }
@@ -91,15 +93,6 @@ export class Mail {
   find(ref?:Location) { return ref && this.folders[ref.account]?.find(f=>f.id===ref.folder) }
   special(account:string, role:Role) { return this.folders[account]?.find(f=>f.role===role) }
   options(id:string):AccountPrefs { return this.prefs.accounts[preferenceKey(id)] }
-  pictureSenders(account:string) { return this.options(account)?.pictureSenders ?? [] }
-  setPictureSender(account:string,raw:string,allow:boolean) {
-    const address=pictureSender(raw), prefs=this.options(account)
-    if(!address || !prefs || this.demo)return
-    const current=this.pictureSenders(account)
-    if(current.includes(address)===allow)return
-    prefs.pictureSenders=allow?[...current,address].sort():current.filter(sender=>sender!==address)
-    this.save()
-  }
   name(id:string) { return this.options(id)?.alias || this.accounts.find(a=>a.id===id)?.name || 'Mailbox' }
   folderName(id:string,folder?:Folder) {
     if (!folder) return 'Folder'
@@ -256,7 +249,11 @@ export class Mail {
       this.redraw()
     }
   }
-  preference<K extends keyof Prefs>(key:K,value:Prefs[K]) { this.prefs[key]=value; this.save() }
+  preference<K extends keyof Prefs>(key:K,value:Prefs[K]) {
+    if(key==='privatePictures' && !value)this.pictures.clear()
+    this.prefs[key]=value
+    this.save()
+  }
   rename(account:string, alias:string) {
     const name = clean(alias)
     if (!name) return false
@@ -410,6 +407,7 @@ export class Mail {
     this.busy=true; this.redraw()
     try {
       await request('disconnect',{account})
+      this.pictures.clear()
       this.resetContext()
       this.accounts=this.accounts.filter(a=>a.id!==account)
       delete this.prefs.accounts[preferenceKey(account)]

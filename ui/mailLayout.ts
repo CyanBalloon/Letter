@@ -11,7 +11,6 @@ function pixels(value:string|null) {
 export function observeMailLayout(frame:HTMLIFrameElement,mail:HTMLElement) {
   const doc=mail.ownerDocument
   const root=doc.documentElement
-  const images=Array.from(mail.querySelectorAll('img'))
   const adjusted=new Map<HTMLImageElement,()=>void>()
   let width=0, scale=1, scheduled=0, imagesChanged=false
 
@@ -21,7 +20,7 @@ export function observeMailLayout(frame:HTMLIFrameElement,mail:HTMLElement) {
     for(const restore of adjusted.values())restore()
     adjusted.clear()
     const changes:[HTMLImageElement,number][]=[]
-    for(const image of images) {
+    for(const image of mail.querySelectorAll('img')) {
       if(!image.complete || !image.naturalWidth || !image.naturalHeight)continue
       const w=image.offsetWidth,h=image.offsetHeight
       if(!w || !h)continue

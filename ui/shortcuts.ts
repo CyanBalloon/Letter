@@ -13,6 +13,7 @@ const commands={
   archive:['Archive or return to inbox','A','E'],
   pin:['Pin or unpin in Letter','P'],
   read:['Mark read or unread','U'],
+  unreadOnly:['Toggle unread filter','Shift+U'],
   flag:['Flag or unflag','F'],
   move:['Move to folder','M'],
   remove:['Move to Deleted Items','Delete'],
@@ -92,6 +93,11 @@ export function handleShortcut(app:Mail,e:KeyboardEvent) {
   }
   if(editing||app.composing||!app.active)return
   if(action==='layout'){e.preventDefault();if(!e.repeat)app.toggleLayout();return}
+  if(action==='unreadOnly' && document.querySelector('.message-list')){
+    e.preventDefault()
+    if(!e.repeat)app.filterBy(app.filter==='Unread'?'All':'Unread')
+    return
+  }
   if(action==='search'){
     e.preventDefault()
     if(!app.sideBySide&&app.selectedId)app.back(true)
@@ -105,7 +111,7 @@ export function handleShortcut(app:Mail,e:KeyboardEvent) {
 
   const rows=app.visibleItems
   const row=target?.closest<HTMLButtonElement>('.row-open')
-  const focused=row?.dataset.message
+  const focused=target?.closest('.mail-row')?.querySelector<HTMLButtonElement>('.row-open')?.dataset.message
   const selected=app.selectedId
   const id=focused||selected
   const index=rows.findIndex(item=>item.id===id)

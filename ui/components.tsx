@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Archive, Check, FileText, Folder as FolderIcon, Inbox, Moon, OctagonAlert, PanelRight, Pin, Send, Sun, Trash2, X } from 'lucide-react'
 import {fitsPane} from './layout'
@@ -42,11 +42,36 @@ export function Popover({label,button,children,side='end',style='',disabled=fals
   label:string; button:ReactNode; children:ReactNode; side?:'end'|'start'; style?:string; disabled?:boolean
 }) {
   const [open,setOpen]=useState(false)
-  const [above,setAbove]=useState(false)
   const anchor=useRef<HTMLDivElement>(null)
-  useEffect(()=>{
+  const menu=useRef<HTMLDivElement>(null)
+  useLayoutEffect(()=>{
     if(!open) return
-    const close=(e:Event)=>{ if(!anchor.current?.contains(e.target as Node)) setOpen(false) }
+    const host=anchor.current!, popup=menu.current!
+    const page=host.closest<HTMLElement>('.page')!
+    const scroller=host.closest<HTMLElement>('.content-scroll')
+    // Follow the trigger during a pane resize. A menu may need to flip
+    // vertically or slide sideways to stay inside its own pane.
+    const position=()=>{
+      const trigger=host.getBoundingClientRect()
+      const bounds=(scroller??page).getBoundingClientRect()
+      if(trigger.bottom<=bounds.top || trigger.top>=bounds.bottom){setOpen(false);return}
+      const gap=6, edge=12
+      const roomBelow=bounds.bottom-trigger.bottom-edge-gap
+      const roomAbove=trigger.top-bounds.top-edge-gap
+      popup.style.maxWidth=Math.min(328,bounds.width-2*edge)+'px'
+      const above=roomAbove>roomBelow && popup.scrollHeight+2>roomBelow
+      popup.style.maxHeight=Math.min(352,above?roomAbove:roomBelow)+'px'
+      const left=side==='start'?trigger.left:trigger.right-popup.offsetWidth
+      popup.style.left=Math.max(bounds.left+edge,Math.min(left,bounds.right-edge-popup.offsetWidth))+'px'
+      popup.style.top=(above?trigger.top-gap-popup.offsetHeight:trigger.bottom+gap)+'px'
+    }
+    const observer=new ResizeObserver(position)
+    observer.observe(page)
+    observer.observe(host)
+    observer.observe(popup)
+    scroller?.addEventListener('scroll',position)
+    position()
+    const close=(e:Event)=>{ if(!host.contains(e.target as Node)) setOpen(false) }
     const escape=(e:KeyboardEvent)=>{
       if(e.key==='Escape') { e.stopPropagation(); setOpen(false); anchor.current?.querySelector('button')?.focus() }
     }
@@ -54,17 +79,19 @@ export function Popover({label,button,children,side='end',style='',disabled=fals
     document.addEventListener('focusin',close)
     document.addEventListener('keydown',escape,true)
     return ()=>{
+      observer.disconnect()
+      scroller?.removeEventListener('scroll',position)
       document.removeEventListener('pointerdown',close)
       document.removeEventListener('focusin',close)
       document.removeEventListener('keydown',escape,true)
     }
-  },[open])
+  },[open,side])
   return <div className={'popover '+style} ref={anchor}>
     <button type="button" className="trigger" aria-label={label} aria-expanded={open} title={label} disabled={disabled}
-      onClick={e=>{setAbove(window.innerHeight-e.currentTarget.getBoundingClientRect().bottom<255);setOpen(!open)}}>
+      onClick={()=>setOpen(!open)}>
       {button}
     </button>
-    {open && <div className={`popover-menu ${side} ${above?'above':''}`}
+    {open && <div className="popover-menu" ref={menu}
       onClick={e=>{if((e.target as Element).closest('button')) setOpen(false)}}>{children}</div>}
   </div>
 }

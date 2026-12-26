@@ -6,6 +6,7 @@ import {newsletter} from './newsletter'
 type Box = {
   pos:string;failMove:boolean;failSend:boolean;lag:boolean
   remotePin?:boolean;older?:boolean;html?:string;text?:string;inlineImages?:Record<string,string>; slowRead?:boolean;sender?:string
+  holdPictures?:boolean;failPictures?:boolean;deliver?:(name:string)=>void;finish?:()=>void
   operations:{method:string,args:Record<string,unknown>}[]
 }
 declare global {interface Window { testBox:Box }}
@@ -52,7 +53,17 @@ test.beforeEach(async({page})=>{
               })
             }
             case 'read':return ok({item,text:box.text??'An ordinary <script>alert(0)</script> letter.',html:box.html,inlineImages:box.inlineImages,cc:[],replyTo:[],files:[],webLink:''})
-            case 'pictures':return ok({'https://img.example.invalid/banner':box.inlineImages?.logo})
+            case 'pictures':{
+              if(box.failPictures)return fail('ExpressVPN unavailable')
+              const deliver=(name:string)=>respond({data:{id,picture:{url:'https://img.example.invalid/'+name,src:box.inlineImages?.logo}}})
+              if(box.holdPictures){
+                box.deliver=deliver
+                box.finish=()=>ok({})
+                return
+              }
+              deliver('banner')
+              return ok({})
+            }
             case 'move':
               if(!isWork || box.failMove || args.source!==box.pos) return fail('Outlook rejected the move.')
               box.pos=args.destination
@@ -214,13 +225,9 @@ test('rich email keeps tables, styled buttons, links and inline images inside a 
   await expect(frame.locator('.heading')).toHaveCSS('background-image','none')
   await expect(frame.locator('.heading')).toHaveCSS('position','static')
   await expect(frame.locator('.button')).toHaveCSS('background-color','rgb(0, 103, 184)')
-  await expect(frame.locator('img')).toHaveCount(1)
-  await expect(frame.locator('img')).toHaveAttribute('src',/^data:image\/png;base64,/)
+  await expect(frame.locator('img').first()).toHaveAttribute('src',/^data:image\/png;base64,/)
   await expect(frame.locator('body')).not.toContainText('links.example.invalid')
   await expect(frame.getByText('Invalid link')).not.toHaveAttribute('href')
-  await expect(page.locator('.image-note')).toContainText('External images are hidden')
-  expect(await page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='pictures'))).toHaveLength(0)
-  await click('Load pictures')
   await expect(frame.locator('img')).toHaveCount(2)
   expect(await page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='pictures').map(o=>o.args.urls))).toEqual([['https://img.example.invalid/banner']])
   await expect(page.locator('.image-note')).toHaveCount(0)
@@ -457,9 +464,6 @@ test('remote picture loading uses the same sizing rules and never fetches CSS or
   },inlineImages)
   await page.locator('.row-open').click()
   const frame=page.frameLocator('iframe')
-  await expect(frame.locator('body')).toContainText('Weekly')
-  await expect(frame.locator('img')).toHaveCount(0)
-  await click('Load pictures')
   await expect(frame.locator('.brand')).toHaveCSS('width','30px')
   await expect(frame.locator('.brand')).toHaveCSS('height','26px')
   await expect(frame.locator('.brand')).toHaveCSS('border-radius','6px')
@@ -468,69 +472,96 @@ test('remote picture loading uses the same sizing rules and never fetches CSS or
   await expect(page.locator('.image-note')).toHaveCount(0)
   await click('Back to folder')
   await page.locator('.row-open').click()
-  await expect(page.getByRole('button',{name:'Load pictures',exact:true})).toBeEnabled()
-  await expect(frame.locator('img')).toHaveCount(0)
+  await expect(frame.locator('img.brand')).toBeVisible()
   expect(await page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='pictures').map(o=>o.args.urls))).toEqual([['https://img.example.invalid/banner']])
   expect(outside).toEqual([])
 })
 
-test('automatic pictures persist for one address in one mailbox and can be removed',async({page})=>{
-  const {click,b}=controls(page)
+test('the email opens before ExpressVPN and pictures arrive progressively without replacing the document',async({page})=>{
+  const {click}=controls(page)
   const {inlineImages}=await page.evaluate(newsletter)
-  const open=async(sender:string)=>{
-    await page.evaluate(({sender,inlineImages})=>{
-      Object.assign(window.testBox,{sender,inlineImages,html:'<img alt="Report" src="https://img.example.invalid/banner">'})
-    },{sender,inlineImages})
-    await page.locator('.row-open').click()
-  }
-  const image=page.frameLocator('iframe').locator('img')
-  const requests=()=>page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='pictures').length)
-  await open('Clara@example.invalid')
-  await click('Always load from this sender')
-  await expect(image).toBeVisible()
+  await page.evaluate(inlineImages=>{
+    Object.assign(window.testBox,{holdPictures:true,inlineImages,html:`
+      <p>Mail is ready</p>
+      <img alt="First" src="https://img.example.invalid/banner">
+      <img src="https://img.example.invalid/banner">
+      <img alt="Second" src="https://img.example.invalid/second">
+      <img style="width:1px" src="https://img.example.invalid/tracker">
+      <img style="display:none" src="https://img.example.invalid/hidden">`})
+  },inlineImages)
+  await page.locator('.row-open').click()
+  const frame=page.frameLocator('iframe')
+  await expect(frame.getByText('Mail is ready')).toBeVisible()
+  await frame.locator('p').evaluate(p=>p.setAttribute('data-test','original'))
+  await expect(frame.locator('body')).toContainText('First')
+  await expect(page.locator('.image-note')).toHaveCount(0)
+  await page.waitForFunction(()=>!!window.testBox.deliver)
+  expect(await page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='pictures').map(o=>o.args.urls)))
+    .toEqual([['https://img.example.invalid/banner','https://img.example.invalid/second']])
+  await page.evaluate(()=>window.testBox.deliver!('banner'))
+  await expect(frame.locator('img')).toHaveCount(2)
+  await expect(frame.locator('body')).toContainText('Second')
+  await expect(frame.locator('p')).toHaveAttribute('data-test','original')
   await click('Switch to dark theme')
-  await expect(image).toBeVisible()
-  expect(await requests()).toBe(1)
-  await page.reload()
-  await expect(page.locator('.row-open')).toBeVisible()
-  expect(await requests()).toBe(0)
-  await open('clara@EXAMPLE.invalid')
-  await expect(image).toBeVisible()
-  await click('Back to folder')
-  await open('other@example.invalid')
-  await expect(b('Always load from this sender')).toBeVisible()
-  await click('Home · Inbox')
-  await open('clara@example.invalid')
-  await expect(b('Always load from this sender')).toBeVisible()
-  expect(await requests()).toBe(1)
-  await click('Office · Inbox')
-  await click('Settings')
-  const panel=page.locator('.account-setting').filter({hasText:'alpha@example.com'})
-  await panel.locator('summary').click()
-  await click('Stop loading pictures from clara@example.invalid')
-  await click('Close settings')
-  await open('clara@example.invalid')
-  await expect(b('Always load from this sender')).toBeVisible()
-  expect(await requests()).toBe(1)
+  await expect(frame.locator('img')).toHaveCount(2)
+  await page.evaluate(()=>{window.testBox.deliver!('second');window.testBox.finish!()})
+  await expect(frame.locator('img')).toHaveCount(3)
+  expect(await page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='pictures'))).toHaveLength(1)
 })
 
-test('sender picture settings reject wildcards and allow a single address',async({page})=>{
-  const {click,b}=controls(page)
-  await click('Settings')
-  await page.locator('.account-setting').first().locator('summary').click()
-  const field=page.getByLabel('Sender address for alpha@example.com')
-  await field.fill('*@example.invalid')
-  await expect(b('Add sender')).toBeDisabled()
-  await field.fill('Clara@example.invalid')
-  await click('Add sender')
-  await expect(b('Stop loading pictures from clara@example.invalid')).toBeVisible()
-  await field.fill('clara@example.invalid')
-  await expect(b('Already added')).toBeDisabled()
-  await click('Close settings')
+test('a mailbox switch cancels old pictures and ignores late data for the same message ID',async({page})=>{
+  const {click}=controls(page)
   const {inlineImages}=await page.evaluate(newsletter)
-  await page.evaluate(inlineImages=>Object.assign(window.testBox,{inlineImages,html:'<img src="https://img.example.invalid/banner">'}),inlineImages)
+  await page.evaluate(inlineImages=>{
+    Object.assign(window.testBox,{holdPictures:true,inlineImages,html:'<p>First mailbox</p><img alt="Report" src="https://img.example.invalid/banner">'})
+  },inlineImages)
   await page.locator('.row-open').click()
-  await expect(page.frameLocator('iframe').locator('img')).toBeVisible()
+  await page.waitForFunction(()=>!!window.testBox.deliver)
+  await click('Home · Inbox')
+  await expect(page.locator('.row-open')).toContainText('Private correspondence')
+  await page.evaluate(()=>{Object.assign(window.testBox,{holdPictures:false,failPictures:true,html:'<p>Second mailbox</p><img alt="Report" src="https://img.example.invalid/banner">'})})
+  await page.locator('.row-open').click()
+  const frame=page.frameLocator('iframe')
+  await expect(frame.getByText('Second mailbox')).toBeVisible()
+  await page.evaluate(()=>{window.testBox.deliver!('banner');window.testBox.finish!()})
+  await expect(frame.locator('body')).toContainText('Report')
+  await expect(frame.locator('img')).toHaveCount(0)
+  expect(await page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='cancelPictures'))).toHaveLength(1)
+  expect(await page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='pictures'))).toHaveLength(2)
+})
+
+test('ExpressVPN failure leaves readable text without a direct retry and disabling images persists',async({page})=>{
+  const {click}=controls(page)
+  const outside:string[]=[]
+  await page.route('https://*.example.invalid/**',route=>{outside.push(route.request().url());return route.abort()})
+  const {inlineImages}=await page.evaluate(newsletter)
+  const open=async()=>{
+    await page.evaluate(inlineImages=>{
+      Object.assign(window.testBox,{inlineImages,failPictures:true,html:'<img src="cid:logo"><img alt="Report" src="https://img.example.invalid/banner">'})
+    },inlineImages)
+    await page.locator('.row-open').click()
+    const frame=page.frameLocator('iframe')
+    await expect(frame.locator('body')).toContainText('Report')
+    await expect(frame.locator('img')).toHaveCount(1)
+    await expect(frame.locator('img')).toHaveAttribute('src',/^data:image\//)
+    await expect(page.locator('.image-note')).toHaveCount(0)
+  }
+  await open()
+  await click('Switch to dark theme')
+  await click('Back to folder')
+  expect(await page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='pictures'))).toHaveLength(1)
+  await click('Settings')
+  const toggle=page.getByRole('switch',{name:'Load external images through ExpressVPN'})
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await click('Close settings')
+  await page.waitForFunction(()=>JSON.parse(sessionStorage.getItem('testPrefs')||'{}').privatePictures===false)
+  await page.reload()
+  await open()
+  await click('Back to folder')
+  expect(await page.evaluate(()=>window.testBox.operations.filter(o=>o.method==='pictures'))).toHaveLength(0)
+  expect(outside).toEqual([])
 })
 
 test('a newsletter uses its theme-specific logo and keeps translucent badges across modes',async({page})=>{

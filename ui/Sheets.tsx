@@ -6,7 +6,6 @@ import type { WithMail } from './components'
 import { newId } from './mail'
 import { FolderGroups } from './FolderGroups'
 import { shortcutList } from './shortcuts'
-import { pictureSender } from './types'
 import type { Account, Folder, Location, Sheet, Signature } from './types'
 
 const tabs = {accounts:'Accounts',favorites:'Favorites',signatures:'Signatures',appearance:'Appearance',shortcuts:'Shortcuts',updates:'Updates'} as const
@@ -84,32 +83,6 @@ function Updates({app}:WithMail) {
   </section>
 }
 
-function PictureSenders({app,account}:WithMail & {account:Account}) {
-  const [input,setInput]=useState('')
-  const senders=app.pictureSenders(account.id)
-  const address=pictureSender(input)
-  const duplicate=senders.includes(address)
-  return <details className="picture-senders">
-    <summary>Automatic picture loading{senders.length>0 && ' ('+senders.length+')'}</summary>
-    <p className="note">Always load pictures from these addresses in {app.name(account.id)}. Senders may see when you open their messages.</p>
-    <form className="form-row" onSubmit={e=>{
-      e.preventDefault()
-      if(!address || duplicate)return
-      app.setPictureSender(account.id,address,true)
-      setInput('')
-    }}>
-      <input type="email" aria-label={'Sender address for '+account.address} placeholder="Sender email address"
-        value={input} onChange={e=>setInput(e.target.value)} autoComplete="off" maxLength={320}/>
-      <button className="soft" disabled={!address||duplicate}>{duplicate?'Already added':'Add sender'}</button>
-    </form>
-    {senders.map(sender=><div className="manage-line" key={sender}>
-      <bdi>{sender}</bdi>
-      <button className="inline" aria-label={'Stop loading pictures from '+sender}
-        onClick={()=>app.setPictureSender(account.id,sender,false)}>Remove</button>
-    </div>)}
-  </details>
-}
-
 function AccountRow({app,account:a}:WithMail & {account:Account}) {
   const [alias,setAlias]=useState(app.name(a.id))
   const [remove,setRemove]=useState(false)
@@ -127,7 +100,6 @@ function AccountRow({app,account:a}:WithMail & {account:Account}) {
       onBlur={update} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
       <button className="soft" onClick={()=>app.sheet('signatures',a.id)}>Signatures<ChevronRight/></button>
     </div>
-    {!app.demo && <PictureSenders app={app} account={a}/>}
     {!app.demo && <div className="manage-line">
       {remove ? <>
         <span>Remove this account and its local drafts? Your mailbox stays in Outlook.</span>
@@ -146,12 +118,18 @@ function Accounts({app}:WithMail) {
     <div className="section-title"><h3>Account names</h3>
       <button className="primary" disabled={app.sending} onClick={()=>app.sheet('connect','')}><Plus/>Add account</button>
     </div>
-    <p className="note">Use any name you like in Letter. Your email address and outgoing sender name stay the same.</p>
-    {app.demo && <div className="info">These sample mailboxes are local. Connect your first account to switch to real mail.</div>}
+    <p className="note">These names only appear in Letter. Your email address and sender name stay the same.</p>
+    {app.demo && <div className="info">You’re using sample mail. Add an account to see your own messages.</div>}
     {accounts.map(a=><AccountRow key={a.id} app={app} account={a}/>)}
     <div className="option"><span>Show addresses in Favorites and From</span>
       <Switch label="Show email addresses" value={app.prefs.addresses} onChange={v=>app.preference('addresses',v)}/>
     </div>
+    {!app.demo && <>
+      <div className="option"><span>Load external images through ExpressVPN</span>
+        <Switch label="Load external images through ExpressVPN" value={app.prefs.privatePictures} onChange={v=>app.preference('privatePictures',v)}/>
+      </div>
+      <p className="note">Add Letter.Images.exe to ExpressVPN’s split tunnel. Images stay blocked while disconnected. Unique links can still reveal when you open mail.</p>
+    </>}
   </>
 }
 
@@ -226,7 +204,7 @@ function Favorites({app}:WithMail) {
   const more=(app.folders[selected]||[]).filter(f=>!app.pinned({account:selected,folder:f.id}))
   return <>
     <h3>Pinned folders</h3>
-    <p className="note">Each shortcut opens one folder in one account. Renaming a folder here only changes its label in Letter.</p>
+    <p className="note">Each shortcut opens one folder. Names you change here only appear in Letter.</p>
     <div className="pin-rows">
       {pins.map((p,i)=>{const f=app.find(p);return f ? row(p.account,f,i) : <div className="pin-editor" key={i}>Folder unavailable<button className="inline" onClick={()=>app.pin(p)}>Unpin</button></div>})}
     </div>
@@ -282,24 +260,28 @@ function Signatures({app}:WithMail) {
 
 function Appearance({app}:WithMail) {
   return <>
-    <h3>Theme</h3>
-    <div className="theme-choices">
-      {(['light','dark','system'] as const).map((key,i)=>{
-        const Icon=[Sun,Moon,Monitor][i]
-        return <button key={key} aria-pressed={app.prefs.theme===key} onClick={()=>app.preference('theme',key)}><Icon/>{['Light','Dark','System'][i]}</button>
-      })}
+    <div className="display-options">
+      <h3 id="theme-label">Theme</h3>
+      <div className="choices" role="group" aria-labelledby="theme-label">
+        {(['light','dark','system'] as const).map((key,i)=>{
+          const Icon=[Sun,Moon,Monitor][i]
+          return <button key={key} aria-pressed={app.prefs.theme===key} onClick={()=>app.preference('theme',key)}><Icon/>{['Light','Dark','System'][i]}</button>
+        })}
+      </div>
+      <h3 id="list-label">Message list</h3>
+      <div className="choices" role="group" aria-labelledby="list-label">
+        <button aria-pressed={!app.prefs.singleLine} onClick={()=>app.preference('singleLine',false)}>With preview</button>
+        <button aria-pressed={app.prefs.singleLine} onClick={()=>app.preference('singleLine',true)}>Single line</button>
+      </div>
+      <h3 id="pane-label">Reading pane</h3>
+      <div className="choices" role="group" aria-labelledby="pane-label">
+        {(['auto','side','full'] as const).map((key,i)=><button key={key} aria-pressed={app.prefs.layout===key} onClick={()=>app.setLayout(key)}>
+          {['Automatic','Side by side','Full page'][i]}
+        </button>)}
+      </div>
     </div>
-    <h3>Reading pane</h3>
-    <div className="theme-choices pane-choices">
-      {(['auto','side','full'] as const).map((key,i)=><button key={key} aria-pressed={app.prefs.layout===key} onClick={()=>app.setLayout(key)}>
-        {['Automatic','Side by side','Full page'][i]}
-      </button>)}
-    </div>
-    <p className="note">Automatic shows mail on the right in wide windows. Drag the divider to resize, or double-click it to reset. Narrow windows always use full pages.</p>
-    <div className="type-preview">
-      <span>Dear Alex,</span>
-      <span>A little room for the words.</span>
-    </div>
+    <p className="note">Automatic shows messages side by side in wide windows. Drag the divider to resize the panes, or double-click it to reset.</p>
+    <div className="type-preview">The first proof is ready to read.</div>
     <div className="option">Reading size <input aria-label="Reading size" type="range" min="16" max="29" value={app.prefs.size}
       onChange={e=>app.preference('size',Number(e.target.value))}/><span>{app.prefs.size} px</span></div>
     <div className="option">Serif text in messages<Switch label="Serif text" value={app.prefs.serif} onChange={v=>app.preference('serif',v)}/></div>

@@ -10,13 +10,13 @@ export function Sidebar({app}:WithMail) {
   const showAddresses=app.prefs.addresses
   const counts=(f:Folder)=>app.prefs.showCounts && f.unread>0 && f.role!=='deleteditems' && <span className="count">{f.unread}</span>
   return <>
-    {app.sidebar && <button className="veil" aria-label="Hide folders" onClick={()=>{app.sidebar=false;app.redraw()}}/>}
-    <aside className={'sidebar'+(app.sidebar?' exposed':'')} aria-label="Mailboxes">
+    {app.sidebar && <button className="veil" tabIndex={-1} aria-label="Hide folders" onClick={()=>{app.sidebar=false;app.redraw()}}/>}
+    <aside id="mailboxes" className={'sidebar'+(app.sidebar?' exposed':'')} aria-label="Mailboxes">
       <div className="compose-head">
         <button className="primary compose-button" disabled={app.sending} onClick={()=>app.compose()} {...hint('compose')}>
           <Pencil/>Compose
         </button>
-        <IconButton label="Close folders" shortcut="back" className="mobile" onClick={()=>{app.sidebar=false;app.redraw()}}><X/></IconButton>
+        {app.sidebar && <IconButton autoFocus label="Close folders" shortcut="back" className="mobile" onClick={()=>{app.sidebar=false;app.redraw()}}><X/></IconButton>}
       </div>
       <div className="sidebar-scroll">
         <div className="favorites-heading"><h2>Favorites</h2>
@@ -93,5 +93,6 @@ export function Sidebar({app}:WithMail) {
 }
 export function MobileMenu({app}:WithMail) {
   return <IconButton label="Show folders" className={'mobile'+(app.updateNotice?' with-update':'')}
+    aria-expanded={app.sidebar} aria-controls="mailboxes"
     title={app.updateNotice?'Show folders · '+app.updateNotice:'Show folders'} onClick={()=>{app.sidebar=true;app.redraw()}}><PanelLeft/></IconButton>
 }

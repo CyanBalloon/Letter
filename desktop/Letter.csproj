@@ -6,7 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.6.0</Version>
+    <Version>0.6.9</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Letter</Product>
     <AssemblyName>Letter</AssemblyName>
@@ -20,6 +20,7 @@
     <PackageReference Include="Microsoft.Identity.Client" Version="4.94.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <EmbeddedResource Include="../dist/**/*" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../artifacts/image-worker/Letter.Images.exe" LogicalName="Letter.Images.exe" />
     <InternalsVisibleTo Include="Letter.Tests" />
     <AssemblyMetadata Include="LetterUpdateKey" Value="$(LetterUpdateKey)" Condition="'$(LetterUpdateKey)' != ''" />
   </ItemGroup>

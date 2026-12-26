@@ -19,7 +19,7 @@ The first launch shows two sample mailboxes called **Work** and **Personal**. Sa
 - Click the moon by **Settings** to switch to dark mode. In **Settings → Appearance**, you can follow Windows, adjust type size and change automatic read marking.
 - In **Settings → Accounts**, type any local account name and press Enter. Switch on address display only if you want addresses in Favorites and From. Changing a label leaves the sender address and Microsoft profile unchanged.
 - Click **+** beside Favorites to pin, reorder or rename folders. The star next to a folder also toggles its favorite status. Every favorite shows the account name above the folder name. Each shortcut keeps the account and folder IDs even if their labels change.
-- Expand an account and open **Custom Folders** for that mailbox’s other folders and subfolders. Letter remembers each account’s choice across launches and uses it in Favorites and Move to folder. Custom folders you favorite still have a direct shortcut.
+- Expand an account to see Inbox, Archive, Sent Items, Drafts, Junk Email and Deleted Items. **Custom Folders** holds your folders and the remaining Outlook folders, including Outbox and Sync Issues. Letter remembers the open or closed state per account and shares it with Favorites and Move to folder. Pinned folders stay accessible when the group is closed.
 - In **Settings → Signatures**, choose an account, add a signature and choose its default. The signature menu in the editor can override it per message.
 - **Compose** starts a message in the selected mailbox. Use the From menu to switch accounts. Each sender keeps a separate draft. Replies go through the mailbox that received the message.
 - The **…** menu includes Reply all, Forward, Move, Flag and Open in Outlook. Search is scoped to the current folder.
@@ -40,12 +40,19 @@ Letter saves draft text and preferences before closing. The updater checks the r
 
 For a version older than 0.5.0, quit with **Ctrl+Q** or **Quit Letter** in the tray, then replace the two files using the new ZIP. Closing the main window leaves Letter running.
 
+## Show one line per email
+
+Click **Single-line view** next to Refresh to see the sender, subject and date without a message preview. Click it again to restore previews. Letter remembers your choice across folders and restarts. You can also change it in **Settings → Appearance → Message list**, independently of the reading pane.
+
+Hover over a shortened sender or subject to see the full text. Hover over a message or tab to its quick actions to pin it, change its read status, flag it or archive it. The star next to the folder heading controls Favorites.
+
 ## Read mail side by side
 
 In a wide window, click a message to read and reply on the right. The list stays in place on the left and the selected row is highlighted. Choosing a folder leaves the reader empty until you select a message. Opening a message respects **Settings → Appearance → Mark messages as read when opened**.
 
 - **Archive (A)**, **Delete** and **Send & archive** open the next visible message after the move succeeds. Letter follows the current search, filter and pin order. At a page boundary it checks for older mail first. At the end of the list it opens the previous message, or clears the pane if no messages remain. Archiving a different row keeps your current message open.
 - **Load more** adds older mail to the current list. A refresh keeps the pages you’ve already opened. If a request fails, click **Retry** below the last row.
+- Click the blue dot beside a sender to mark a message read without opening it. Hover over a read message and click the hollow circle to mark it unread. **U** changes the focused message's read status. **Shift+U** switches between unread mail and all messages in the list.
 - Press **V** or click the split rectangle beside Refresh to switch between the right-hand pane and the full-page reader. Letter remembers the choice.
 - Drag the divider to adjust the list width. Double-click to reset. You can also focus the divider and press **←** or **→** to resize it, or **Enter** to reset.
 - Double-click a message or use the expand icon to give it the whole reading area temporarily. Press **Esc** to return to the split view. Press **Esc** again to close the message.
@@ -66,9 +73,13 @@ Letter displays formatted messages in a separate, script-disabled view. It keeps
 
 Newsletters use the sender’s responsive layout first. Letter preserves image sizes and rounded cards, uses supported light and dark styles, and scales a fixed-width message down if needed to fit the pane. Expand the message with **Enter** for a larger view. Exceptionally wide tables can still scroll horizontally to keep the text readable.
 
-Remote images are hidden by default. Click **Load pictures** once to fetch them for the current message view. Loading pictures can reveal that you opened a message. Letter skips tiny tracking images with declared dimensions, blocks insecure image connections and limits download sizes. **Open in Outlook** is available for unsupported content.
+Letter displays text and embedded images immediately. A separate helper, `Letter.Images.exe`, loads external HTTPS images in the background without prompts. Only this helper handles external pictures. Sign-in, mailbox sync, and links you open keep their usual network settings.
 
-Choose **Always load from this sender** to load pictures now and whenever you open a message from that From address in this account. Use **Settings → Accounts → Automatic picture loading** under the receiving account to add or remove addresses. Sender choices stay on this PC.
+For image-only routing, add `Letter.Images.exe` from the Letter installation folder to ExpressVPN’s list of apps that use the VPN. Leave `Letter.exe` off that list. Connect ExpressVPN before opening mail. The helper binds both DNS and image connections to the active ExpressVPN adapter. If that adapter is missing, changes, or disconnects, Letter skips the download without retrying directly. Reopen the message after reconnecting to try again.
+
+Unique image URLs can still tell senders when you open a message. Turn off **Settings → Accounts → Load external images through ExpressVPN** to block external images across all accounts.
+
+Letter skips tiny images with explicit dimensions, rejects redirects and limits a batch to 20 distinct images, four downloads at a time, 2 MiB per image and 8 MiB of accepted images in total. It reuses images in memory for up to 15 minutes within the same account and message. Switching messages cancels pending downloads. Sample mail stays offline.
 
 ## Connect Hotmail and Microsoft 365
 
@@ -139,6 +150,8 @@ Closing or minimizing the window leaves Letter running. Click the envelope in th
 ## Development
 
 Source is in `ui/` and `desktop/`. The build uses Node 24, .NET 10 SDK and Windows x64. Install the SDK and run `npm ci`. The scripts also support a local SDK in `.tools/dotnet`.
+
+The Windows build and test scripts publish the self-contained image helper from `pictures/` before compiling Letter. The signed app embeds the helper and verifies its contents before launch. It needs a writable installation folder to install or refresh `Letter.Images.exe` alongside `Letter.exe`. If you run `dotnet` directly, run `. ./scripts/common.ps1` in PowerShell first to prepare the helper.
 
 - `npm run desktop` creates a self-contained Windows build in `build/Letter.exe` on first install. For later versions, it stages `build/Letter.update` for the running app. Use `npm version patch --no-git-tag-version` to increment the version before building a new release. Pass short release notes with `npm run desktop -- -Notes "Changes in this release"`.
 - To prepare a public release, run `npm run desktop -- -PrepareOnly -Notes "Changes in this release"`. Attach `Letter-Windows-x64.zip`, `Letter.update` and `Letter.latest.json` from `artifacts/release/` to the matching stable tag, such as `v0.6.0`. Publish all three together and mark the release as latest.

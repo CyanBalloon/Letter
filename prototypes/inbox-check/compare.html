@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en" data-tone="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'unsafe-inline'; object-src 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Letter — Reader comparison</title>
+<style>
+@font-face{font-family:Inter;src:url("data:font/ttf;base64,%%SANS%%");font-weight:400}
+@font-face{font-family:Inter;src:url("data:font/ttf;base64,%%BOLD%%");font-weight:600}
+@font-face{font-family:Newsreader;src:url("data:font/ttf;base64,%%SERIF%%");font-weight:500}
+*{box-sizing:border-box}
+:root{
+ color-scheme:dark;
+ --paper:#111512;--bar:#171c18;--ink:#efefe8;--muted:#a0aca1;--edge:#303730;--panel:#1b211d;--brand:#b4d6ae;
+ --pressed:#334839;--soft:#222b24;--accent:#d5eccc;--shadow:#080b0920;
+ --left:#1d201d;--right:#202421;--alert:#f4d49b;
+ --sans:Inter,"Segoe UI",sans-serif;--serif:Newsreader,Georgia,serif;
+}
+:root[data-tone="light"]{
+ color-scheme:light;
+ --paper:#f3f4ee;--bar:#f9faf6;--ink:#202822;--muted:#5a685e;--edge:#d7ded6;--panel:#fafbf8;--brand:#245a3f;
+ --pressed:#d4e7d5;--soft:#e5ebe3;--accent:#173e2a;--shadow:#3e554409;
+ --left:#fcf9f4;--right:#fffefa;--alert:#8f5112;
+}
+html{scrollbar-gutter:stable}
+body{font:14px/1.52 var(--sans);background:var(--paper);color:var(--ink);margin:0;-webkit-font-smoothing:antialiased}
+button,select,a{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button,select{padding:0;border:0;background:none;display:inline-flex;align-items:center;justify-content:center}
+button,select{min-height:34px;white-space:nowrap;border-radius:7px;font-size:13px;gap:7px;line-height:1.2}
+button:hover,select:hover{color:var(--ink);background:var(--soft)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none;flex-shrink:0}
+b,strong,h2,h3{font-weight:600}
+p{margin:0}
+small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+header{background:var(--bar);border-bottom:1px solid var(--edge)}
+nav,.content{max-width:1304px;margin-inline:auto;padding:0 28px}
+nav,.lock,.mark,.tools,.group,.segment,.name,.heading,.row,.title,.launch,.badge{display:flex;align-items:center}
+nav{height:68px;gap:16px}
+.lock,.launch{gap:7px}
+.lock{font-size:12px;color:var(--muted)}
+.lock svg{width:15px;color:var(--brand)}
+.mark{font:500 28px/1 var(--serif);gap:10px;color:var(--brand);letter-spacing:-.5px}
+.mark span{padding-top:4px}
+.mark svg{width:26px;height:26px;stroke-width:1.6}
+.vline{width:1px;background:var(--edge);height:22px}
+h1{font-weight:400;font-size:15px;margin:0}
+.launch{margin-left:auto;gap:18px}
+.info{padding-inline:12px;border:1px solid var(--edge);background:var(--panel)}
+.content{padding-bottom:36px}
+.tools{padding:23px 0 18px;flex-wrap:wrap;justify-content:space-between;gap:12px 14px}
+.group{gap:10px;flex-wrap:wrap}
+.segment,.drop{background:var(--bar);border:1px solid var(--edge);border-radius:10px;padding:3px}
+.segment button{color:var(--muted);padding:8px 13px;flex:1;min-height:32px}
+.segment button:hover{color:var(--ink)}
+.segment button[aria-pressed="true"]{background:var(--pressed);color:var(--accent);font-weight:600}
+.segment button svg{width:16px;height:16px}
+.drop{position:relative;display:flex;align-items:center}
+.drop select{appearance:none;min-height:32px;padding:0 35px 0 10px;font-weight:600;display:block}
+.drop select option{color:var(--ink);background:var(--panel)}
+.drop svg{position:absolute;right:13px;pointer-events:none;width:15px}
+#tone button{padding:8px 10px}
+.row{justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 18px}
+#context{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:9px}
+#context svg{color:var(--brand);width:16px}
+#context em{font-style:normal;color:var(--ink)}
+#variant button{font-size:12px;padding:7px 11px;min-height:28px}
+.label{color:var(--muted);font-size:12px}
+#pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+figure{margin:0;min-width:0;border-radius:14px;overflow:hidden;border:1px solid var(--edge);box-shadow:0 7px 22px var(--shadow);background:var(--left)}
+figure:last-child{background:var(--right)}
+.heading{height:65px;border-bottom:1px solid var(--edge);padding:0 18px 0 23px;justify-content:space-between;gap:10px;background:var(--panel)}
+.name{gap:10px;flex-wrap:wrap;min-width:0}
+.name b{font-size:15px;line-height:1.2;letter-spacing:-.22px}
+.name small{font-size:12px;line-height:1.2}
+.badge{color:var(--brand);border:1px solid var(--edge);border-radius:6px;padding:4px 7px;font-size:11px;line-height:1}
+.enlarge,.close{width:32px;min-height:32px;flex:none;color:var(--muted)}
+.enlarge svg{width:16px;height:16px}
+.picture{display:block;width:100%;height:auto;min-height:0;line-height:0;cursor:zoom-in;border-radius:0}
+.picture:hover{background:transparent}
+.picture img{display:block;margin-inline:auto;max-width:100%;height:auto}
+#pair:not(.window) .picture{padding:0 14px 7px}
+#pair.window .picture img{width:100%}
+#pair.window figure{align-self:start}
+.window ~ .note{margin-top:16px}
+:root[data-view="window"] .content,:root[data-view="window"] nav{max-width:1890px}
+.note{color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:14px;align-items:start;margin:20px 0 0}
+#detail{max-width:850px}
+#measure{white-space:nowrap}
+#overlay{max-width:100%;margin:0 auto}
+#overlay .heading{border:1px solid var(--edge);border-radius:12px 12px 0 0;padding-inline:14px;height:48px;font-size:12px;font-weight:600}
+#overlay .heading span:last-child{color:var(--brand)}
+#stack{position:relative;border-radius:0 0 10px 10px;overflow:hidden;display:grid;touch-action:pan-y;--pos:50%;cursor:ew-resize}
+#stack img{width:100%;display:block;grid-area:1/1;pointer-events:none}
+#stack .layer{grid-area:1/1;background:var(--left)}
+#stack .layer:nth-child(2){background:var(--right);clip-path:inset(0 0 0 var(--pos))}
+#stack:after{content:"";width:2px;position:absolute;top:0;bottom:0;left:var(--pos);background:var(--brand);transform:translateX(-1px);pointer-events:none}
+#stack input{position:absolute;inset:0;opacity:0;width:100%;margin:0;height:100%;cursor:ew-resize}
+#stack:focus-within{outline:2px solid var(--brand);outline-offset:4px}
+#knob{position:absolute;top:76px;left:var(--pos);transform:translateX(-50%);background:var(--brand);color:var(--paper);border-radius:22px;width:33px;height:33px;display:grid;place-items:center;z-index:2;pointer-events:none;box-shadow:0 0 0 4px #1c241e40}
+#hint{text-align:center;color:var(--muted);font-size:12px;margin:9px 0 18px}
+dialog{padding:0;background:var(--bar);color:var(--ink);border-radius:15px;border:1px solid var(--edge);width:min(570px,94vw);max-height:91vh;box-shadow:0 20px 70px #0004}
+dialog::backdrop{background:#060905ab}
+dialog .heading{height:58px;position:sticky;top:0;z-index:3}
+h2{font-size:16px;margin:0}
+article{padding:24px;color:var(--muted);font-size:14px}
+h3{font-size:14px;color:var(--ink);margin:0 0 4px}
+p+h3{margin-top:20px}
+article p{line-height:1.62}
+#zoom{width:max-content;max-width:97vw;max-height:96vh}
+#zoom img{display:block;max-width:none}
+#zoom .heading{height:50px;position:static}
+#scroll{overflow:auto;max-width:96vw;max-height:calc(96vh - 54px);background:var(--paper)}
+#zoom h2{font-size:14px}
+#zoom .close{margin-left:auto}
+#zoom .save{font-size:12px;text-decoration:none;color:var(--brand);margin-left:auto}
+
+@media(max-width:1120px){nav,.content{padding-inline:18px}.tools{gap:10px;padding:15px 0}.heading{height:62px;padding-inline:15px}.name{gap:6px 9px}#pair{gap:14px}#pair:not(.window) .picture{padding-inline:11px}.segment button{padding:7px 10px}}
+@media(max-width:870px){.lock,.vline,nav h1{display:none}nav{height:58px}.name{flex-direction:column;align-items:start;gap:5px}.badge{display:none}.tools,.row{align-items:flex-start}.note{flex-wrap:wrap}.heading{padding-inline:12px}.name b{font-size:14px}.group{gap:8px}}
+@media(max-width:710px){html{scrollbar-gutter:auto}nav,.content{padding-inline:13px}.tools .group{width:100%;justify-content:space-between}.tools{padding-bottom:10px}.drop{flex:1}.drop select{width:100%}.segment button,.drop select{font-size:12px}#pair{grid-template-columns:1fr;gap:16px}#context{font-size:12px}.row{margin:4px 0 14px;gap:10px}.name{flex-direction:row;align-items:center}.label{font-size:12px}.mark{font-size:25px}#pair:not(.window) .picture{padding-inline:5px}.heading{height:52px}.name small{font-size:11px}.note{margin-top:14px;font-size:12px}#zoom .heading{gap:8px}#zoom .save{display:none}#zoom h2{font-size:12px}}
+@media(max-width:435px){#tone button{padding:7px 8px}#view button{padding-inline:9px}#view svg{display:none}#subject button{padding-inline:8px}.name{gap:4px 8px}}
+@media(max-width:362px){.segment button{padding-inline:7px;font-size:11px}.tools .group{gap:4px}.heading .name small{display:none}.label{display:none}.info{font-size:12px}#size button{padding-inline:6px}#tone button{padding:7px 6px}#view button{padding-inline:7px}}
+/* Native resolution stills use the exact files shown in the interactive report. */
+html.still{scrollbar-gutter:auto}
+.still header,.still .tools,.still .row,.still .enlarge,.still .note{display:none}
+.still .content{max-width:none!important;padding:24px;width:100%}
+.still #pair{gap:20px}
+.still figure{box-shadow:none;border-radius:12px}
+.still .heading{height:58px;padding-inline:21px}
+.still #pair:not(.window) .picture{padding:0 20px 7px}
+.still .picture{align-self:start}
+.still #stamp{display:flex!important;align-items:center;justify-content:space-between;gap:18px;color:var(--muted);padding:17px 3px 0;font-size:13px}
+.still #stamp svg{width:17px;height:17px;color:var(--brand)}
+.still #stamp .title{gap:8px}
+.still #stamp .title strong{color:var(--ink)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true">
+ <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 7 9 6 9-6"/></symbol>
+ <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+ <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3v-.25"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+ <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5z"/><path d="m8.7 12 2.2 2.2 4.4-4.7"/></symbol>
+ <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+ <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14a9 9 0 1 1-11-11.1A8.5 8.5 0 0 0 20.5 14z"/></symbol>
+ <symbol id="split" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+ <symbol id="app" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M3 9h18M8 9v11"/></symbol>
+ <symbol id="wipe" viewBox="0 0 24 24"><path d="M12 3v18M8 5H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4M16 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-4"/></symbol>
+ <symbol id="expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="slide" viewBox="0 0 24 24"><path d="M2 12h20M7 7l-5 5 5 5m10-10 5 5-5 5"/></symbol>
+</svg>
+<header>
+<nav>
+ <div class="mark"><svg><use href="#mail"/></svg><span>Letter</span></div>
+ <span class="vline"></span><h1>Reader comparison</h1>
+ <div class="launch"><span class="lock"><svg><use href="#lock"/></svg>Offline copy</span>
+ <button class="info" id="details"><svg><use href="#info"/></svg>Test details</button></div>
+</nav>
+</header>
+<main class="content">
+ <div class="tools">
+  <div class="group">
+   <div class="drop">
+    <select id="subject" aria-label="Email">
+     <option value="2">Creator · Video</option>
+     <option value="0">Creator · Podcast</option>
+     <option value="4">Newsletter</option>
+     <option value="3">Creator · Second copy</option>
+    </select>
+    <svg><use href="#down"/></svg>
+   </div>
+   <div class="segment" id="tone" role="group" aria-label="Theme">
+    <button data-v="light" aria-label="Light mode" title="Light mode"><svg><use href="#sun"/></svg></button>
+    <button data-v="dark" aria-label="Dark mode" title="Dark mode"><svg><use href="#moon"/></svg></button>
+   </div>
+  </div>
+  <div class="group">
+   <div class="segment" id="view" role="group" aria-label="View">
+    <button data-v="body"><svg><use href="#split"/></svg>Message</button>
+    <button data-v="window"><svg><use href="#app"/></svg>Full window</button>
+    <button data-v="overlay"><svg><use href="#wipe"/></svg>Overlay</button>
+   </div>
+   <div class="segment" id="size" role="group" aria-label="Reading width">
+    <button data-v="wide" title="1440 × 900 window">560 px</button>
+    <button data-v="compact" title="1200 × 800 window">488 px</button>
+   </div>
+  </div>
+ </div>
+ <div class="row">
+   <div id="context" role="status"><svg><use href="#shield"/></svg><span id="message"></span></div>
+   <div class="group">
+    <span class="label">Hybrid layout</span>
+    <div class="segment" id="variant" role="group" aria-label="Hybrid layout">
+      <button data-v="raw" title="Original Qt rich text import">First pass</button>
+      <button data-v="flow" title="Qt text layout with native tables and responsive wrapping">Revised</button>
+    </div>
+   </div>
+ </div>
+ <div id="pair">
+  <figure>
+    <figcaption class="heading">
+     <div class="name"><b>Current Letter</b><small>0.6.9 &nbsp;·&nbsp; WebView2</small></div>
+     <button class="enlarge" data-open="current" aria-label="Open current Letter at original size"><svg><use href="#expand"/></svg></button>
+    </figcaption>
+    <button class="picture" data-open="current" aria-label="Enlarge current Letter screenshot"><img id="current" alt="Email in the current version of Letter"></button>
+  </figure>
+  <figure>
+    <figcaption class="heading">
+     <div class="name"><b>Rust hybrid</b><small>Slint + Qt</small><span class="badge" id="badge"></span></div>
+     <button class="enlarge" data-open="hybrid" aria-label="Open the hybrid at original size"><svg><use href="#expand"/></svg></button>
+    </figcaption>
+    <button class="picture" data-open="hybrid" aria-label="Enlarge the hybrid screenshot"><img id="hybrid" alt="Email in the Slint and Qt hybrid"></button>
+  </figure>
+ </div>
+ <div id="overlay" hidden>
+   <p id="hint">Drag the divider or use the arrow keys to compare the same position.</p>
+   <div class="heading"><span>Current Letter</span><span id="overlay-label">Rust hybrid</span></div>
+   <div id="stack">
+    <div class="layer"><img id="base" alt="Current Letter"></div>
+    <div class="layer"><img id="above" alt="Rust hybrid"></div>
+    <div id="knob"><svg><use href="#slide"/></svg></div>
+    <input type="range" id="divider" min="0" max="100" value="50" aria-label="Percentage of current Letter visible">
+   </div>
+ </div>
+ <div class="note"><span id="detail"></span><small id="measure"></small></div>
+ <div id="stamp" hidden><div class="title"><svg><use href="#shield"/></svg><span id="status"></span></div><span id="width"></span></div>
+</main>
+<dialog id="notes" aria-labelledby="noteTitle">
+ <div class="heading"><h2 id="noteTitle">How this comparison works</h2><button class="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+ <article>
+  <h3>Four real messages, three different emails</h3>
+  <p>Two copies of a video announcement, one podcast email and a newsletter came from the Inbox. All were already read. The video copies produced identical body captures. Names and addresses identifying the recipient are masked. The mailbox list is limited to these four messages.</p>
+  <h3>Current Letter</h3>
+  <p>Letter 0.6.9 rendered each message in WebView2 %%ENGINE%%. The test used the same application assembly bundled in the installed executable, a temporary mailbox and a read-only bridge. Window sizes were 1440 × 900 and 1200 × 800. The reading columns were matched at 560 and 488 pixels.</p>
+  <h3>Two versions of the hybrid</h3>
+  <p>Both used a Rust and Slint window with Qt 6.12.1. The first pass imported sanitized HTML into QTextDocument. The revised test uses Qt text layout and painting for styled paragraphs, nested rows, pictures and buttons. Its header wraps long subjects. Both receive Letter’s sanitized content and theme styles. Qt calculates its own text and image positions.</p>
+  <h3>External pictures</h3>
+  <p id="vpn-counts"></p>
+  <h3>Reading the results</h3>
+  <p>Message view shows the full body. Full window shows the first screen in each app. Overlay aligns the top edges and lets you slide between the two. Select a capture to see it at its original size. This comparison contains local screenshots only. Message controls and links are inactive.</p>
+  <h3>Scope</h3>
+  <p>These samples test rendering. The hybrid still needs its own input and sanitization pipeline for a standalone mail client. The test did not exercise a VPN disconnect or establish the server’s reason for any missing picture.</p>
+ </article>
+</dialog>
+<dialog id="zoom" aria-labelledby="zoom-title">
+ <div class="heading"><h2 id="zoom-title"></h2><a class="save" id="save">Save PNG</a><button class="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+ <div id="scroll"><img id="big" alt="Original screenshot"></div>
+</dialog>
+<script>
+"use strict";
+const evidence = %%BUNDLE%%;
+const $ = id => document.getElementById(id);
+const query=new URLSearchParams(location.search);
+const state={subject:"2",view:"body",size:"wide",tone:"dark",variant:"flow"};
+const allowed={subject:["2","3","0","4"],view:["body","window","overlay"],size:["compact","wide"],tone:["dark","light"],variant:["raw","flow"]};
+for(const key in state)if(allowed[key].includes(query.get(key)))state[key]=query.get(key);
+if(query.get("still")==="1")document.documentElement.classList.add("still");
+const labels={"2":"Creator video","3":"Creator video, second copy","0":"Creator podcast","4":"Newsletter"};
+const names={flow:"Revised",raw:"First pass"};
+const sourceFor=id=>"data:image/png;base64,"+evidence.png[evidence.lookup[id]];
+function draw(){
+ const {subject,view,size,tone,variant}=state;
+ document.documentElement.dataset.tone=tone;
+ document.documentElement.dataset.view=view;
+ $("subject").value=subject;
+ for(const button of document.querySelectorAll("[data-v]"))
+   button.setAttribute("aria-pressed",String(state[button.parentElement.id]===button.dataset.v));
+ const prefix=(size==="compact"?"compact-":"")+tone+"-"+subject;
+ const row=evidence.stats[prefix],ref=row.current,qt=row[variant];
+ const wide=size==="wide",windowed=view==="window";
+ const imageKey=id=>prefix+"-"+id+(windowed?"-window":"");
+ const label=labels[subject],video=subject==="2"||subject==="3";
+ const why=video?"Video thumbnail unavailable":subject==="0"?"Podcast artwork unavailable":"One image unavailable";
+ const loaded=ref.images.available+" of "+ref.images.requested+" images";
+ $("message").textContent=loaded+" via VPN. "+why+" in both readers.";
+ $("status").textContent=label+"   ·   "+loaded+" via VPN. "+why+" in both readers.";
+ $("badge").textContent=names[variant];
+ $("overlay-label").textContent="Hybrid · "+names[variant];
+ $("pair").hidden=view==="overlay";
+ $("pair").classList.toggle("window",windowed);
+ $("overlay").hidden=view!=="overlay";
+ $("overlay").style.width=ref.width+"px";
+ for(const [id,which] of [["current","current"],["hybrid",variant]]){
+   const key=imageKey(which);
+   const where= view==="overlay"?$(id==="current"?"base":"above"):$(id);
+   if(where.dataset.key!==key){
+      where.src=sourceFor(key);
+      where.dataset.key=key;
+   }
+   where.alt=label+" in "+(id==="current"?"Letter 0.6.9":"the Rust hybrid, "+names[variant].toLowerCase());
+ }
+ $("width").textContent=windowed?(wide?"1440 × 900 windows":"1200 × 800 windows"):ref.width+" px reading width";
+ $("measure").textContent=windowed?(wide?"1440 × 900 each":"1200 × 800 each"):"Body heights   "+ref.height+" px  /  "+qt.height+" px";
+ let note;
+ if(variant==="raw")note=subject==="4"?
+    "Qt laid out the newsletter at "+qt.width+" px. The right edge is clipped and the lower text overlaps the illustration.":
+    "Qt squeezed the share card into a narrow column. The first pass also cuts off long subjects in the full window.";
+ else if(subject==="4")note="The revised layout fits the three feature rows and the desktop illustration. Font rendering and a few line breaks still differ.";
+ else note="The revised layout keeps the share card on one row and wraps the full subject in the reader. The avatar and action icons came from the same image cache.";
+ if(subject==="3")note="The second copy has the same visible message body as the first. "+note;
+ $("detail").textContent=note;
+ $("vpn-counts").textContent="The installed Letter.Images.exe helper received "+evidence.totals.requests+" unique URLs and supplied "+evidence.totals.images+" images. Repeated images were reused from an encrypted cache. All "+evidence.totals.batches+" batches showed only VPN connections in the TCP samples. WebView2 could not fetch remote resources, and Qt received only the available image bytes. No direct fallback was used.";
+}
+for(const button of document.querySelectorAll("[data-v]"))button.onclick=()=>{
+ state[button.parentElement.id]=button.dataset.v;
+ draw();
+};
+$("subject").onchange=e=>{state.subject=e.target.value;draw()};
+$("divider").oninput=e=>$("stack").style.setProperty("--pos",e.target.value+"%");
+$("details").onclick=()=>{$("notes").showModal();$("notes").scrollTop=0};
+for(const button of document.querySelectorAll("[data-open]"))button.onclick=()=>{
+ const id=button.dataset.open,photo=$(id);
+ $("big").src=photo.src;
+ $("big").alt=photo.alt;
+ $("zoom-title").textContent=(id==="current"?"Current Letter":"Rust hybrid · "+names[state.variant])+"   ·   "+photo.naturalWidth+" × "+photo.naturalHeight;
+ $("save").download=photo.dataset.key+".png";
+ $("save").href=photo.src;
+ $("zoom").showModal();
+ $("scroll").scrollTo(0,0);
+};
+for(const button of document.querySelectorAll(".close"))button.onclick=()=>button.closest("dialog").close();
+for(const dialog of document.querySelectorAll("dialog"))dialog.addEventListener("click",e=>{
+ const r=dialog.getBoundingClientRect();
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
+});
+draw();
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import {useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent} from 'react'
 import {LoaderCircle, MailOpen} from 'lucide-react'
 import type {WithMail} from './components'
-import {columnSizes} from './layout'
+import {columnSizes,dividerWidth} from './layout'
 import {MessageList} from './List'
 import {Reader} from './Reader'
 
@@ -35,7 +35,7 @@ export function MailWorkspace({app}:WithMail) {
     setPreview(undefined)
   }
   return <div ref={box} className={'mail-workspace'+(side?' side-by-side':'')+(preview!==undefined?' resizing':'')}
-    style={{'--list-width':size+'px'} as CSSProperties}>
+    style={{'--list-width':size+'px','--divider-width':dividerWidth+'px'} as CSSProperties}>
     {(side||!selected) && <MessageList key={JSON.stringify(app.active)} app={app}/>}
     {side && <div role="separator" aria-label="Resize reading pane" aria-orientation="vertical"
       title="Resize panes (← / →) · Double-click to reset" tabIndex={0}

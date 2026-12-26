@@ -160,9 +160,11 @@ internal static partial class Tests
 
     static async Task TestPictures()
     {
-        foreach(string address in new[]{"127.0.0.1","192.168.0.1","169.254.0.1","0.0.0.0","10.0.0.1","172.16.4.8","::ffff:127.0.0.1","::1","fe80::1","fc00::1","2001:db8::1"})
-            Check(!MailPictures.IsPublic(IPAddress.Parse(address)),"isolated picture destination "+address);
-        Check(MailPictures.IsPublic(IPAddress.Parse("8.8.8.8")) && MailPictures.IsPublic(IPAddress.Parse("2606:4700:4700::1111")),"public network ranges");
+        foreach(string address in new[]{"127.0.0.1","192.168.0.1","169.254.0.1","0.0.0.0","10.0.0.1","172.16.4.8",
+            "[::ffff:127.0.0.1]","[::1]","[fe80::1]","[fc00::1]","[2001:db8::1]","8.8.8.8","[2606:4700:4700::1111]",
+            "localhost","printer","printer.local","test.localhost","test.onion","test.exit.","test.internal","test.home.arpa"})
+            Check(!MailPictures.Allowed($"https://{address}/x"),"isolated picture destination "+address);
+        await TestVpnPictures();
         const string root="https://pictures.example.invalid/";
         var transport=new MockPictures();
         using var http=new HttpClient(transport);
@@ -237,6 +239,38 @@ internal static partial class Tests
                 await window.View.ExecuteScriptAsync("document.dispatchEvent(new KeyboardEvent('keydown',{key:'j'}))");
                 await Wait("document.querySelector('.reader-page h1')?.innerText.trim()==='Paper samples'");
                 Check(await window.View.ExecuteScriptAsync("document.querySelector('.mail-row.current .row-title').innerText==='Paper samples'")=="true","native keyboard selection matches preview");
+                await Click(".single-line-toggle");
+                await Wait("!!document.querySelector('.single-line .mail-row.current')");
+                Check(await window.View.ExecuteScriptAsync("""
+                    (()=>{
+                        const el=document.querySelector('.mail-row.current')
+                        el.querySelector('.row-actions button').focus()
+                        const row=el.getBoundingClientRect(), view=el.closest('.content-scroll')
+                        const gutter=row.left-view.getBoundingClientRect().left-view.clientLeft
+                        const first=el.querySelector('.row-author').getBoundingClientRect()
+                        const last=el.querySelector('.row-actions button:last-child svg').getBoundingClientRect()
+                        return Math.abs(view.clientWidth-row.width-2*gutter)<1 &&
+                            Math.abs((first.left-row.left)-(row.right-last.right))<1 &&
+                            el.querySelector('.row-title').getBoundingClientRect().right<el.querySelector('.row-actions').getBoundingClientRect().left
+                    })()
+                    """)=="true","native single-line rows balance outer margins, sender and action insets");
+                await Capture("single-line-dark");
+                await Click(".single-line-toggle");
+                await Wait("!document.querySelector('.single-line')");
+                Check(await window.View.ExecuteScriptAsync("""
+                    (()=>{
+                        const el=document.querySelector('.mail-row.unread')
+                        el.querySelector('.row-actions button').focus()
+                        const row=el.getBoundingClientRect()
+                        const dot=el.querySelector('.unread-mark').getBoundingClientRect()
+                        const archive=el.querySelector('.row-actions button:last-child svg').getBoundingClientRect()
+                        const center=rect=>rect.top+rect.height/2
+                        return Math.abs((dot.left-row.left)-(row.right-archive.right))<.1 &&
+                            Math.abs(center(dot)-center(archive))<.1 &&
+                            Math.abs(center(row)-center(el.querySelector('.row-title').getBoundingClientRect()))<.1
+                    })()
+                    """)=="true","native stacked preview balances the unread dot and archive action around the centered subject");
+                await Capture("preview-unread-dark");
                 await Click(".reader-tools .archive-button");
                 await Wait("document.querySelector('.reader-page h1')?.innerText.trim()==='Client lunch'");
                 Check(await window.View.ExecuteScriptAsync("document.querySelector('.mail-row.current .row-title').innerText==='Client lunch'")=="true","native archive selects the next message");
@@ -260,12 +294,21 @@ internal static partial class Tests
                 await window.View.ExecuteScriptAsync("Array.from(document.querySelectorAll('.row-open')).find(e=>e.innerText.includes('A new app connected')).click()");
                 await Wait("document.querySelector('iframe')?.contentDocument?.querySelector('a.action')?.innerText==='Manage your apps'");
                 Check(await window.View.ExecuteScriptAsync("document.querySelector('iframe').contentDocument.querySelector('a.action').getAttribute('href')==='#'")=="true","rich mail links isolated in native renderer");
-                Check(pictureTransport.Requests==0,"opening formatted mail does not fetch remote pictures");
-                const string imageUrl="https://pictures.example.invalid/logo";
-                var args=JsonSerializer.SerializeToElement(new {urls=new[]{imageUrl,imageUrl,"http://example.invalid/ignore"}});
-                var pictures=await window.Dispatch("pictures",args,timeout.Token);
-                Check(pictures is Dictionary<string,string> loaded && loaded.Count==1 && loaded.ContainsKey(imageUrl),
-                    "one Load pictures command returns the picture without a confirmation dialog");
+                Check(pictureTransport.Requests==0,"sample mail stays offline");
+                await window.View.ExecuteScriptAsync("""
+                    window.imageEvents=[];
+                    chrome.webview.addEventListener("message",({data})=>{
+                        if(data.id===-42)window.imageEvents.push(data);
+                    });
+                    const url="https://pictures.example.invalid/logo";
+                    chrome.webview.postMessage({id:-42,method:"pictures",args:{urls:[url,url,"http://example.invalid/ignore"]}});
+                    """);
+                await Wait("window.imageEvents?.length===2");
+                Check(await window.View.ExecuteScriptAsync("""
+                    imageEvents[0].picture.url==="https://pictures.example.invalid/logo" &&
+                    imageEvents[0].picture.src.startsWith("data:image/png;base64,") &&
+                    imageEvents[1].ok && Object.keys(imageEvents[1].data).length===0
+                    """)=="true","the WebView receives image data before the final reply");
                 Check(pictureTransport.Requests==1 && !pictureTransport.SentPrivateInfo,
                     "native picture command still filters duplicates and insecure URLs and sends no credentials");
                 await Click(".message-pin");

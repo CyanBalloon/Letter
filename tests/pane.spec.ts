@@ -52,6 +52,47 @@ test('wide windows keep the list visible and highlight only the selected message
   await expect(pane.locator('.byline')).toContainText('Personal')
 })
 
+test('single-line view keeps the open message, fits narrow panes and remembers the choice',async({page})=>{
+  const {list,title,button,row,open}=ui(page)
+  const toggle=button('Single-line view')
+  const preview=list.locator('.row-preview').first()
+  await expect(preview).toBeVisible()
+  await toggle.click()
+  await expect(preview).toBeHidden()
+  await expect(title).toHaveText('The first proof')
+  await page.getByRole('separator').press('Home')
+  const checkRows=async()=>{
+    await expect(list.locator('.row-open')).toHaveCount(6)
+    expect(await list.locator('.row-open').evaluateAll(rows=>rows.every(row=>{
+      const rect=row.getBoundingClientRect()
+      return rect.height<=48 && row.scrollWidth<=row.clientWidth &&
+        ['.row-author','.row-title','time'].every(selector=>{
+          const field=row.querySelector(selector)!.getBoundingClientRect()
+          return field.width>0 && Math.abs(field.top+field.height/2-rect.top-rect.height/2)<2
+        })
+    }))).toBe(true)
+  }
+  await checkRows()
+  await open('Paper samples')
+  await expect(title).toHaveText('Paper samples')
+  const mail=row('Paper samples').locator('..')
+  await mail.hover()
+  await button('Flag',mail).click()
+  await expect(button('Unflag',mail)).toBeVisible()
+  await button('Close message').click()
+  await button('Hide reading pane').click()
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-pressed','true')
+  await checkRows()
+  await button('Settings').click()
+  await button('Appearance').click()
+  await expect(button('Single line')).toHaveAttribute('aria-pressed','true')
+  await button('With preview').click()
+  await button('Close settings').click()
+  await expect(toggle).toHaveAttribute('aria-pressed','false')
+  await expect(preview).toBeVisible()
+})
+
 test('drag and keyboard resizing persist, clamp and reset at different screen sizes',async({page})=>{
   const {list,pane,title,button}=ui(page)
   const divider=page.getByRole('separator',{name:'Resize reading pane'})
@@ -338,6 +379,33 @@ test('a row action preserves an unrelated reply and follows pinned ordering for 
   await expect(pane.locator('.message-position')).toContainText('1 / 4')
 })
 
+test('the read toggle keeps the sender steady without opening the message',async({page})=>{
+  const {button,row,title,list,press}=ui(page)
+  const paper=row('Paper samples').locator('..')
+  const sender=paper.locator('.row-author .ellip')
+  for(const single of [false,true]){
+    if(single)await button('Single-line view').click()
+    const x=(await sender.boundingBox())!.x
+    const blue=await sender.evaluate(el=>getComputedStyle(el).color)
+    await button('Mark read',paper).click()
+    await expect(sender).not.toHaveCSS('color',blue)
+    expect((await sender.boundingBox())!.x).toBe(x)
+    await expect(title).toHaveText('The first proof')
+    await button('Mark unread',paper).focus()
+    await press('u')
+    await expect(sender).toHaveCSS('color',blue)
+    await expect(title).toHaveText('The first proof')
+  }
+  await press('Shift+U')
+  await expect(list.locator('.row-title')).toHaveText(['Paper samples','Client lunch'])
+  await press('Shift+U')
+  await expect(list.locator('.row-title')).toHaveCount(6)
+  await button('Search this folder').click()
+  await press('Shift+U')
+  await expect(list.getByRole('textbox')).toHaveValue('U')
+  await expect(button('Filter messages')).toHaveText('All')
+})
+
 test('Unread advances past hidden rows and clears the pane when the filter is empty',async({page})=>{
   const {button,open,pane,list,title,press}=ui(page)
   await button('Filter messages').click()
@@ -350,6 +418,9 @@ test('Unread advances past hidden rows and clears the pane when the filter is em
   await expect(list.locator('.mail-row')).toHaveCount(0)
   await expect(pane).toContainText('Select a message')
   await expect(list).toContainText('No matching messages')
+  await button('Clear filter').click()
+  await expect(button('Filter messages')).toHaveText('All')
+  await expect(list.locator('.mail-row')).toHaveCount(4)
 })
 
 test('archiving from an expanded or full-page reader returns to the folder',async({page})=>{

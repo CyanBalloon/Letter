@@ -1,4 +1,5 @@
 import {expect,test,type Page} from '@playwright/test'
+import {newSamples} from '../ui/sample'
 const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true})
 test.beforeEach(async({page})=>{
   await page.goto('/')
@@ -38,6 +39,53 @@ test('Custom Folders stays folded independently per account and in the folder pi
   await expect(toggles.first()).toHaveAttribute('aria-expanded','false')
   await expect(page.locator('h1')).toHaveText('Projects')
 })
+test('Custom Folders keeps secondary Outlook folders and their children together',async({page})=>{
+  const demo=newSamples()
+  const work=demo['sample-work'].folders
+  const extras=['Clutter','Conversation History','Outbox','Snoozed','Sync Issues','Conflicts','Local Failures','Server Failures']
+  for(const [i,name] of extras.entries()){
+    work.push({name,id:'system-'+i,depth:i>4?1:0,role:'system',unread:0})
+  }
+  work.push({name:'My logs',id:'logs',role:'folder',depth:1,unread:0})
+  // A mailbox with no user-created folders must still be able to open Outbox.
+  demo['sample-personal'].folders=work.filter(f=>f.role!=='folder')
+  await page.evaluate(data=>localStorage.setItem('letter.demo',JSON.stringify(data)),demo)
+  await page.setViewportSize({width:1120,height:900})
+  await page.reload()
+  await button(page,'Work folders').click()
+  const account=page.locator('.account').first()
+  const toggle=account.getByRole('button',{name:'Custom Folders'})
+  await expect(account.locator('.subfolder .ellip')).toHaveText(['Inbox','Archive','Sent','Drafts','Junk','Deleted'])
+  await toggle.click()
+  const group=account.getByRole('group')
+  const labels=group.locator('.subfolder .ellip')
+  await expect(labels).toHaveText(['Projects','Invoices',...extras,'My logs'])
+  await page.evaluate(()=>document.fonts.ready)
+  expect(await labels.evaluateAll(all=>all.filter(el=>el.scrollWidth>el.clientWidth).map(el=>el.textContent))).toEqual([])
+  const parent=await group.getByText('Sync Issues').boundingBox()
+  const child=await group.getByText('Conflicts').boundingBox()
+  expect(child!.x).toBeGreaterThan(parent!.x)
+  await group.getByTitle('Outbox',{exact:true}).hover()
+  await button(page,'Pin Work · Outbox').click()
+  await toggle.click()
+  await expect(account.getByText('Outbox')).toHaveCount(0)
+  await expect(button(page,'Work · Outbox')).toBeVisible()
+  await button(page,'Personal folders').click()
+  const personal=page.locator('.account').last()
+  await personal.getByRole('button',{name:'Custom Folders'}).click()
+  await expect(personal.getByRole('group').locator('.subfolder .ellip')).toHaveText(extras)
+  await button(page,'Manage favorites').click()
+  const dialog=page.getByRole('dialog')
+  await expect(dialog.getByText('Sync Issues')).toHaveCount(0)
+  await dialog.getByRole('button',{name:'Custom Folders'}).click()
+  await expect(dialog.getByRole('group')).toContainText('Sync Issues')
+  await page.keyboard.press('Escape')
+  await page.getByText('The first proof',{exact:true}).click()
+  await button(page,'More actions').click()
+  await button(page,'Move to folder').click()
+  await expect(dialog.getByRole('group').getByRole('button',{name:'Outbox'})).toBeVisible()
+})
+
 test('pin controls, filters, reload, identical IDs across accounts, archive and undo',async({page})=>{
   const click=(name:string)=>button(page,name).click()
   await click('Back to folder')

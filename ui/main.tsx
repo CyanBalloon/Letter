@@ -21,6 +21,10 @@ import { Sheets } from './Sheets'
 const app = new Mail()
 const system=matchMedia('(prefers-color-scheme:dark)')
 for(const media of [system,fitsPane,wideWindow])media.addEventListener('change',app.redraw)
+// Once the sidebar is permanent the drawer must stop intercepting shortcuts.
+matchMedia('(max-width:850px)').addEventListener('change',()=>{
+  if(app.sidebar){app.sidebar=false;app.redraw()}
+})
 function App() {
   useSyncExternalStore(app.subscribe,app.snapshot)
   const dark=app.prefs.theme==='dark'||(app.prefs.theme==='system' && system.matches)
@@ -43,14 +47,15 @@ function App() {
   const error=app.problems[app.account]
   return <div className={'app'+(!app.prefs.serif?' sans-mail':'')} style={{'--reading':app.prefs.size+'px'} as CSSProperties}>
     <Sidebar app={app}/>
-    <main>
+    <main inert={app.sidebar}>
       {app.composing ? <Compose app={app}/> : app.active ? <MailWorkspace app={app}/> :
         <><MobileMenu app={app}/><div className="empty">{error ? <>
           <CloudOff/><p>{error}</p><button className="soft" onClick={()=>void app.retry(app.account)}>Retry</button>
           <button className="inline" onClick={()=>app.sheet('accounts')}>Manage accounts</button></> :
           <><LoaderCircle className="spin"/>Opening {app.name(app.account)}…</>}</div></>}
+      {!app.panel && <Notice app={app}/>}
     </main>
-    {app.panel ? <Sheets app={app}/> : <Notice app={app}/>}
+    {app.panel && <Sheets app={app}/>}
   </div>
 }
 

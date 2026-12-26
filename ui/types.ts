@@ -29,11 +29,11 @@ export type AccountPrefs = {
   alias: string; folderNames: Record<string,string>; signatures: Signature[]; defaultSignature: string
   customOpen?: boolean; expanded?: boolean
   messagePins?: Record<string,Record<string,boolean>>
-  pictureSenders?: string[]
 }
 export type Prefs = {
+  privatePictures: boolean
   theme: Theme; size: number; addresses: boolean; showCounts: boolean; markRead: boolean; serif: boolean
-  layout: ReadingLayout; listFraction?: number
+  layout: ReadingLayout; listFraction?: number; singleLine: boolean
   accounts: Record<string,AccountPrefs>; pins: Location[]; drafts: Record<string,Draft>; last?: Location
 }
 export type Page = { items: Item[]; next?: string | null }
@@ -55,10 +55,6 @@ export const short = (v: string) => (v.trim().split(/\s+/).filter(Boolean).slice
 export const fileSize = (n: number) => n >= 1048576 ? (n/1048576).toFixed(1) + ' MB' : Math.max(1,Math.round(n/1024)) + ' KB'
 export const addresses = (s: string) => s.split(/[,;\n]/).map(s => s.trim()).filter(Boolean)
 export const isEmail = (s: string) => /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(s)
-export function pictureSender(raw:string) {
-  const address=raw.trim().toLowerCase()
-  return address.length<=320 && isEmail(address) && !address.includes('*') ? address : ''
-}
 export const fullDate = (v: string) => v ? new Date(v).toLocaleString(undefined,{dateStyle:'long',timeStyle:'short'}) : ''
 export function itemDate(v: string) {
   if (!v) return ''
@@ -68,8 +64,8 @@ export function itemDate(v: string) {
   return d.toLocaleDateString(undefined,{day:'numeric',month:'short',year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'})
 }
 export const newPrefs = (): Prefs => ({
-  theme: 'light', size: 24, addresses: false, showCounts: false, markRead: true, serif: true, layout:'auto',
-  accounts: {}, pins: [], drafts: {}
+  privatePictures:true, theme: 'light', size: 24, addresses: false, showCounts: false, markRead: true, serif: true, layout:'auto',
+  singleLine: false, accounts: {}, pins: [], drafts: {}
 })
 export const newAccountPrefs = (alias: string): AccountPrefs => ({
   alias, folderNames: {}, signatures: [], defaultSignature:''

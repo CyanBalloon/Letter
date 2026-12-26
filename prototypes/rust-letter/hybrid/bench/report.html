@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src data:;font-src data:;script-src 'unsafe-inline';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>Letter · Slint with a Qt reader</title>
+<style>
+@font-face{font-family:Inter;src:url(__SANS__)}
+@font-face{font-family:Inter;src:url(__SEMI__);font-weight:600 900}
+@font-face{font-family:Newsreader;src:url(__SERIF__)}
+:root{--paper:#f7f6f0;--ink:#202c26;--line:#d8ded4;--mute:#5b6b60;--green:#20573e;--hy:#276349;--sl:#3a6992;--qt:#a05631;--white:#fffefa;--pale:#e6efe4}
+*{box-sizing:border-box}
+body{max-width:1480px;width:92%;margin:0 auto;background:var(--paper);color:var(--ink);font:15px/1.55 Inter,system-ui,sans-serif}
+h1,h2,h3,.brand{font-family:Newsreader,Georgia,serif;font-weight:400;line-height:1.03;margin:0;letter-spacing:-.025em;text-wrap:balance}
+h1{font-size:clamp(40px,4.6vw,68px)}h2{font-size:clamp(31px,3vw,43px)}h3{font-size:27px}
+a,button{font:inherit;color:var(--green)}a{text-underline-offset:4px}
+button{border:0;background:none;cursor:pointer;padding:0}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #a2734c;outline-offset:3px}
+button:hover,a:hover{color:#193a25}
+p{margin:0}strong{font-weight:600}
+header,footer,.row,.brand,nav,.tabs,.mode,.title{display:flex;align-items:center}
+header,footer,.row{justify-content:space-between;gap:22px}
+header{border-bottom:1px solid var(--line);min-height:79px}
+.brand{gap:11px;color:var(--green);font-size:32px;padding-top:3px}
+.brand img{width:28px;transform:translateY(-3px)}
+nav{margin-left:auto;gap:24px}
+nav a{font-size:13px;font-weight:600;text-decoration:none}
+nav a:hover{text-decoration:underline}
+.label{font-weight:600;color:var(--mute);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.hero{display:grid;grid-template-columns:1.3fr 1fr;gap:34px;align-items:center;padding:43px 0 30px}
+.hero p{font-size:clamp(16px,1.27vw,20px);line-height:1.5}
+section{padding:36px 0;border-top:1px solid var(--line)}
+.row{flex-wrap:wrap;gap:12px}
+.mode{gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px;background:#ecede5}
+.mode button,.tabs button{padding:9px 14px;border-radius:7px;color:var(--mute);font-size:13px;font-weight:600}
+.mode button:hover,.tabs button:hover{background:var(--pale);color:var(--green)}
+.mode button[aria-pressed=true]{background:var(--white);box-shadow:0 1px 3px #18331e1a;color:var(--green)}
+.tabs button[aria-pressed=true]{background:var(--green);color:white}
+.tabs{gap:5px;flex-wrap:wrap}
+.pickers{margin-bottom:15px}
+.principal{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:14px;background:var(--white)}
+.stat{padding:24px clamp(19px,2.3vw,38px)}
+.stat+.stat{border-left:1px solid var(--line)}
+.stat big{font:54px/.96 Newsreader,serif;color:var(--green);letter-spacing:-.025em;display:block;margin:17px 0 8px}
+.stat .fine{font-size:14px;color:var(--ink)}
+.stat .label{display:block}
+.track{height:6px;width:100%;background:#e5eae1;border-radius:8px;overflow:hidden;margin-top:16px}
+.track b{display:block;height:100%;background:var(--hy);border-radius:8px}
+.narrative{color:var(--mute);font-size:14px;max-width:100ch;margin-top:11px}
+#fontcost{margin-bottom:29px}
+.table{overflow:auto;margin-top:20px;border:1px solid var(--line);border-radius:12px;background:var(--white)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:12px 19px;text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}
+th{font-size:13px;font-weight:600;background:#ecede7}
+td{border-top:1px solid #e2e6dd}
+th:nth-child(3),td:nth-child(3){background:#e5eee3;color:#19482d;font-weight:600}
+th:nth-child(2){color:var(--sl)}th:nth-child(4){color:var(--qt)}
+#lengths th:nth-child(4){color:#625477}
+#lengths th:nth-child(5){color:var(--qt)}
+tbody tr:hover{background:#f2f3ec}
+details{margin-top:21px}
+summary{cursor:pointer;color:var(--green);font-weight:600}
+details p{font-size:14px;line-height:1.6;color:#44534a;margin-top:12px;max-width:104ch}
+#scatter{border-radius:12px;background:var(--white);border:1px solid var(--line);padding:22px 25px 15px;margin-top:18px}
+.plot-row{display:grid;grid-template-columns:130px 1fr 108px;align-items:center;gap:15px}
+.plot-row strong{font-size:14px}
+.plot-row b{font-weight:600;font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+.points{position:relative;height:56px;background:linear-gradient(0deg,transparent 49%,#dbe2d6 49%,#dbe2d6 51%,transparent 51%)}
+.points i{position:absolute;width:9px;height:9px;border-radius:50%;opacity:.64;transform:translate(-50%,-50%)}
+.points span{position:absolute;top:6px;height:44px;width:3px;background:currentColor;border-radius:3px;transform:translateX(-1px)}
+.axis{display:flex;justify-content:space-between;color:var(--mute);font-size:12px;border-top:1px solid var(--line);padding-top:8px}
+select{font:600 14px Inter,sans-serif;color:var(--green);padding:8px 11px;border-radius:8px;border:1px solid var(--line);background:var(--white)}
+#messages{margin:18px 0 11px}
+#showcase{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;align-items:start}
+.screen{min-width:0}
+.screen .title{gap:9px;margin:9px 0;font-weight:600;font-size:15px}
+.title::before{content:"";background:currentColor;width:9px;height:9px;border-radius:50%}
+.title small{font-weight:400;color:var(--mute);margin-left:auto;font-size:12px}
+.picture{display:block;position:relative;overflow:hidden;width:100%;aspect-ratio:657/465;outline:1px solid #244e3330;border-radius:11px;background:var(--white);cursor:zoom-in}
+.picture img{width:219.178%;max-width:none;position:absolute;left:-103.2%;top:-53.76%;display:block}
+.picture.film{aspect-ratio:657/580}.picture.film img{top:-43.1%}
+.picture.weekly{aspect-ratio:657/490}.picture.weekly img{top:-51%}
+.picture.window{aspect-ratio:1440/900}.picture.window img{width:100%;top:0;left:0}
+#shownote{max-width:104ch;color:#39463e;margin-top:16px}
+#endtest{margin-top:19px}
+#endtest figure{margin:0}
+#endtest button{width:100%;overflow:hidden;border-radius:9px;outline:1px solid var(--line);cursor:zoom-in}
+#endtest img{display:block;width:100%}
+#endtest figcaption{color:var(--mute);font-size:13px;font-weight:600;margin-top:5px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+.split p{color:#44534a;margin-top:12px}
+#readerFigure{margin:26px 0 0;display:grid;grid-template-columns:1.65fr 1fr;align-items:center;gap:clamp(24px,4vw,58px)}
+#readerFigure button{width:100%;border-radius:10px;overflow:hidden;outline:1px solid var(--line);cursor:zoom-in}
+#readerFigure img{width:100%;display:block}
+#readerFigure p{margin:12px 0;color:var(--mute)}
+footer{padding:23px 0 36px;border-top:1px solid var(--line);font-size:13px;color:var(--mute);flex-wrap:wrap}
+dialog{border:0;border-radius:12px;max-width:97vw;max-height:96vh;padding:0;color:var(--ink);background:var(--white);overflow:auto}
+dialog::backdrop{background:#0e1a13ba}
+dialog .row{padding:13px 19px;position:sticky;top:0;left:0;z-index:1;font-size:14px;background:var(--white);border-bottom:1px solid var(--line)}
+dialog strong{margin-right:auto}
+dialog img{display:block;max-width:100%;max-height:calc(96vh - 60px);object-fit:contain}
+dialog.full img{max-width:none;max-height:none}
+@media(max-width:1010px){.hero{grid-template-columns:1fr;gap:12px}.hero p{max-width:78ch}.stat big{font-size:45px}.stat .fine{font-size:13px}#showcase{gap:12px}.title small{display:none}#readerFigure{grid-template-columns:1.2fr 1fr}}
+@media(max-width:740px){.hero{padding:25px 0 23px}header{min-height:65px}nav{gap:12px}nav a:first-child,header>.label{display:none}.principal,.split,#showcase,#readerFigure{grid-template-columns:1fr}.stat{padding:18px 20px}.stat+.stat{border-left:0;border-top:1px solid var(--line)}.stat big{margin:12px 0 5px;font-size:39px}.track{margin-top:9px}.mode button,.tabs button{padding:8px 9px;font-size:12px}.label{font-size:10px}.title small{display:block}.row{gap:10px}
+section{padding:27px 0}.plot-row{grid-template-columns:54px 1fr 72px;gap:10px}.plot-row strong,.plot-row b{font-size:11px}.axis{font-size:10px}#scatter{padding:13px}.split{gap:24px}td,th{padding:10px 13px}.brand{font-size:27px}.brand img{width:23px}nav a{font-size:12px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img alt="" src="__LOGO__">Letter</div>
+  <span class="label">Windows · Rust prototypes</span>
+  <nav><a href="#appearance">Rendering</a><a href="#open">Message times</a><a id="csv" download="letter-hybrid.csv" href="__CSV__">Raw data ↓</a></nav>
+</header>
+<main>
+  <div class="hero">
+    <h1>Slint with a Qt reader</h1>
+    <p id="intro"></p>
+  </div>
+  <div class="row pickers">
+    <span class="label">Share of Slint’s advantage retained</span>
+    <div class="mode" aria-label="Hybrid font configuration">
+      <button id="offscreen" aria-pressed="true">Bundled fonts</button>
+      <button id="system" aria-pressed="false">Windows font discovery</button>
+    </div>
+  </div>
+  <div id="principal" class="principal" aria-live="polite"></div>
+  <p class="narrative" id="fontcost"></p>
+  <section>
+    <div class="row">
+      <h2>What it costs</h2>
+      <span class="label" id="sample"></span>
+    </div>
+    <div class="table">
+      <table>
+        <thead><tr><th scope="col">Measurement</th><th scope="col">Slint</th><th scope="col">Hybrid</th><th scope="col">Qt Quick</th><th scope="col">Lead retained</th></tr></thead>
+        <tbody id="costs"></tbody>
+      </table>
+    </div>
+    <p class="narrative">Medians unless specified. Private RAM counts resident pages unique to the app. Total working set also includes shared pages. They overlap.</p>
+    <p class="narrative" id="shell"></p>
+    <details>
+      <summary>How to read the percentages</summary>
+      <p>For each lower-is-better metric, subtract the hybrid value from Qt’s and divide by the difference between Qt and Slint. A hybrid that matches Slint keeps 100% of the lead. A hybrid that matches Qt keeps 0%. These percentages describe a gap in milliseconds or MiB, not a speed multiplier.</p>
+      <p id="example"></p>
+      <p id="uncertainty"></p>
+      <p>Small differences can switch order from run to run. The intervals resample complete rounds 4,000 times to show the variation seen on this machine. They do not predict performance on other hardware.</p>
+    </details>
+  </section>
+  <section id="appearance">
+    <div class="row">
+      <h2>How the mail looks</h2>
+      <div class="mode" aria-label="Gallery framing"><button id="detail" aria-pressed="true">Message detail</button><button id="window" aria-pressed="false">Full window</button></div>
+    </div>
+    <div id="messages" class="tabs" aria-label="Select a fixture"></div>
+    <div id="showcase"></div>
+    <p id="shownote"></p>
+    <div id="readerFigure">
+      <button id="enlarge"><img id="inbox" alt="The hybrid application in dark mode with a one-line mail list"></button>
+      <div><h3>One process, two jobs</h3>
+        <p>Slint owns the window, message list, search, controls, and scrolling. Qt lays out a local HTML message in a worker thread and paints directly into a pixel buffer that Slint displays.</p>
+        <p>The inbox stays responsive while a message is rendering. Switching messages invalidates older requests. A burst of 34 clicks ended with the same ticket pixels as a direct open.</p>
+        <p>The poster link works in the prototype. Selection, copying and screen-reader access inside the painted body need more work.</p>
+      </div>
+    </div>
+  </section>
+  <section id="open">
+    <h2>Opening an email</h2>
+    <p class="narrative">Median milliseconds from a click to a painted message. Every process made two passes through the same five messages. The newsletter was also the initial message.</p>
+    <div class="table">
+      <table><thead><tr><th scope="col">Message</th><th scope="col">Slint</th><th scope="col">Hybrid</th><th scope="col">Qt Quick</th></tr></thead><tbody id="openings"></tbody></table>
+    </div>
+    <p class="narrative">Each cell shows the first pass followed by the repeat visit. The first multilingual open also exercises font fallback.</p>
+    <p class="narrative" id="openingnote"></p>
+  </section>
+  <section id="lengths">
+    <div class="row"><h2>One long email</h2>
+      <select aria-label="Measurement by email length" id="lengthmeasure">
+        <option value="reading_private_ws">Private RAM while open</option>
+        <option value="added">Change in private RAM</option>
+        <option value="reading_ms">Time to open</option>
+        <option value="after_private_ws">Private RAM after leaving</option>
+        <option value="reading_ws">Total working set</option>
+      </select>
+    </div>
+    <p class="narrative">Qt lays out the whole message. For long messages the hybrid paints a strip around the visible text and reuses the layout while scrolling. This separate test compares that approach with painting the entire page at once.</p>
+    <div class="table">
+      <table><thead><tr><th scope="col">Paragraphs</th><th scope="col">Slint</th><th scope="col">Hybrid · visible area</th><th scope="col">Hybrid · full page</th><th scope="col">Qt Quick</th></tr></thead><tbody id="lengthrows"></tbody></table>
+    </div>
+    <p id="lengthnote" class="narrative"></p>
+    <details>
+      <summary>Compare the last paragraph and see the test method</summary>
+      <p id="scrollnote"></p>
+      <div class="split" id="endtest">
+        <figure>
+          <button id="endzone"><img alt="Hybrid scrolled to the last of 500 paragraphs"></button>
+          <figcaption>Hybrid · visible area</figcaption>
+        </figure>
+        <figure>
+          <button id="fullzone"><img alt="Whole-page control scrolled to the same position"></button>
+          <figcaption>Hybrid · full-page control</figcaption>
+        </figure>
+      </div>
+      <p>This experiment uses three separate test builds. Only the shared generator, a paragraph count in the test log and a switch for whole-page painting were added. Both hybrid columns use the same offscreen configuration with bundled fonts, independent of the font picker above.</p>
+      <p>Each short paragraph is a numbered sentence. In a fresh process, open the newsletter, switch to the generated message, then return to the newsletter. The memory change is relative to the first newsletter in that run. Each cell shows the median over four processes. The comparison tests message length separately from image decoding, network access and varied HTML.</p>
+      <p>For the paint comparison the tests line up the same rows from a long message at 100%, 125%, 150% and 200% scale and check each pixel against a full-page render. The tabulated performance measurements use 100% scale. <a href="__LENGTHFILE__" id="lengthfile" download="letter-long-emails.csv">Download message length runs</a></p>
+    </details>
+  </section>
+  <section id="cycles">
+    <div class="row"><h2>After 500 message switches</h2>
+      <select aria-label="Memory counter for repeated reading" id="counter">
+        <option value="private_ws">Private RAM</option>
+        <option value="ws">Total working set</option>
+        <option value="peak_ws">Peak working set</option>
+        <option value="commit">Private committed memory</option>
+      </select>
+    </div>
+    <p class="narrative">A separate test opened the same five messages 100 times each, waiting for every completed frame. Each checkpoint ends on the newsletter. The table shows medians across four sessions per configuration.</p>
+    <div class="table">
+      <table><thead><tr><th scope="col">Switches</th><th scope="col">Slint</th><th scope="col">Hybrid</th><th scope="col">Qt Quick</th></tr></thead><tbody id="cyclesdata"></tbody></table>
+    </div>
+    <p class="narrative" id="cyclenote"></p>
+    <p class="narrative">These measurements test repeated layout and buffer reuse. A large inbox with unique messages and attachments may use more memory. <a href="__READS__" id="cyclesfile" download="letter-500-switches.csv">Download session data</a></p>
+  </section>
+  <section>
+    <div class="row"><h2>Individual runs</h2>
+      <select aria-label="Metric plotted" id="measure">
+        <option value="startup_ms">Startup time</option>
+        <option value="private_ws">Private RAM at launch</option>
+        <option value="visited_private_ws">Private RAM after reading</option>
+        <option value="visited_ws">Total working set after reading</option>
+        <option value="first_language_ms">First multilingual open</option>
+      </select>
+    </div>
+    <div id="scatter"></div>
+    <p class="narrative">One point per process. The vertical line and the value on the right show the median. The same hybrid executable runs with either font configuration.</p>
+  </section>
+  <section>
+    <div class="split">
+      <div><h3>Why fonts matter</h3>
+        <p>The hybrid defaults to Qt’s offscreen platform with bundled typefaces and selected Windows fallback fonts. This keeps the font search small. The Windows option uses Qt’s standard Windows platform and font discovery for broader coverage. The comparison changes both the Qt platform and its font path, so it cannot isolate font lookup alone.</p>
+      </div>
+      <div><h3>Where the prototype stops</h3>
+        <p>These are trusted local fixtures, including a newsletter, plain note, activity table, ticket and multilingual message. No accounts, mailbox sync, network images, VPN or browser engine were involved. The hybrid uses Qt’s supported HTML subset. General email safety and compatibility need separate testing.</p>
+      </div>
+    </div>
+    <details>
+      <summary>Builds, timing and validation</summary>
+      <p id="computer"></p>
+      <p>All three apps share the same Rust mailbox, source messages, images, display size and software rendering. Slint 1.19.1 uses winit. Qt Quick 6.12.1 uses CXX-Qt. The hybrid links QtCore and QtGui and draws QTextDocument into Slint-owned memory. The packaged Qt Quick and Slint executable hashes match the first study. Both references are evaluated at 100% scale. The hybrid supports adjustable scaling. The Slint navigation edge and the ticket position were checked with runtime overrides at 100%, 125%, 150% and 200%.</p>
+      <p>One warm-up per configuration preceded timed runs. The harness alternated launch order using a balanced four-way rotation and ran one process at a time on a private Windows desktop. A shared high-resolution counter starts before CreateProcessW and ends at a queued callback after a complete frame. An empty reading pane cannot end the hybrid timer. This excludes monitor scanout.</p>
+      <p>Each working set is the median of five Windows samples taken 150 ms apart, starting 1 second after opening the newsletter or 600 ms after completing both reading passes. The summary uses the median across runs. P90 uses nearest rank. Screenshots and interaction checks were separate from timing.</p>
+      <p>Reference documentation covers <a href="https://doc.qt.io/qt-6/threads-modules.html">Qt paint devices on worker threads</a>, <a href="https://doc.qt.io/qt-6/richtext-html-subset.html">Qt’s HTML subset</a> and <a href="https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex2">Windows memory counters</a>.</p>
+    </details>
+  </section>
+</main>
+<footer><span>Letter · Local prototype comparison</span><a href="__JSON__" download="letter-hybrid.json">Download statistics and hashes</a></footer>
+<dialog id="viewer">
+  <div class="row"><strong id="viewtitle"></strong><button id="pixels">Actual size</button><button id="close">Close ×</button></div>
+  <img id="full" alt="">
+</dialog>
+<script>
+const cycles=__CYCLES__, lengths=__LENGTHDATA__, wheel=__SCROLL__;
+const stats=__SUMMARY__, trials=__RUNS__, pictures=__IMAGES__;
+const $=id=>document.getElementById(id);
+const {Slint:S,Hybrid:H,Qt:Q,System:W}=stats.results;
+let selected='Hybrid',message='ticket',crop=true;
+const size=ui=>stats.system.bytes[ui]/1048576;
+const val=(name,key,stat='median')=>key==='disk'?size(name):stats.results[name][key][stat];
+const median=(key,name=selected)=>val(name,key);
+const fmt=(number,digits=1)=>Number(number).toFixed(digits);
+const pct=(key,stat='median')=>100*(val("Qt",key,stat)-val(selected,key,stat))/(val("Qt",key,stat)-val("Slint",key,stat));
+const pctString=(key,stat)=>Math.round(pct(key,stat))+'%';
+const readable=(value,key,digits=1)=>fmt(value,digits)+(key.endsWith("_ms")?' ms':' MiB');
+const n=S.startup_ms.n;
+const makeRow=(list)=>'<tr>'+list.map(i=>'<td>'+i+'</td>').join("")+'</tr>';
+const cards=[["Time to first email","startup_ms"],["Private RAM after reading","visited_private_ws"],["Total working set after reading","visited_ws"]];
+const table=[
+  ["First complete email","startup_ms"],["First email · 90th percentile","startup_ms","p90"],
+  ["Private RAM at launch","private_ws"],["Total working set at launch","ws"],
+  ["Private RAM after reading","visited_private_ws"],["Total working set after reading","visited_ws"],
+  ["App folder on disk","disk"]
+];
+function compare(){
+    const windows=selected==="System", arm=stats.results[selected];
+    $('offscreen').setAttribute('aria-pressed',String(!windows));
+    $('system').setAttribute('aria-pressed',String(windows));
+    $('intro').textContent='The first email took '+Math.round(median('startup_ms'))+' ms to appear. That keeps '+pctString('startup_ms')+' of Slint’s startup lead over Qt Quick, with Qt rendering the email body.';
+    $('principal').innerHTML=cards.map(([title,key])=>{
+        const h=median(key), delta=h-median(key,'Slint');
+        const note=Math.abs(delta)<.1?"about the same as Slint":readable(Math.abs(delta),key)+(delta<0?" below":" above")+" Slint";
+        return '<div class="stat"><span class="label">'+title+'</span><big>'+pctString(key)+'</big><div class="fine">'+readable(h,key)+' · '+note+'</div><div class="track"><b style="width:'+Math.max(0,Math.min(100,pct(key)))+'%"></b></div></div>';
+    }).join('');
+    $('fontcost').textContent=windows?
+        'Control run using the Windows platform plugin. Qt can search installed fonts, which increases the cost of the first multilingual message.':
+        'Default settings use the Qt offscreen plugin with bundled fonts. The reader loads additional Windows fonts for the multilingual sample.';
+    $('sample').textContent=n+' launches per configuration · 1440 × 900 · warm file cache';
+    $('costs').innerHTML=table.map(([label,key,stat])=>makeRow([label,...['Slint',selected,'Qt'].map(name=>readable(val(name,key,stat),key,key==='disk'?2:1)),pctString(key,stat)])).join('');
+    $('shell').textContent='The hybrid showed the inbox in '+fmt(median('shell_ms'))+' ms. The complete email was visible in the same frame in '+arm.complete_in_first_frame+' of '+n+' runs. Only the complete email counts in the startup result.';
+    $('example').textContent='The startup calculation is ('+fmt(Q.startup_ms.median)+' − '+fmt(median('startup_ms'))+') ÷ ('+fmt(Q.startup_ms.median)+' − '+fmt(S.startup_ms.median)+'), rounded to '+pctString('startup_ms')+'.';
+    const limits=stats.retained.startup_ms;
+    $('uncertainty').textContent='For the default hybrid, the middle 95% of the resampled startup results ran from '+fmt(limits.paired_bootstrap_p025)+'% to '+fmt(limits.paired_bootstrap_p975)+'% of the Slint lead.';
+    $('openings').innerHTML=[['plain','Plain note'],['weekly','Activity report'],['ticket','Travel confirmation'],['language','Multilingual note'],['film','Newsletter · return']].map(([key,label])=>makeRow([label,...['Slint',selected,'Qt'].map(name=>fmt(median('first_'+key+'_ms',name))+' → '+fmt(median('repeat_'+key+'_ms',name)))])).join('');
+    $('openingnote').textContent='In the hybrid the multilingual note went from '+fmt(median('first_language_ms'))+' ms on the first pass to '+fmt(median('repeat_language_ms'))+' ms on the second. The body is laid out and drawn again on each visit.';
+    $('computer').textContent='Windows 11 build '+stats.system.windows.split('.').at(-1)+' · '+stats.system.cpu+' · x64 release builds · Rust 1.101.0. The study includes '+trials.length+' timed processes and '+(trials.length*10)+' message selections.';
+    drawPlot();
+    showCycles();
+    show();
+}
+function showLengths(){
+    const k=$('lengthmeasure').value;
+    $('lengthrows').innerHTML=Object.entries(lengths).map(([count,values])=>makeRow([count,...['Slint','Hybrid','Whole','Qt'].map(name=>readable(values[name][k],k,2))])).join('');
+    const tail=lengths[500];
+    const gap=tail.Whole[k]-tail.Hybrid[k];
+    const intro={
+        reading_private_ws:'Private RAM includes resident pages unique to the entire app.',
+        added:'Change since the initial newsletter in the same process.',
+        reading_ms:'Time from a click to the first frame with the new message.',
+        after_private_ws:'Private RAM after switching back to the original newsletter.',
+        reading_ws:'Total working set includes shared pages.'
+    }[k];
+    $('lengthnote').textContent=intro+' At 500 paragraphs, painting the visible area '+(k.endsWith('_ms')?'took ':'used ')+readable(Math.abs(gap),k,2)+(gap<0?' more':' less')+' than painting the full page.';
+}
+$('lengthmeasure').addEventListener('change',showLengths);
+showLengths();
+function showCycles(){
+    const k=$('counter').value;
+    $('cyclesdata').innerHTML=Object.entries(cycles).map(([count,values])=>makeRow([count,...['Slint',selected,'Qt'].map(name=>fmt(values[name][k],2)+' MiB')])).join('');
+    const first=cycles[10][selected][k], last=cycles[500][selected][k], delta=last-first;
+    const desc={
+        private_ws:'Private RAM counts resident pages unique to the app.',
+        ws:'The total working set includes private and shared resident pages.',
+        peak_ws:'Peak working set is the highest total working set recorded since launch.',
+        commit:'Private committed memory includes allocations that may be outside physical RAM.'
+    }[k];
+    $('cyclenote').textContent='From switch 10 to 500, the hybrid changed by '+(delta<0?'−':'+')+fmt(Math.abs(delta),2)+' MiB. '+desc;
+}
+$('counter').addEventListener('change',showCycles);
+function drawPlot(){
+    const key=$('measure').value, unit=key.endsWith('_ms')?'ms':'MiB';
+    const high=Math.max(...trials.map(t=>t[key]));
+    const step=high>160?40:high>60?10:5;
+    const max=Math.ceil(high/(step*4))*step*4;
+    const x=v=>100*v/max;
+    const plot=[['Slint','Slint','var(--sl)'],[selected,'Hybrid','var(--hy)'],['Qt','Qt Quick','var(--qt)']].map(([name,label,color])=>{
+        const points=trials.filter(r=>r.toolkit===name).map((r,i)=>{
+            const top=[50,28,72,39,61][i%5];
+            return '<i style="left:'+x(r[key])+'%;top:'+top+'%;background:'+color+'" title="Run '+r.trial+' · '+fmt(r[key],2)+' '+unit+'"></i>';
+        }).join('');
+        const m=median(key,name);
+        return '<div class="plot-row" style="color:'+color+'"><strong>'+label+'</strong><div class="points">'+points+'<span style="left:'+x(m)+'%"></span></div><b>'+fmt(m)+' '+unit+'</b></div>';
+    }).join('');
+    $('scatter').innerHTML=plot+'<div class="plot-row"><div></div><div class="axis">'+[0,1,2,3,4].map(i=>'<span>'+max*i/4+'</span>').join('')+'</div><div></div></div>';
+}
+
+const titles={
+    ticket:['Travel confirmation','Qt and the hybrid keep the table’s colored rows, type sizes and spacing. Slint’s custom layout preserves the text and simplifies the styling.'],
+    film:['Newsletter','All three load the same poster and link. The hybrid uses Qt’s scaled image and Slint’s surrounding reading pane.'],
+    weekly:['Activity report','The seven rings and their labels come from the same table. Slint uses an explicit row and the two Qt readers lay out the HTML.'],
+    language:['Languages','The sample includes accented Latin, Cyrillic, right-aligned Arabic and a color emoji. The offscreen configuration has a smaller fallback font set than the Windows configuration.'],
+    plain:['Plain note','All three preserve the paragraphs. The offscreen renderer uses different font rasterization, so letter shapes and line breaks can vary.']
+};
+function enlarge(src,label){
+    $('viewer').classList.remove('full');
+    $('pixels').textContent='Actual size';
+    $('full').src=src;
+    $('full').alt=label;
+    $('viewtitle').textContent=label;
+    $('viewer').showModal();
+}
+function show(){
+    for(const b of $('messages').children) b.setAttribute('aria-pressed',String(b.dataset.id===message));
+    $('detail').setAttribute('aria-pressed',String(crop));
+    $('window').setAttribute('aria-pressed',String(!crop));
+    const g=$('showcase');
+    g.replaceChildren();
+    for(const [arm,title,color] of [['Slint','Slint','--sl'],[selected,'Hybrid','--hy'],['Qt','Qt Quick','--qt']]){
+        const image=pictures[arm.toLowerCase()+'-'+message];
+        const node=document.createElement('div');
+        node.className='screen';
+        node.innerHTML='<div class="title" style="color:var('+color+')">'+title+'<small><button>Enlarge ↗</button></small></div><button class="picture '+(crop?message:'window')+'"><img alt="'+title+' · '+titles[message][0]+'"></button>';
+        node.querySelector('img').src=image;
+        for(const button of node.querySelectorAll('button'))button.onclick=()=>enlarge(image,title+' · '+titles[message][0]);
+        g.append(node);
+    }
+    $('shownote').textContent=titles[message][1];
+    $('inbox').src=pictures[selected.toLowerCase()+'-compact'];
+}
+for(const [id,[name]] of Object.entries(titles)){
+    const b=document.createElement('button');
+    b.dataset.id=id;b.textContent=name;
+    b.onclick=()=>{message=id;show()};
+    $('messages').append(b);
+}
+$('measure').onchange=drawPlot;
+$('offscreen').onclick=()=>{selected="Hybrid";compare()};
+$('system').onclick=()=>{selected="System";compare()};
+$('detail').onclick=()=>{crop=true;show()};
+$('window').onclick=()=>{crop=false;show()};
+$('enlarge').onclick=()=>enlarge($('inbox').src,"Hybrid · one-line mail list");
+$('close').onclick=()=>$('viewer').close();
+$('pixels').onclick=()=>{$('pixels').textContent=$('viewer').classList.toggle('full')?'Fit window':'Actual size'};
+for(const [selector,name,label] of [['endzone','hybrid','Visible area'],['fullzone','whole','Full-page control']]){
+    const src=pictures['long-'+name];
+    $(selector).querySelector('img').src=src;
+    $(selector).onclick=()=>enlarge(src,label+' · after scrolling to the end');
+}
+$('scrollnote').textContent=wheel.end.Whole.ink_pixels===0?
+    'Both views showed the same text at the beginning. At the bottom of the 500-paragraph message, the full-page control showed a blank pane. The hybrid kept the final lines visible and continued to show text after scrolling back up. Click either capture for the full window.':
+    'The captures show both paint modes after the same scroll to the end of the message. Click either image to inspect the full window.';
+compare();
+</script>
+</body></html>

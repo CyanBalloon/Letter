@@ -145,9 +145,9 @@ function knownLink(raw:string) {
   } catch {return null}
 }
 
-export type Rendered = { text:string; external:string[]; dispose:()=>void }
+export type Rendered = { text:string; external:string[]; picture:(url:string,src:string)=>boolean; dispose:()=>void }
 export function renderMessage(frame:HTMLIFrameElement, body:Body, dark:boolean, original:boolean,
-    size:number, serif:boolean, click:(url:string)=>void, pictures:Record<string,string> = {}):Rendered {
+    size:number, serif:boolean, click:(url:string)=>void):Rendered {
   const doc=frame.contentDocument
   if(!doc || !body.html)throw new Error('Could not display the message')
   const root=DOMPurify.sanitize(body.html,{
@@ -166,7 +166,7 @@ export function renderMessage(frame:HTMLIFrameElement, body:Body, dark:boolean, 
     return rules
   })
   const links=new Map<Element,string>()
-  const hidden=new Set<string>()
+  const waiting=new Map<string,{placeholder:Text;image:HTMLElement}[]>()
   for(const element of elementsInMail) {
     if(element.hasAttribute('style')) {
       const safe=presentation(element.style)
@@ -194,15 +194,24 @@ export function renderMessage(frame:HTMLIFrameElement, body:Body, dark:boolean, 
         try{key=decodeURIComponent(key)}catch{ /* malformed CID */ }
         data=body.inlineImages?.[key.replace(/[<>]/g,'').toLowerCase()]
       } else if (src.startsWith('data:'))data=src
-      else if(/^https:\/\//i.test(src)) data=pictures[src]
       if(data && data.length<9_000_000 && imageType.test(data)) {
         element.setAttribute('src',data)
       } else {
         const alt=element.getAttribute('alt')?.trim()??''
-        const tiny=['width','height'].some(p=>/^[012](?:px)?$/.test(element.getAttribute(p)||element.style.getPropertyValue(p)))
-        if(!tiny && /^https:\/\//i.test(src) && src.length<=8192 && hidden.size<100)hidden.add(src)
-        if(alt && !tiny)element.replaceWith(document.createTextNode(alt))
-        else element.remove()
+        const tiny=['width','height'].some(p=>[element.getAttribute(p),element.style.getPropertyValue(p)]
+          .some(value=>/^0*[012](?:\.0+)?(?:px)?$/i.test(value?.trim()??'')))
+        if(tiny || element.style.display==='none' || element.style.opacity==='0'){
+          element.remove()
+          continue
+        }
+        // Adopt only a text placeholder. A remote URL is never given to the frame.
+        const placeholder=doc.createTextNode(alt)
+        element.replaceWith(placeholder)
+        if(/^https:\/\//i.test(src) && src.length<=8192 && (waiting.has(src)||waiting.size<20)){
+          const targets=waiting.get(src)??[]
+          targets.push({placeholder,image:element})
+          waiting.set(src,targets)
+        }
       }
     }
   }
@@ -235,7 +244,18 @@ export function renderMessage(frame:HTMLIFrameElement, body:Body, dark:boolean, 
   doc.addEventListener('click',activate,true)
   doc.addEventListener('auxclick',activate,true)
   const stopLayout=observeMailLayout(frame,mail)
-  return {text:mail.innerText.trim(),external:[...hidden],dispose:()=>{
+  const picture=(url:string,src:string)=>{
+    const targets=waiting.get(url)
+    if(!targets || !mail.isConnected || !src || src.length>3_000_000 || !imageType.test(src))return false
+    for(const {placeholder,image} of targets){
+      placeholder.replaceWith(image)
+      image.setAttribute('src',src)
+    }
+    waiting.delete(url)
+    return true
+  }
+  return {text:mail.innerText.trim(),external:[...waiting.keys()],picture,dispose:()=>{
+    waiting.clear()
     stopLayout()
     doc.removeEventListener('click',activate,true)
     doc.removeEventListener('auxclick',activate,true)

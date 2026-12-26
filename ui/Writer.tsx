@@ -7,16 +7,15 @@ import {hint} from './shortcuts'
 import { fileSize, label } from './types'
 
 export function Compose({app}:WithMail) {
-  return <div className="page">
+  return <div className="page compose-page">
     <header className="toolbar">
       <MobileMenu app={app}/>
       <IconButton label="Close compose" shortcut="back" onClick={()=>app.back()} disabled={app.sending}><ArrowLeft/></IconButton>
-      <span className="crumb">New message</span>
+      <h1>New message</h1>
       <span className="spacer"/>{(app.draft.text||app.draft.to||app.draft.subject) && <span className="quiet saved"><Check/>Saved on this PC</span>}
     </header>
     <div className="content-scroll">
       <div className="page-column compose-view">
-        <h1>New message</h1>
         <Writer app={app} key={app.draftId}/>
       </div>
     </div>
@@ -102,7 +101,7 @@ export function Writer({app}:WithMail) {
         {signature?.text && <div className="signature">{signature.text.split('\n').map((line,i)=><div key={i}>{line||<br/>}</div>)}</div>}
       </div>
       {!!app.attachments.length && <div className="attachments">{app.attachments.map((f,i)=><div className="file" key={i}>
-        <Paperclip/>{f.name}<small>{fileSize(f.data.length*0.75)}</small>
+        <Paperclip/><span>{f.name}</span><small>{fileSize(f.data.length*0.75)}</small>
         <IconButton label={'Remove '+f.name} onClick={()=>app.detach(i)}><X/></IconButton>
       </div>)}</div>}
       {d.hadFiles && !app.attachments.length && <div className="warn-line">Files aren’t saved with drafts. Reattach them or <button className="inline" type="button" onClick={()=>app.write({hadFiles:false})}>continue without files</button>.</div>}

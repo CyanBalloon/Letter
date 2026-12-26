@@ -3,13 +3,17 @@ import type { ReactNode } from 'react'
 import type { Mail } from './mail'
 import type { Folder } from './types'
 
+// Keep the six primary mailboxes visible. Outlook can interleave its other
+// folders with user folders, so preserve their order and nesting in one group.
+const grouped=(f:Folder)=>f.role==='system'||f.role==='folder'
+
 export function FolderGroups({app,account,folders,render}:{
   app:Mail;account:string;folders:Folder[];render:(folder:Folder)=>ReactNode
 }) {
   const opened=!!app.options(account)?.customOpen
-  const custom=folders.filter(f=>f.role==='folder')
+  const custom=folders.filter(grouped)
   return <>
-    {folders.filter(f=>f.role!=='folder').map(render)}
+    {folders.filter(f=>!grouped(f)).map(render)}
     {!!custom.length && <>
       <button type="button" className="custom-folders" aria-expanded={opened} onClick={event=>{
         const toggle=event.currentTarget

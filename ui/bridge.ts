@@ -16,6 +16,7 @@ type Methods = {
   setup: [{target: 'portal'|'guide'}, true]
   open: [{url:string}, true]
   pictures: [{urls:string[]}, Record<string,string>]
+  cancelPictures: [object,true]
   folders: [{account:string}, Folder[]]
   messages: [{account:string; folder:string; search:string; next?:string}, Page]
   messagePins: [{account:string; folder:string; ids:string[]; discover:boolean}, PinPage]
@@ -26,14 +27,15 @@ type Methods = {
   download: [{account:string; id:string; attachment:string; name:string}, boolean]
 }
 type Command = 'compose'|'refresh'|'restore'
-type Response = { id: number; ok: boolean; data: unknown; error: string; code:string; command?:Command }
+type Picture = {url:string;src:string}
+type Response = { id: number; ok: boolean; data: unknown; error: string; code:string; command?:Command;picture?:Picture }
 type Native = {postMessage(req: unknown):void; addEventListener(name: 'message', cb:(e:MessageEvent<Response>)=>void):void}
 const view = (window as Window & {chrome?:{ webview?:Native }}).chrome?.webview
 export const desktop = !!view
 let sequence = 0
 let onCommand: (action:Command)=>void = ()=>{}
 export function listenTray(callback:(action:Command)=>void) { onCommand=callback }
-const pending = new Map<number,{ resolve:(v:unknown)=>void; reject:(err:Error)=>void }>()
+const pending = new Map<number,{ resolve:(v:unknown)=>void; reject:(err:Error)=>void; onPicture?:(picture:Picture)=>void }>()
 export class MailError extends Error {
   constructor(message: string, public code = 'error') { super(message) }
 }
@@ -41,6 +43,7 @@ view?.addEventListener('message', ({data}) => {
   if (data.command) { onCommand(data.command);return }
   const task = pending.get(data.id)
   if (!task) return
+  if(data.picture){task.onPicture?.(data.picture);return}
   pending.delete(data.id)
   if (data.ok) task.resolve(data.data)
   else task.reject(new MailError(data.error,data.code))
@@ -65,11 +68,11 @@ async function preview(method:string, args:object): Promise<unknown> {
   return true
 }
 
-export function request<K extends keyof Methods>(method: K, args: Methods[K][0]): Promise<Methods[K][1]> {
+export function request<K extends keyof Methods>(method: K, args: Methods[K][0], onPicture?:(picture:Picture)=>void): Promise<Methods[K][1]> {
   if (!view) return preview(method,args) as Promise<Methods[K][1]>
   return new Promise((resolve,reject) => {
     const id = ++sequence
-    pending.set(id, {resolve:v=>resolve(v as Methods[K][1]),reject})
+    pending.set(id, {resolve:v=>resolve(v as Methods[K][1]),reject,onPicture})
     try { view.postMessage({id,method,args}) }
     catch(error) { pending.delete(id); reject(error) }
   })

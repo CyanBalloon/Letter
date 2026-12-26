@@ -19,3 +19,6 @@ if (-not (Test-Path -LiteralPath 'node_modules\.bin\vite.cmd')) {
     & npm.cmd ci --no-fund
     Assert-LetterExit 'npm ci'
 }
+$version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
+& $dotnet publish pictures\Letter.Images.csproj -c Release -o artifacts\image-worker "-p:Version=$version" -v:q
+Assert-LetterExit 'publish the standalone ExpressVPN image downloader'

@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; font-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Letter in Rust · Slint and Qt</title>
+<link rel="icon" href="Slint/assets/icons/green/logo.svg">
+<style>
+@font-face{font-family:Inter;src:url("Slint/assets/fonts/inter-400.ttf")}
+@font-face{font-family:Inter;src:url("Slint/assets/fonts/inter-600.ttf");font-weight:600 900}
+@font-face{font-family:Newsreader;src:url("Slint/assets/fonts/newsreader-500.ttf")}
+:root{--paper:#f6f5ed;--ink:#202d27;--quiet:#5f6c63;--rule:#d6dbd1;--white:#fffefa;--s:#26684e;--q:#99502c;--soft:#e7ede3;--serif:Newsreader,Georgia,serif}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.55 Inter,system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+.wrap{width:min(1512px,92%);margin:auto}
+h1,h2,h3,.brand{font-family:var(--serif);font-weight:400;text-wrap:balance;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(44px,5vw,72px)}h2{font-size:clamp(30px,3.2vw,46px)}h3{font-size:28px}
+p{margin:0}button,.link,a{color:var(--s);font:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}button:focus-visible,a:focus-visible{outline:3px solid #a17543;outline-offset:4px}
+a{text-underline-offset:4px}button:hover{color:#174937}
+header{display:flex;align-items:center;gap:18px;min-height:78px;border-bottom:1px solid var(--rule)}
+.brand{display:flex;align-items:center;gap:11px;font-size:32px;color:var(--s);padding-top:4px;letter-spacing:0}
+.brand img{width:28px;transform:translateY(-3px)}
+.eyebrow{font-weight:600;letter-spacing:.125em;text-transform:uppercase;font-size:11px;color:var(--quiet)}
+nav{margin-left:auto;display:flex;align-items:center;gap:28px;font-size:13px;font-weight:600}nav a{text-decoration:none}nav a:hover{text-decoration:underline}
+.lead{display:grid;grid-template-columns:1.05fr 1fr;gap:50px;align-items:center;padding:42px 0 27px}
+.lead p{font:clamp(16px,1.25vw,20px)/1.5 Inter,sans-serif;max-width:665px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--rule);background:var(--white);border-radius:13px}
+.metric{padding:21px clamp(20px,2.25vw,36px)}.metric+.metric{border-left:1px solid var(--rule)}
+.metric>div{display:flex;gap:16px;align-items:center;font-size:14px;margin-top:12px;line-height:1.2}
+.metric b{font-size:17px;white-space:nowrap;min-width:91px;text-align:right;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.metric em{height:7px;border-radius:9px;background:#eef0e9;display:block;flex:1}
+.metric i{display:block;height:100%;border-radius:9px;background:currentColor}
+.metric span{min-width:36px;font-weight:600}
+.s{color:var(--s)}.q{color:var(--q)}
+.note{font-size:13px;color:var(--quiet);margin-top:11px}
+.rule{border-top:1px solid var(--rule);margin-top:46px;padding-top:36px}
+.titlebar{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+#compare{margin-top:39px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;padding:16px 0 8px}
+.tabs button,.choice button{padding:9px 14px;border-radius:8px;font-size:13px;font-weight:600;white-space:nowrap;color:#526159}
+.tabs button:hover,.choice button:hover{background:#e5e9e0}
+.tabs button[aria-pressed=true]{background:#294f3e;color:white}
+.choice{display:flex;background:#eeefe7;border:1px solid var(--rule);border-radius:9px;padding:3px}
+.choice button{padding:7px 13px;border-radius:6px}
+.choice button[aria-pressed=true]{background:var(--white);color:var(--ink);box-shadow:0 1px 4px #162f201f}
+#gallery,.proof{display:grid;grid-template-columns:1fr 1fr;gap:22px;background:var(--paper)}
+.shot{min-width:0}
+.shot .bar{display:flex;align-items:center;gap:11px;padding:13px 1px 11px}
+.bar strong{font-weight:600;font-size:16px}
+.dot{width:9px;height:9px;background:currentColor;border-radius:100%}
+.bar .muted{font-size:12px;color:var(--quiet)}
+.zoom{margin-left:auto;font-size:12px;font-weight:600}
+.canvas{display:block;background:#fffefa;border-radius:9px;overflow:hidden;box-shadow:0 2px 7px #22302009;outline:1px solid #64766133;position:relative;width:100%;cursor:zoom-in}
+.canvas img{width:100%;display:block}
+.crop .canvas{aspect-ratio:720/646}
+.crop .canvas img{position:absolute;left:-89.86%;top:-38.4%;width:200%}
+.crop.compact .canvas img{left:-98.2%}
+.crop.narrow .canvas{aspect-ratio:536/510}.crop.narrow .canvas img{left:-75.37%;top:-49.02%;width:175.37%}
+.crop.focus .canvas img{left:-65.3%}
+#annotation{font-size:15px;color:#37463b;margin-top:15px;max-width:96ch}
+.flex{display:flex;justify-content:space-between;gap:30px;align-items:end;flex-wrap:wrap}
+.table{overflow:auto;border:1px solid var(--rule);border-radius:11px;margin-top:20px;background:var(--white)}
+table{width:100%;border-spacing:0;font-variant-numeric:tabular-nums;font-size:14px;line-height:1.4}
+th,td{text-align:right;padding:13px 16px;white-space:nowrap}
+th{font-weight:600;background:#edf0e8;font-size:13px}
+th:first-child,td:first-child{text-align:left}
+td{border-top:1px solid #e4e7df}
+tbody tr:hover{background:#f4f6f1}
+.details{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:24px}
+.details p{max-width:73ch;color:#435046}.details h3{margin-bottom:12px}
+.tag{background:#e7ede3;color:var(--s);padding:5px 9px;border-radius:5px;font-size:12px}
+details{margin-top:20px;border-top:1px solid var(--rule);padding:18px 0 2px}
+summary{cursor:pointer;color:#2d513f;font-weight:600}
+details p{margin:13px 0 0;color:#4b584f;font-size:14px;max-width:100ch}
+footer{margin:38px 0;padding:22px 0;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--rule);font-size:13px;color:var(--quiet)}
+dialog{padding:0;border:0;border-radius:12px;max-width:97vw;max-height:96vh;color:var(--ink);background:var(--white);overflow:auto}
+dialog::backdrop{background:#101d17b8}dialog>div{position:sticky;top:0;background:var(--white);display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid var(--rule);gap:16px}
+dialog img{display:block;max-width:100%;max-height:calc(96vh - 57px);object-fit:contain}
+dialog.full img{max-height:none;max-width:none}
+dialog button{padding:5px;font-weight:600;font-size:13px}
+#reference img{display:block;max-width:100%;border-radius:10px;outline:1px solid var(--rule)}
+#reference{align-items:center;margin-top:28px}
+#reference[hidden]{display:none}
+#reference h3{margin-top:10px}#reference p{margin-bottom:12px}
+#reference .ref-card{background:#fffefa;padding:24px;border-radius:11px;border:1px solid var(--rule)}
+#reference .ref-card img{margin:auto;outline:none;border-radius:0}
+@media(max-width:1020px){.lead{grid-template-columns:1fr;gap:13px}.lead p{max-width:78ch}.metric>div{gap:9px}.metric b{min-width:74px;font-size:15px}#gallery{gap:14px}nav{gap:15px}.bar .muted{display:none}}
+@media(max-width:760px){header{min-height:65px}.eyebrow.hide,.titlebar .note{display:none}nav{gap:13px;font-size:12px}nav a:first-child{display:none}.lead{padding:26px 0 22px}.metrics,#gallery,.details{grid-template-columns:1fr}.metric+.metric{border-left:none;border-top:1px solid var(--rule)}.metric{padding:14px 18px}.metric>div{margin-top:9px}.rule{margin-top:29px;padding-top:28px}.tabs{gap:3px}.tabs button{padding:7px 9px;font-size:12px}.bar .muted{display:inline}.titlebar{gap:10px}#compare{margin-top:27px}.choice button{font-size:12px}#annotation{font-size:14px}th,td{padding:11px}.details{gap:20px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand"><img alt="" src="Slint/assets/icons/green/logo.svg">Letter</div>
+  <span class="eyebrow hide">Windows · Rust prototypes</span>
+  <nav><a href="#compare">Screenshots</a><a href="#timings">Results</a><a href="data/runs.csv" download>Raw data ↓</a></nav>
+</header>
+<main>
+  <section class="lead">
+    <h1>Letter in Rust</h1>
+    <p id="lead"></p>
+  </section>
+  <section class="metrics" aria-label="Median measurements for the newsletter" id="metrics"></section>
+  <p class="note" id="conditions"></p>
+  <section id="compare">
+    <div class="titlebar">
+      <h2>Compare the inboxes</h2>
+      <div class="choice" aria-label="Screenshot framing">
+        <button id="wide" aria-pressed="true">Full window</button><button id="crop" aria-pressed="false">Message detail</button>
+      </div>
+    </div>
+    <div class="tabs" id="tabs" aria-label="Choose a message or layout"></div>
+    <div id="gallery"></div>
+    <p id="annotation" aria-live="polite"></p>
+    <div id="reference" class="details" hidden>
+      <div class="ref-card"><img src="screens/reference-ticket.png" alt="The same travel confirmation rendered as a web page"></div>
+      <div><span class="eyebrow">Browser reference · 560 px</span><h3>The same ticket in a browser</h3>
+        <p>The same HTML in local Chromium gives us a reference for the ticket’s colored bands, times, padding and rounded corners. Look at the date and times in the two app captures above.</p>
+        <p>Qt keeps the bands and type hierarchy with square corners. Slint lays out the same cells and text in a plain grid. The styles in this message fall outside its custom renderer.</p>
+        <p class="note">Chromium ran separately to create this reference. Both prototypes render email locally without a browser.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="timings" class="rule">
+    <div class="flex"><h2>Launch and memory</h2><span class="tag" id="run-count"></span></div>
+    <p class="note">The newsletter opens first. Each value is the median across launches unless the row specifies a percentile.</p>
+    <div class="table">
+      <table><thead><tr><th scope="col">Measurement</th><th class="s" scope="col">Slint</th><th class="q" scope="col">Qt Quick</th></tr></thead><tbody id="main-table"></tbody></table>
+    </div>
+    <div class="details">
+      <div><h3>What counts as RAM?</h3>
+        <p>Private working set measures the physical memory used only by this app. Total working set also counts resident shared code and libraries. The two figures overlap. Private commit can include pages that are off RAM.</p>
+      </div>
+      <div><h3>Why show the second reading?</h3>
+        <p id="memory-remark"></p>
+      </div>
+    </div>
+  </section>
+  <section class="rule">
+    <h2>Opening an email</h2>
+    <p class="note">Median milliseconds from posting a click to the first frame showing the selected message. Each process visited the same sequence twice.</p>
+    <div class="table"><table><thead><tr>
+      <th scope="col">Message</th><th scope="col" class="s">Slint · first pass</th><th scope="col" class="q">Qt · first pass</th>
+      <th scope="col" class="s">Slint · repeat</th><th scope="col" class="q">Qt · repeat</th>
+    </tr></thead><tbody id="switches"></tbody></table></div>
+    <p class="note" id="reopen"></p>
+    <details>
+      <summary>Launch directly into each message</summary>
+      <p>These timings start just before Windows creates a fresh process. Startup includes reading the local assets and painting the mailbox. The launch trials for each message are separate from the click measurements above.</p>
+      <div class="table"><table><thead><tr><th scope="col">Initial message</th><th scope="col">Runs per app</th><th scope="col" class="s">Slint · ms</th><th scope="col" class="q">Qt · ms</th><th scope="col" class="s">Slint · MiB</th><th scope="col" class="q">Qt · MiB</th></tr></thead><tbody id="cases"></tbody></table></div>
+      <p>The memory columns show median private working set.</p>
+    </details>
+  </section>
+  <section class="rule">
+    <h2>What I’d use for Letter</h2>
+    <div class="details">
+      <div><h3 class="s">Slint for a lightweight inbox</h3>
+        <p>The Rust renderer maps known HTML blocks to native views. It works well for these messages and keeps RAM low. It would need a separate, more capable document renderer for varied real-world email.</p>
+      </div>
+      <div><h3 class="q">Qt for more faithful mail</h3>
+        <p>My pick for the next Letter prototype. The existing document engine keeps more of the sender’s formatting. I’d test a broader, consented set of newsletters, receipts and international mail before porting the app.</p>
+      </div>
+    </div>
+    <details open>
+      <summary>Test setup and limitations</summary>
+      <p id="environment"></p>
+      <p>Both apps use a shared Rust mailbox, identical local fixtures, Inter and Newsreader fonts, and the same images. Slint 1.19.1 uses winit and a software renderer. CXX-Qt 0.10.0 connects Rust to Qt Quick 6.12.1. A small C++ adapter paints Qt’s native QTextDocument. Both builds use software rendering.</p>
+      <p>One untimed launch per app warmed the file cache. The harness alternated launch order on a separate Windows desktop, one process at a time. The system-wide performance counter runs from immediately before CreateProcessW to the queued callback after the first painted frame. Display scanout and network time are outside the measurement. The 90th percentile uses nearest rank.</p>
+      <p>Windows reported five working set samples between 1.0 and 1.6 seconds after startup, and five between 0.6 and 1.2 seconds after the second reading pass. The report takes the median within each run and then across runs. Screenshots were taken separately from the timed runs. The apps run as individual processes.</p>
+      <p>This is an offline UI comparison. No real accounts, synchronization, remote content, VPN behavior or video playback were tested. The dark and narrow layouts are visual checks. The timing results apply to these two implementations on this Windows machine.</p>
+      <p>References include <a href="https://doc.qt.io/qt-6/richtext-html-subset.html">Qt’s HTML subset</a>, <a href="https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex2">Windows memory counters</a> and <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps">Windows high-resolution timing</a>.</p>
+    </details>
+  </section>
+</main>
+<footer><span>Letter · Local evaluation</span><span><a href="data/summary.json">Summary JSON</a> &nbsp; / &nbsp; <a href="data/runs.csv">All runs</a> &nbsp; / &nbsp; <a href="data/screens.json">Capture checks</a></span></footer>
+</div>
+<dialog id="viewer">
+  <div><strong id="view-title"></strong><button id="pixel">Actual size</button><button id="dismiss">Close ×</button></div>
+  <img id="big" alt="">
+</dialog>
+<script>
+const data=__SUMMARY__;
+const S=data.results.Slint,Q=data.results.Qt,M=data.system;
+const el=id=>document.getElementById(id);
+const med=(ui,key,kind="film")=>ui[kind][key].median;
+const v=(ui,key)=>med(ui,key).toFixed(1);
+const ratio=(key)=>Math.round(100*(1-med(S,key)/med(Q,key)));
+const sTime=Math.round(med(S,"startup_ms")),qTime=Math.round(med(Q,"startup_ms"));
+const n=S.film.startup_ms.n;
+el('lead').textContent="Slint opened the inbox in "+sTime+" ms and used "+ratio("private_ws")+"% less private RAM than Qt. Qt preserved more of the sender’s formatting, especially in the travel confirmation.";
+const cards=[["Launch to first frame","startup_ms","ms"],["Private RAM","private_ws","MiB"],["RAM after reading","visited_private_ws","MiB"]];
+for (const [title,key,unit] of cards){
+    const max=Math.max(med(S,key),med(Q,key));
+    const row=(ui,style,label)=>'<div class="'+style+'"><span>'+label+'</span><em><i style="width:'+med(ui,key)*100/max+'%"></i></em><b>'+(unit==="ms"?Math.round(med(ui,key)):v(ui,key))+' '+unit+'</b></div>';
+    el('metrics').insertAdjacentHTML("beforeend",'<div class="metric"><p class="eyebrow">'+title+'</p>'+row(S,'s','Slint')+row(Q,'q','Qt')+'</div>');
+}
+el('conditions').textContent='Medians from '+n+' launches per app · 1440 × 900 · warm file cache · software rendering · local messages';
+const captions={
+    film:["Newsletter","Both show the local 560 × 315 poster, heading, text and preview link. Qt smooths the image edges more. Select a screenshot to inspect it at actual size."],
+    ticket:["Rail ticket","The same HTML table is the clearest difference. Qt preserves its colored rows and larger departure times. Slint keeps the values in a simpler grid."],
+    weekly:["Activity report","The seven daily rings and weekday labels are present and centered in both. Slint lays them out explicitly. Qt lays out the HTML table."],
+    plain:["Plain message","Both preserve the paragraph breaks. Compare the wrapping, type weight and space between lines."],
+    language:["Languages","Both show accented Latin, Cyrillic, right-aligned Arabic and the books emoji. Loading these additional glyphs affected first-open time most in Qt."],
+    dark:["Dark mode","The two apps use the same dark palette, with a soft blue for unread mail. The image is left untouched."],
+    compact:["One-line list","Compact mode gives more width to the list. Sender, subject and date share one line, with longer values truncated before the timestamp."],
+    narrow:["Narrow window","The 940 × 760 layout collapses the sidebar and scales the seven-column report to the smaller reading pane."],
+    focus:["Reading view","Hiding the list frees space for the reader. The local ticket illustrates how each renderer handles the sender’s colors in dark mode."]
+};
+const uiNames={slint:["Slint","Rust · winit"],qt:["Qt Quick","Rust · QTextDocument"]};
+let mode="film",detail=false;
+function showImage(key){
+    el('viewer').classList.remove('full');
+    el('pixel').textContent='Actual size';
+    el('big').src='screens/'+key+'-'+mode+'.png';
+    el('big').alt=uiNames[key][0]+' '+captions[mode][0];
+    el('view-title').textContent=uiNames[key][0]+' · '+captions[mode][0];
+    el('viewer').showModal();
+}
+function draw(){
+    const g=el("gallery");
+    g.className=(detail?'crop ':'')+mode;
+    el("wide").setAttribute('aria-pressed',String(!detail));
+    el("crop").setAttribute('aria-pressed',String(detail));
+    for(const button of el("tabs").children)button.setAttribute("aria-pressed",String(button.dataset.id===mode));
+    g.replaceChildren();
+    for (const [key,[label,backend]] of Object.entries(uiNames)){
+        const node=document.createElement("div");
+        node.className="shot";
+        node.innerHTML='<div class="bar"><span class="dot '+key[0]+'"></span><strong>'+label+'</strong><span class="muted">'+backend+'</span><button class="zoom">Enlarge ↗</button></div><button class="canvas"><img src="screens/'+key+'-'+mode+'.png" alt="'+label+' · '+captions[mode][0]+'"></button>';
+        for (const b of node.querySelectorAll("button")) b.onclick=()=>showImage(key);
+        g.append(node);
+    }
+    el('annotation').textContent=captions[mode][1];
+    el('reference').hidden=mode!=='ticket';
+}
+for (const [key,[label]] of Object.entries(captions)){
+    const btn=document.createElement('button');
+    btn.textContent=label;btn.dataset.id=key;
+    btn.onclick=()=>{mode=key;draw()};
+    el('tabs').append(btn);
+}
+el('dismiss').onclick=()=>el('viewer').close();
+el('pixel').onclick=()=>{el("pixel").textContent=el('viewer').classList.toggle("full")?"Fit window":"Actual size"};
+el('wide').onclick=()=>{detail=false;draw()};
+el('crop').onclick=()=>{detail=true;draw()};
+draw();
+
+const titles={film:'Newsletter',plain:'Plain message',weekly:'Activity report',ticket:'Rail ticket',language:'Languages'};
+const row=(id,items)=>el(id).insertAdjacentHTML("beforeend",'<tr>'+items.map(value=>'<td>'+value+'</td>').join("")+'</tr>');
+for (const [title,key,unit,stat] of [
+    ["First painted inbox","startup_ms","ms"],["First paint · 90th percentile","startup_ms","ms","p90"],
+    ["Private working set","private_ws","MiB"],["Total working set","ws","MiB"],["Private commit","commit","MiB"],
+    ["Private working set after reading","visited_private_ws","MiB"],["Total working set after reading","visited_ws","MiB"]]){
+    row("main-table",[title,...[S,Q].map(u=>u.film[key][stat||"median"].toFixed(1)+" "+unit)]);
+}
+row("main-table",["Deployed folder size",...[M.bytes.Slint,M.bytes.Qt].map(b=>(b/1048576).toFixed(2)+" MiB")]);
+for (const name of ["plain","weekly","ticket","language","film"]){
+    row("switches",[titles[name]+(name==="film"?" · return":""),v(S,"first_"+name+"_ms"),v(Q,"first_"+name+"_ms"),v(S,"repeat_"+name+"_ms"),v(Q,"repeat_"+name+"_ms")]);
+}
+let runs=0;
+for (const [name,title] of Object.entries(titles)){
+    const count=S[name].startup_ms.n;
+    runs+=count;
+    row("cases",[title,count,med(S,"startup_ms",name).toFixed(1),med(Q,"startup_ms",name).toFixed(1),med(S,"private_ws",name).toFixed(1),med(Q,"private_ws",name).toFixed(1)]);
+}
+el('run-count').textContent=(2*runs)+' timed launches · '+(20*n)+' message selections';
+el('memory-remark').textContent="After two passes through five messages, Slint used "+v(S,'visited_private_ws')+" MiB of private RAM and Qt used "+v(Q,'visited_private_ws')+" MiB. This captures the effect of keeping fonts and images available for reuse.";
+el('reopen').textContent="The newsletter was already loaded at launch. Opening the multilingual message for the first time took "+v(Q,'first_language_ms')+" ms in Qt and "+v(S,'first_language_ms')+" ms in Slint. On the second pass it took "+v(Q,'repeat_language_ms')+" ms and "+v(S,'repeat_language_ms')+" ms respectively.";
+el('environment').textContent="Windows 11 build "+M.windows.split('.').at(-1)+" · "+M.cpu+" · "+M.arch+" · Rust 1.101.0 release builds.";
+</script></body></html>

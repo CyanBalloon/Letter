@@ -47,7 +47,8 @@ internal sealed partial class MainWindow : Form
     private bool installing;
     private int mailWrites;
     private readonly MessageCursors cursors = new();
-    private readonly Func<HttpClient> createPictureClient;
+    private readonly Func<HttpClient>? testPictureClient;
+    private CancellationTokenSource? pictureRequest;
     private readonly CancellationTokenSource life = new();
     private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
@@ -60,7 +61,8 @@ internal sealed partial class MainWindow : Form
     internal MainWindow(Vault store, bool installTray = true, bool startInTray = false, Func<HttpClient>? pictureClientFactory = null)
     {
         vault = store;
-        createPictureClient = pictureClientFactory ?? MailPictures.NewClient;
+        if (pictureClientFactory == null) _ = Task.Run(PictureWorker.Prepare);
+        testPictureClient = pictureClientFactory;
         identity = new Identity(vault);
         Text = "Letter";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -173,7 +175,20 @@ internal sealed partial class MainWindow : Form
             writing = method is "send" or "move" or "update" or "download" or "connect" or "disconnect";
             if (writing) mailWrites++;
             if (installing && writing) throw new LetterException("Letter is restarting for an update.", "update");
-            var value = await Dispatch(request.Method, request.Args, life.Token);
+            Action<string,string>? progress = null;
+            if (method == "pictures")
+            {
+                var ui = SynchronizationContext.Current!;
+                progress = (url,src) =>
+                {
+                    var json=JsonSerializer.Serialize(new { id, picture=new { url,src } },Wire.Json);
+                    ui.Post(_=>{
+                        if (!IsDisposed && !Disposing && browser?.Source == Home)
+                            browser.PostWebMessageAsJson(json);
+                    },null);
+                };
+            }
+            var value = await Dispatch(request.Method, request.Args, life.Token, progress);
             Post(new { id, ok = true, data = value });
         }
         catch (Exception error)
@@ -216,7 +231,8 @@ internal sealed partial class MainWindow : Form
         Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
     }
 
-    internal async Task<object?> Dispatch(string method, JsonElement args, CancellationToken ct)
+    internal async Task<object?> Dispatch(string method, JsonElement args, CancellationToken ct,
+        Action<string,string>? progress = null)
     {
         string Param(string key) => args.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "";
         bool? Flag(string key) => args.TryGetProperty(key, out var f) ? f.GetBoolean() : null;
@@ -265,12 +281,26 @@ internal sealed partial class MainWindow : Form
                 return true;
             case "open":
                 Launch(Param("url"), false, this); return true;
+            case "cancelPictures":
+                pictureRequest?.Cancel();
+                return true;
             case "pictures":
-                // The user chose Load pictures for this message. Fetch applies
-                // the URL, content and size checks using a separate client.
-                var urls=args.GetProperty("urls").Deserialize<string[]>() ?? [];
-                using (var client=createPictureClient())
-                    return await MailPictures.Fetch(client,urls,ct);
+            {
+                var urls=(args.GetProperty("urls").Deserialize<string[]>() ?? [])
+                    .Where(MailPictures.Allowed).Distinct().Take(20).ToArray();
+                if (urls.Length==0) return new Dictionary<string,string>();
+                pictureRequest?.Cancel();
+                using var batch=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                pictureRequest=batch;
+                try
+                {
+                    if (testPictureClient==null)
+                        return await PictureWorker.Fetch(urls,batch.Token,progress);
+                    using var client=testPictureClient();
+                    return await MailPictures.Fetch(client,urls,batch.Token,progress);
+                }
+                finally { if(pictureRequest==batch) pictureRequest=null; }
+            }
         }
 
         var mailbox = new GraphMailbox(http, await identity.Access(account, ct), ct, account, cursors);

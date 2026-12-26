@@ -118,7 +118,6 @@ export function Reader({app}:WithMail) {
             <span className="sender ellip">{sender}</span>
             <span className="address ellip">to {app.folder?.role==='sentitems' ? label(m.to[0]) : 'me'} <span className="dot">·</span> {app.name(app.account)}</span>
           </button>
-          <span className="spacer"/>
           <time title={fullDate(m.date)} dateTime={m.date}>{itemDate(m.date)}</time>
         </div>
         {details && <dl className="details">
@@ -133,7 +132,7 @@ export function Reader({app}:WithMail) {
         </div>}
         {data.files.length>0 && <div className="attachments received">{data.files.map(f=><button key={f.id} className="file"
           onClick={()=>f.canSave?void app.download(f):app.openLink(data.webLink)} title={f.canSave?'Save attachment':'Open in Outlook'}>
-          <FileText/>{f.name}<small>{fileSize(f.size)}</small>{f.canSave?<Download/>:<ExternalLink/>}</button>)}
+          <FileText/><span>{f.name}</span><small>{fileSize(f.size)}</small>{f.canSave?<Download/>:<ExternalLink/>}</button>)}
         </div>}
         {m.isDraft ? <button className="soft" onClick={()=>app.openLink(data.webLink)}>Edit draft in Outlook <ExternalLink/></button> :
           <Writer key={app.draftId} app={app}/>}

@@ -12,6 +12,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../desktop/Letter.csproj" />
+    <Compile Include="../../pictures/ExpressVpn.cs" Link="ExpressVpn.cs" />
+    <Compile Include="../../pictures/ImageDns.cs" Link="ImageDns.cs" />
   </ItemGroup>
   <Target Name="WebViewWinFormsOnly" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>

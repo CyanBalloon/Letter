@@ -1,0 +1,367 @@
+import "../../assets/fonts/inter-400.ttf";
+import "../../assets/fonts/inter-600.ttf";
+import "../../assets/fonts/newsreader-500.ttf";
+
+export struct Message {
+    idx: int, sender: string, from: string, subject: string, preview: string,
+    stamp: string, date: string, unread: bool, starred: bool, heading: string, initials: string,
+}
+export struct HitBox { left: float, top: float, w: float, h: float }
+export struct BoxEntry { title: string, glyph: string, count: string }
+export global Theme {
+    in property <bool> night;
+    out property <color> side: night ? #191d1a : #f5f5ef;
+    out property <color> middle: night ? #1d211f : #fcfbf8;
+    out property <color> paper: night ? #202421 : #fffefa;
+    out property <color> ink: night ? #f2efe7 : #222720;
+    out property <color> dim: night ? #afb8ae : #68716a;
+    out property <color> faint: night ? #8e9b90 : #737d73;
+    out property <color> line: night ? #353e36 : #e3e5dd;
+    out property <color> accent: night ? #b4d6ae : #25553c;
+    out property <color> tint: night ? #334838 : #e5eee2;
+    out property <color> chosen: night ? #303d33 : #eaf0e6;
+    out property <color> hover: night ? #292f2a : #edefe9;
+    out property <color> unread: night ? #a3cff2 : #1b5e85;
+    out property <string> tone: night ? "dark" : "ink";
+    out property <string> green: night ? "mint" : "green";
+    out property <string> gold: night ? "goldDark" : "gold";
+    pure callback asset(string) -> image;
+    callback action(string);
+}
+
+component Label inherits Text {
+    font-family: "Letter Sans"; font-size: 14px; color: Theme.ink;
+    vertical-alignment: center; overflow: elide; wrap: no-wrap;
+}
+component Caption inherits Label {
+    font-family: "Letter Medium"; font-size: 11px; color: Theme.faint; letter-spacing: 1.15px;
+}
+component Icon inherits Image {
+    in property <string> glyph;
+    in property <string> hue: Theme.tone;
+    width: 18px; height: self.width;
+    source: Theme.asset("icons/\{hue}/\{glyph}.svg");
+    image-fit: contain;
+}
+component Tool inherits Rectangle {
+    in property <string> glyph;
+    in property <string> hue: Theme.tone;
+    in property <length> size: 18px;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <string> command;
+    in property <string> hint;
+    callback clicked;
+    width: 34px; height: 34px; border-radius: 7px;
+    accessible-role: button;
+    accessible-label: hint;
+    opacity: enabled ? 1 : 0.33;
+    background: tap.has-hover && enabled ? Theme.hover : active ? Theme.tint : transparent;
+    Icon { x:(parent.width - self.width)/2; y:(parent.height - self.width)/2; width:root.size; glyph:root.glyph; hue:root.hue; }
+    tap := TouchArea {
+        enabled:root.enabled; mouse-cursor:pointer;
+        clicked => {
+            if (root.command != "") { Theme.action(root.command); }
+            root.clicked();
+        }
+    }
+}
+component Rule inherits Rectangle { height: 1px; background: Theme.line; }
+component FolderRow inherits Rectangle {
+    in property <int> slot;
+    in property <BoxEntry> entry;
+    in property <bool> active;
+    in property <bool> slim;
+    x:14px; height:39px; border-radius:8px;
+    background: active ? Theme.tint : hot.has-hover ? Theme.hover : transparent;
+    Icon { x:root.slim ? 13px : 14px; y:10px; glyph:root.entry.glyph; hue:root.active ? Theme.green : Theme.tone; }
+    if !slim : Label { x:44px; y:0; height:parent.height; width:parent.width - 80px; text:root.entry.title;
+        color:root.active ? Theme.accent : Theme.ink; font-family:root.active ? "Letter Medium" : "Letter Sans"; }
+    if !slim : Label { x:parent.width - 43px; y:0; height:parent.height; width:28px; text:root.entry.count;
+        font-family:"Letter Medium"; font-size:13px; horizontal-alignment:right; color:root.active ? Theme.accent : Theme.dim; }
+    hot := TouchArea { mouse-cursor:pointer; clicked => { Theme.action("folder:\{root.slot}"); } }
+}
+export component LetterWindow inherits Window {
+    in property <[Message]> rows;
+    in property <[BoxEntry]> folders;
+    in property <image> document;
+    in property <int> document-height;
+    in property <int> strip-top;
+    in property <int> strip-height;
+    in property <HitBox> preview-link;
+    in property <bool> waiting:true;
+    in property <bool> failed;
+    out property <int> reader-width:round(rich.width / 1px);
+    out property <int> scroll-top: max(0,round((-reader.content-y - rich.y)/1px));
+    out property <int> reader-height: round(reader.height/1px);
+    callback reflow();
+    changed scroll-top => { root.reflow(); }
+    changed reader-height => { root.reflow(); }
+    changed reader-width => { root.reflow(); }
+    in property <Message> mail;
+    in property <int> folder;
+    in property <int> position;
+    in property <string> box-title;
+    in property <bool> compact;
+    in property <bool> unread-only;
+    in property <bool> hide-list;
+    in property <bool> editor;
+    in property <bool> reply;
+    in property <bool> zoom;
+    in-out property <string> query;
+    in-out property <string> recipient;
+    in-out property <string> subject;
+    in-out property <string> prose;
+    private property <bool> slim: self.width < 1110px;
+    private property <length> side-w: slim ? 72px : 220px;
+    private property <length> list-w: compact ? min(474px,max(284px,self.width - side-w - 536px)) : self.width < 1010px ? 270px : self.width < 1210px ? 310px : 354px;
+    title: "Letter   ·   Slint + Qt reader";
+    preferred-width:1440px; preferred-height:900px; min-width:840px; min-height:632px;
+    background:Theme.paper;
+    default-font-family: "Letter Sans";
+    public function reset-reader() { reader.content-y = 0px; }
+    public function reset-list() { list.content-y = 0px; }
+    public function reveal(top:float,bottom:float) {
+        if (top * 1px + list.content-y < 0px) { list.content-y = -top * 1px; }
+        else if (bottom * 1px + list.content-y > list.height) { list.content-y = list.height - bottom * 1px; }
+    }
+    public function begin-input() {
+        if (reply) { message-input.focus(); }
+        else { to-input.focus(); }
+    }
+    public function begin-search() { search.focus(); search.select-all(); }
+    public function end-input() { shortcuts.focus(); }
+    forward-focus: shortcuts;
+    shortcuts := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (root.editor || root.zoom) { Theme.action("cancel"); }
+                else if (root.hide-list) { Theme.action("focus"); }
+                else { root.query = ""; Theme.action("search:"); }
+                return accept;
+            }
+            if (!root.editor && !root.zoom && !search.has-focus) {
+                if (event.modifiers.control && event.text == "f") {
+                    if (root.hide-list) { Theme.action("focus"); }
+                    root.begin-search(); return accept;
+                }
+                if (event.modifiers.control && event.text == "n") { Theme.action("compose"); return accept; }
+                if (!event.modifiers.control) {
+                    if (event.text == "j") { Theme.action("next"); return accept; }
+                    if (event.text == "k") { Theme.action("prev"); return accept; }
+                    if (event.text == "s") { Theme.action("star"); return accept; }
+                    if (event.text == "c") { Theme.action("compact"); return accept; }
+                }
+            }
+            return reject;
+        }
+    sidebar := Rectangle {
+        x:0; y:0; width:root.side-w; height:parent.height; background:Theme.side;
+        Icon { x:root.slim ? 23px : 26px; y:26px; width:26px; glyph:"logo"; hue:Theme.green; }
+        if !root.slim : Label { x:62px; y:21px; width:135px; height:39px; text:"Letter"; font-size:31px; font-family:"Letter Serif"; color:Theme.accent; }
+        Rectangle {
+            x:root.slim ? 14px : 18px; y:84px; width:parent.width - 2 * self.x; height:43px; border-radius:8px;
+            background:compose-click.has-hover ? #376a4b : #28533d;
+            Icon { x:root.slim ? 13px : 44px; y:12px; glyph:"compose"; hue:"white"; }
+            if !root.slim : Label { x:72px; y:0; height:parent.height; width:105px; color:white; font-family:"Letter Medium"; text:"Compose"; }
+            compose-click := TouchArea { mouse-cursor:pointer; clicked => { Theme.action("compose"); } }
+        }
+        if !root.slim : Caption { x:27px; y:154px; height:20px; width:160px; text:"MAILBOXES"; }
+        for f[i] in root.folders : FolderRow {
+            y: i < 6 ? 184px + i * 42px : (root.height < 672px ? 466px : 505px) + (i - 6) * 42px;
+            width:root.side-w - 28px; slot:i; entry:f; active:root.folder == i; slim:root.slim;
+        }
+        if root.height >= 672px : Rule { x:22px; y:454px; width:parent.width - 44px; }
+        if !root.slim : Caption { x:27px; y:root.height < 672px ? 448px : 476px; height:20px; width:170px; text:"FOLDERS"; }
+        if root.height >= 672px : Rule { x:20px; y:parent.height - 81px; width:parent.width - 40px; }
+        if !root.slim : Rectangle {
+            x:20px; y:parent.height - 59px; width:36px; height:36px; border-radius:18px; background:Theme.tint;
+            Label { width:parent.width; height:parent.height; text:"AM"; font-family:"Letter Medium"; font-size:13px; horizontal-alignment:center; color:Theme.accent; }
+        }
+        if !root.slim : Label { x:66px; y:parent.height - 61px; height:22px; width:104px; text:"Alex Morgan"; font-size:13px; font-family:"Letter Medium"; }
+        if !root.slim : Label { x:66px; y:parent.height - 40px; height:18px; width:100px; text:"Personal"; font-size:12px; color:Theme.dim; }
+        Tool { x:root.slim ? 19px : parent.width - 49px; y:parent.height - 58px; glyph:Theme.night ? "sun" : "moon"; command:"dark"; hint:"Change theme"; }
+        Rectangle { x:parent.width - 1px; y:0; width:1px; height:parent.height; background:Theme.line; }
+    }
+
+    mailbox := Rectangle {
+        x:root.side-w; y:0; visible:!root.hide-list;
+        width:root.list-w; height:parent.height; background:Theme.middle;
+        Label { x:22px; y:21px; height:40px; width:parent.width - 120px; text:root.box-title; font-size:31px; font-family:"Letter Serif"; }
+        Tool { x:parent.width - 86px; y:22px; glyph: root.compact ? "roomy" : "compact"; hint:"Change density"; command:"compact"; active:root.compact; }
+        Tool { x:parent.width - 48px; y:22px; glyph:"filter"; hint:"Show unread only"; command:"unread"; active:root.unread-only; hue:self.active ? Theme.green : Theme.tone; }
+        Rectangle {
+            x:18px; y:84px; width:parent.width - 36px; height:40px; border-radius:8px; background:Theme.paper;
+            border-width:1px; border-color:search.has-focus ? Theme.accent : Theme.line;
+            Icon { x:12px; y:11px; glyph:"search"; width:17px; }
+            if root.query == "" : Label { x:38px; width:parent.width - 57px; height:parent.height; font-size:13px; text:"Search mail"; color:Theme.faint; }
+            TouchArea { clicked => { search.focus(); } }
+            search := TextInput {
+                x:38px; width:parent.width - 72px; height:parent.height; font-size:13px;
+                vertical-alignment:center; single-line:true; color:Theme.ink; text <=> root.query;
+                edited => { Theme.action("search:" + self.text); }
+                accepted => { shortcuts.focus(); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) { root.query = ""; Theme.action("search:"); shortcuts.focus(); return accept; }
+                    return reject;
+                }
+            }
+            if root.query != "" : Tool { x:parent.width - 32px; y:6px; width:28px; height:28px; glyph:"close"; size:15px; hint:"Clear";
+                clicked => { root.query = ""; Theme.action("search:"); } }
+        }
+        list := Flickable {
+            x:0; y:138px; height:parent.height - self.y; width:parent.width;
+            content-width:self.width; content-height:max(self.height, letters.preferred-height + 10px);
+            letters := VerticalLayout {
+                x:0; y:0; width:list.width; height:self.preferred-height; padding:0; spacing:0;
+                for entry[i] in root.rows : tile-row := Rectangle {
+                    property <bool> chosen:root.mail.idx == entry.idx;
+                    property <length> offset:entry.heading == "" ? 0px : 36px;
+                    property <length> gutter:root.compact ? 20px : 24px;
+                    height: self.offset + (root.compact ? 46px : 98px);
+                    if tile-row.offset > 0px : Caption { x:22px; y:4px; height:24px; width:150px; text:entry.heading; }
+                    tile := Rectangle {
+                        x:9px; y:tile-row.offset; width:parent.width - 18px; height:parent.height - self.y - (root.compact ? 3px : 5px); border-radius:9px;
+                        background:tile-row.chosen ? Theme.chosen : row-click.has-hover ? Theme.hover : transparent;
+                        if entry.unread : Rectangle { x:9px; y:root.compact ? 18px : 19px; width:6px; height:6px; border-radius:3px; background:Theme.unread; }
+                        stamp := Label {
+                            x:parent.width - 77px; y:root.compact ? 0px : 10px; width:62px; height:root.compact ? parent.height : 24px;
+                            text:entry.date; font-size:11px; color:entry.unread ? Theme.unread : Theme.dim; horizontal-alignment:right;
+                        }
+                        if entry.starred && !root.compact : Icon { x:stamp.x + stamp.width - stamp.preferred-width - 23px; y:15px; width:13px; glyph:"star"; hue:Theme.gold; }
+                        who := Label {
+                            x:tile-row.gutter; y:root.compact ? 0px : 10px; height:root.compact ? parent.height : 24px;
+                            width:root.compact ? round(parent.width * 0.28 / 1px) * 1px : stamp.x - self.x - (entry.starred ? 29px : 0px);
+                            text:entry.sender; color:entry.unread ? Theme.unread : Theme.ink;
+                            font-family:"Letter Medium"; font-size:root.compact ? 13px : 14px;
+                        }
+                        Label {
+                            x:root.compact ? who.x + who.width + 10px : tile-row.gutter; y:root.compact ? 2px : 35px;
+                            width:(root.compact ? stamp.x + stamp.width - stamp.preferred-width - 12px : parent.width - 14px) - self.x;
+                            height:root.compact ? parent.height : 25px; text:entry.subject; font-family:"Letter Serif"; font-size:root.compact ? 17px : 19px;
+                            color:entry.unread ? Theme.unread : Theme.ink;
+                        }
+                        if !root.compact : Label { x:tile-row.gutter; y:59px; height:22px; width:parent.width - self.x - 16px; text:entry.preview; font-size:13px; color:Theme.dim; }
+                        row-click := TouchArea { mouse-cursor:pointer;
+                            clicked => { shortcuts.focus(); Theme.action("open:\{entry.idx}"); }
+                        }
+                    }
+                }
+            }
+        }
+        if list.content-height > list.height : Rectangle {
+            x:parent.width - 5px; y:list.y - list.content-y / list.content-height * list.height; width:3px; height:list.height / list.content-height * list.height;
+            border-radius:2px; background:Theme.dim; opacity:0.15;
+        }
+        if root.rows.length == 0 : Label { x:12px; y:178px; width:parent.width - 24px; height:30px; horizontal-alignment:center; text:"No messages"; color:Theme.dim; }
+        Rectangle { x:parent.width - 1px; y:0; width:1px; height:parent.height; background:Theme.line; }
+    }
+
+    pane := Rectangle {
+        x:root.side-w + (root.hide-list ? 0px : root.list-w); y:0; width:parent.width - self.x; height:parent.height;
+        property <length> inset:self.width < 620px ? 24px : 42px;
+        property <length> bar:self.width < 600px ? 18px : 30px;
+        visible:root.rows.length > 0;
+        Tool { x:pane.bar; y:16px; glyph:root.folder == 4 ? "inbox" : "archive"; hint:"Archive or restore"; command:"archive"; }
+        Tool { x:pane.bar + 40px; y:16px; glyph:root.folder == 5 ? "inbox" : "trash"; hint:"Trash or restore"; command:"trash"; }
+        Rectangle { x:pane.bar + 85px; y:22px; width:1px; height:22px; background:Theme.line; }
+        Tool { x:pane.bar + 98px; y:16px; glyph:root.mail.unread ? "read" : "unread"; hint:"Toggle unread"; command:"read"; }
+        Tool { x:pane.bar + 138px; y:16px; glyph:"star"; hint:"Toggle star"; command:"star"; hue:root.mail.starred ? Theme.gold : Theme.tone; }
+        Tool { x:pane.bar + 178px; y:16px; glyph:"menu"; hint:"Toggle list"; command:"focus"; active:root.hide-list; }
+        Label { x:parent.width - pane.bar - 165px; y:16px; width:78px; height:34px; color:Theme.dim; font-size:13px;
+            horizontal-alignment:right; text:"\{root.position} of \{root.rows.length}"; }
+        Tool { x:parent.width - pane.bar - 72px; y:16px; glyph:"left"; hint:"Previous"; command:"prev"; enabled:root.position > 1; }
+        Tool { x:parent.width - pane.bar - 32px; y:16px; glyph:"right"; hint:"Next"; command:"next"; enabled:root.position < root.rows.length; }
+        Rule { x:0; y:65px; width:parent.width; }
+        reader := Flickable {
+            x:0; y:66px; width:parent.width; height:parent.height - self.y;
+            content-width:self.width; content-height:max(self.height,rich.y + rich.height + 46px);
+            head := Rectangle {
+                width:min(940px,reader.width - 2 * pane.inset); x:round((reader.width - self.width) / 2px) * 1px; y:0;
+                height:166px;
+                Label { x:0; width:parent.width; y:28px; height:49px; text:root.mail.subject; font-family:"Letter Serif"; font-size:pane.width < 580px ? 30px : 36px; }
+                Rectangle { x:0; y:91px; width:42px; height:42px; border-radius:21px; background:Theme.tint;
+                    Label { width:parent.width; height:parent.height; horizontal-alignment:center; text:root.mail.initials; font-family:"Letter Medium"; color:Theme.accent; }
+                }
+                Label { x:55px; y:88px; width:parent.width - 240px; height:24px; text:root.mail.sender; font-family:"Letter Medium"; font-size:15px; }
+                Label { x:55px; y:112px; width:parent.width - 240px; height:22px; text:root.folder == 2 || root.folder == 3 ? "from me" : "to me"; font-size:13px; color:Theme.dim; }
+                Label { x:parent.width - 202px; y:91px; width:148px; height:42px; text:root.mail.stamp; font-size:13px; color:Theme.dim; horizontal-alignment:right; }
+                Tool { x:parent.width - 34px; y:95px; glyph:"reply"; hint:"Reply"; command:"reply"; size:19px; }
+                Rule { x:0; width:parent.width; y:164px; }
+            }
+            rich := Rectangle {
+                width:min(560px,head.width); x:round((reader.width - self.width) / 2px) * 1px; y:head.height + 39px;
+                height:root.waiting || root.failed ? 170px : root.document-height * 1px;
+                if !root.waiting && !root.failed && root.document-height > 0 : Image {
+                    x:0; y:root.strip-top * 1px; width:parent.width; height:root.strip-height * 1px;
+                    source:root.document; image-fit:fill;
+                }
+                if !root.waiting && root.preview-link.w > 0 : TouchArea {
+                    x:root.preview-link.left * 1px; y:root.preview-link.top * 1px;
+                    width:root.preview-link.w * 1px; height:root.preview-link.h * 1px;
+                    mouse-cursor:pointer; clicked => { Theme.action("zoom"); }
+                }
+                if root.waiting : Rectangle {
+                    x:0; y:0; width:parent.width; height:110px;
+                    for ratio[i] in [0.35,0.84,0.69] : Rectangle {
+                        x:0; y:8px + i * 28px; height:10px; width:parent.width * ratio;
+                        border-radius:4px; background:Theme.line;
+                    }
+                }
+                if root.failed : Label {
+                    x:0; y:0; height:32px; width:parent.width; text:"Unable to render this message."; color:Theme.dim;
+                }
+            }
+        }
+        if reader.content-height > reader.height : Rectangle {
+            x:parent.width - 5px; y:reader.y - reader.content-y / reader.content-height * reader.height; width:3px; height:reader.height / reader.content-height * reader.height;
+            border-radius:2px; background:Theme.dim; opacity:0.15;
+        }
+    }
+    if root.rows.length == 0 : Label { x:pane.x; width:pane.width; height:parent.height; horizontal-alignment:center;
+        text:root.query != "" ? "No mail matches your search" : "Nothing here yet"; font-family:"Letter Serif"; font-size:26px; color:Theme.dim; }
+    if root.zoom : Rectangle {
+        width:parent.width; height:parent.height; background:#101811cc;
+        TouchArea { clicked => { Theme.action("cancel"); } }
+        Image { width:min(parent.width - 96px,1184px,(parent.height - 130px) * 16 / 9); height:self.width * 9/16; source:Theme.asset("valley.jpg"); image-fit:contain; }
+        Tool { x:parent.width - 56px; y:17px; glyph:"close"; command:"cancel"; hue:"white"; hint:"Close poster"; }
+        Label { y:parent.height - 55px; width:parent.width; height:32px; text:"Film poster   ·   Offline preview"; horizontal-alignment:center; color:white; }
+    }
+
+    Rectangle {
+        visible:root.editor;
+        width:parent.width; height:parent.height; background:#17221866;
+        TouchArea {}
+        Rectangle {
+            width:min(610px,parent.width - 100px); height:min(500px,parent.height - 120px);
+            background:Theme.paper; border-radius:14px;
+            Label { x:28px; y:21px; height:40px; width:parent.width - 85px; font-family:"Letter Serif"; font-size:26px; text:root.reply ? "Reply" : "New message"; }
+            Tool { x:parent.width - 56px; y:22px; glyph:"close"; hint:"Discard"; command:"cancel"; }
+            Label { x:28px; y:72px; height:43px; width:72px; color:Theme.dim; text:"To"; }
+            to-input := TextInput { x:104px; y:72px; width:parent.width - 138px; height:43px; single-line:true; font-size:14px; color:Theme.ink;
+                vertical-alignment:center; text <=> root.recipient; accepted => { subject-input.focus(); } }
+            Rule { x:28px; y:115px; width:parent.width - 56px; }
+            Label { x:28px; y:116px; height:43px; width:72px; color:Theme.dim; text:"Subject"; }
+            subject-input := TextInput { x:104px; y:116px; width:parent.width - 138px; height:43px; single-line:true; font-size:14px; color:Theme.ink;
+                vertical-alignment:center; text <=> root.subject; accepted => { message-input.focus(); } }
+            Rule { x:28px; y:159px; width:parent.width - 56px; }
+            scroller := Flickable {
+                x:28px; y:180px; width:parent.width - 56px; height:parent.height - 268px;
+                content-width:self.width; content-height:max(self.height,message-input.preferred-height);
+                message-input := TextInput { x:0; y:0; width:scroller.width; height:scroller.content-height; wrap:word-wrap; single-line:false;
+                    font-size:15px; color:Theme.ink; vertical-alignment:top; text <=> root.prose;
+                    cursor-position-changed(pos) => {
+                        if (pos.y + scroller.content-y < 0px) { scroller.content-y = -pos.y; }
+                        else if (pos.y + scroller.content-y + 21px > scroller.height) { scroller.content-y = scroller.height - pos.y - 21px; }
+                    }
+                }
+            }
+            Label { x:28px; y:parent.height - 65px; height:40px; width:parent.width - 205px; text:"Drafts last until you close this demo."; color:Theme.dim; font-size:12px; }
+            Rectangle { x:parent.width - 149px; y:parent.height - 65px; width:121px; height:40px; border-radius:8px; background:#28533d;
+                Label { width:parent.width; height:parent.height; text:"Save draft"; color:white; horizontal-alignment:center; font-family:"Letter Medium"; }
+                TouchArea { mouse-cursor:pointer; clicked => { Theme.action("save:" + root.recipient + "\n" + root.subject + "\n" + root.prose); } }
+            }
+        }
+    }
+    }
+}

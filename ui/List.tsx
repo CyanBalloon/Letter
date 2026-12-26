@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Archive, ChevronDown, CircleCheck, CloudOff, Flag, Inbox, LoaderCircle, Mail, MailOpen, Paperclip, Pencil, Pin, RotateCw, Search, Star, Trash2, X } from 'lucide-react'
+import { Archive, ChevronDown, CircleCheck, CloudOff, Flag, Inbox, List, LoaderCircle, Paperclip, Pencil, Pin, RotateCw, Search, Star, Trash2, X } from 'lucide-react'
 import { Action, IconButton, LayoutButton, MessagePin, Popover } from './components'
 import type { WithMail } from './components'
 import { MobileMenu } from './Sidebar'
@@ -21,10 +21,19 @@ export function MessageList({app}:WithMail) {
   const filter=app.filter
   const [showSearch,setShowSearch]=useState(!!query)
   const input=useRef<HTMLInputElement>(null)
+  const heading=useRef<HTMLDivElement>(null)
+  const [pastHeading,setPastHeading]=useState(false)
   const list=useRef<HTMLDivElement>(null)
   const view=useRef<HTMLDivElement>(null)
   const items=app.visibleItems
   const selected=app.selectedId
+  const account=app.name(loc.account)
+  const folder=app.currentName
+  useEffect(()=>{
+    const observer=new IntersectionObserver(([entry])=>setPastHeading(!entry.isIntersecting),{root:view.current})
+    observer.observe(heading.current!)
+    return ()=>observer.disconnect()
+  },[])
   const loadMore=async()=>{
     const scroller=view.current
     if(!scroller)return
@@ -48,7 +57,7 @@ export function MessageList({app}:WithMail) {
   },[app,filter,app.query])
   useLayoutEffect(()=>{
     if(selected)list.current?.querySelector<HTMLElement>('[aria-current=true]')?.scrollIntoView({block:'nearest',behavior:'instant'})
-  },[selected,app.sideBySide])
+  },[selected,app.sideBySide,app.prefs.singleLine])
   const search=()=>{setShowSearch(true); setTimeout(()=>input.current?.focus(),0)}
   const clear=()=>{setQuery(''); setShowSearch(false); if(app.query) app.setSearch('')}
   useEffect(()=>{
@@ -62,23 +71,26 @@ export function MessageList({app}:WithMail) {
   return <section aria-label="Message list" id="folder-list" className="page list-page">
     <header className="toolbar list-tools">
       <MobileMenu app={app}/>
-      <span className="crumb ellip">{app.name(loc.account)} <span>/</span> {app.currentName}</span>
-      <IconButton label={pinned?'Unpin folder':'Pin folder'} className={'pin-button'+(pinned?' selected':'')} onClick={()=>app.pin(loc)}><Star fill={pinned?'currentColor':'none'}/></IconButton>
-      <div className="spacer"/>
-      {showSearch && <div className="search"><Search/><input ref={input} placeholder={'Search '+app.currentName} aria-label="Search this folder" disabled={app.sending} value={query} maxLength={200} onChange={e=>setQuery(e.target.value)}/>
-        <IconButton label="Close search" shortcut="back" onClick={clear}><X/></IconButton></div>}
-      {!showSearch && <IconButton label="Search this folder" className="search-toggle" shortcut="search" onClick={search}><Search/></IconButton>}
+      {showSearch ? <div className="search"><Search/><input ref={input} placeholder={'Search '+folder} aria-label="Search this folder" disabled={app.sending} value={query} maxLength={200} onChange={e=>setQuery(e.target.value)}/>
+        <IconButton label="Close search" shortcut="back" onClick={clear}><X/></IconButton></div> : <>
+        <span className="crumb ellip" title={account+' / '+folder}>{account}{pastHeading && <><span> / </span>{folder}</>}</span>
+        <IconButton label="Search this folder" className="search-toggle" shortcut="search" onClick={search}><Search/></IconButton>
+      </>}
       <IconButton label="Refresh" shortcut="refresh" disabled={app.loading||app.more} onClick={()=>void app.refresh(true)}><RotateCw className={app.loading?'spin':''}/></IconButton>
+      <IconButton label="Single-line view" className="single-line-toggle" aria-pressed={app.prefs.singleLine}
+        onClick={()=>app.preference('singleLine',!app.prefs.singleLine)}><List/></IconButton>
       <LayoutButton app={app}/>
       <IconButton label="Compose" shortcut="compose" className="mobile" onClick={()=>app.compose()}><Pencil/></IconButton>
     </header>
     <div className="content-scroll" ref={view} onScroll={e=>{app.listScroll=e.currentTarget.scrollTop}}>
       <div className="page-column list-view">
-        <div className="list-heading">
-          <h1>{query?'Search results':app.currentName}</h1>
-          <Popover label="Filter messages" style="filter" button={<>{filter}<ChevronDown/></>}>
+        <div className="list-heading" ref={heading}>
+          <h1 className="ellip" title={account+' / '+folder}>{folder}</h1>
+          <IconButton label={pinned?'Unpin folder':'Pin folder'} className={'pin-button'+(pinned?' selected':'')} onClick={()=>app.pin(loc)}><Star fill={pinned?'currentColor':'none'}/></IconButton>
+          {showSearch && <span className="search-account ellip" title={account}>{account}</span>}
+          <Popover label="Filter messages" style={filter==='All'?'filter':'filter filtered'} button={<>{filter}<ChevronDown/></>}>
             {(['All','Unread','Flagged','Pinned'] as const).map(name=>
-              <Action key={name} active={filter===name} onClick={()=>app.filterBy(name)}>{name}</Action>)}
+              <Action key={name} active={filter===name} shortcut={name==='Unread'?'unreadOnly':undefined} onClick={()=>app.filterBy(name)}>{name}</Action>)}
           </Popover>
         </div>
         {app.error && <div className="alert"><CloudOff/><span>{app.error}</span><button className="inline" onClick={()=>void app.refresh(true)}>Retry</button></div>}
@@ -89,7 +101,7 @@ export function MessageList({app}:WithMail) {
             <IconButton label="Discard local draft" onClick={()=>{if(confirm('Discard this draft?'))app.dropDraft(draftKey(d.account,d.mode,d.original))}}><Trash2/></IconButton>
           </div>)}
         </>}
-        <div className="message-list" ref={list}>
+        <div className={'message-list'+(app.prefs.singleLine?' single-line':'')} ref={list}>
           {items.map((m,i)=>{
             const fixed=app.messagePinned(m)
             const group=fixed?'Pinned':dateGroup(m)
@@ -108,7 +120,10 @@ export function MessageList({app}:WithMail) {
           </button> : !!items.length && (query || filter!=='All'?'End of results':'End of folder')}
         </div>}
         {!items.length && !drafts.length && !app.error && <div className="empty">
-          {app.loading ? <><LoaderCircle className="spin"/>Getting mail…</> : <><CircleCheck/>{query || filter!=='All'?'No matching messages':'This folder is empty'}</>}
+          {app.loading ? <><LoaderCircle className="spin"/>Getting mail…</> : <>
+            <CircleCheck/>{app.next?'No matches in loaded mail':query || filter!=='All'?'No matching messages':'This folder is empty'}
+            {filter!=='All' && <button className="inline" onClick={()=>app.filterBy('All')}>Clear filter</button>}
+          </>}
         </div>}
         {!app.demo && app.lastSync && !app.error && <div className="synced">Updated {app.lastSync.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}</div>}
       </div>
@@ -126,9 +141,10 @@ const MessageRow=memo(function MessageRow({app,m,current,sender,fixed,group,arch
     <div className={'mail-row'+(!m.read?' unread':'')+(current?' current':'')}>
       <button className="row-open" aria-label={sender+', '+subject(m)+(m.read?'':', unread')+(fixed?', pinned':'')} data-message={m.id} aria-current={current?'true':undefined}
         onClick={()=>void app.open(m)} onDoubleClick={()=>{if(current)app.expandMessage()}} disabled={sending}>
-        <span className="unread-mark"/>
-        <span className="row-author ellip">{sender}</span>
-        <span className="row-title ellip">{subject(m)}</span>
+        <span className="row-author" title={sender}>
+          <span className="ellip">{sender}</span>
+        </span>
+        <span className="row-title ellip" title={subject(m)}>{subject(m)}</span>
         <span className="row-preview ellip">{m.preview}</span>
         <span className="row-meta">
           {fixed && <Pin className="pinned-mark" fill="currentColor"/>}
@@ -137,9 +153,11 @@ const MessageRow=memo(function MessageRow({app,m,current,sender,fixed,group,arch
           <time dateTime={m.date} title={fullDate(m.date)}>{itemDate(m.date)}</time>
         </span>
       </button>
+      <IconButton className="read-toggle" label={m.read?'Mark unread':'Mark read'} shortcut="read" disabled={sending} onClick={()=>app.toggleRead(m)}>
+        <span className="unread-mark" aria-hidden/>
+      </IconButton>
       <div className="row-actions">
         <MessagePin app={app} item={m}/>
-        <IconButton label={m.read?'Mark unread':'Mark read'} shortcut="read" disabled={sending} onClick={()=>app.toggleRead(m)}>{m.read?<Mail/>:<MailOpen/>}</IconButton>
         <IconButton label={m.flagged?'Unflag':'Flag'} shortcut="flag" disabled={sending} onClick={()=>void app.update(m,{flagged:!m.flagged})}><Flag fill={m.flagged?'currentColor':'none'}/></IconButton>
         <IconButton label={archived?'Move to inbox':'Archive'} shortcut="archive" disabled={busy||sending} onClick={()=>app.archive(m)}>{archived?<Inbox/>:<Archive/>}</IconButton>
       </div>

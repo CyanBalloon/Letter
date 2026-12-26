@@ -1,77 +1,67 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import DOMPurify from 'dompurify'
-import { ExternalLink, ImageOff } from 'lucide-react'
 import {emptyFrame, renderMessage} from './mailDocument'
 import {desktop,request} from './bridge'
 import {frameShortcut} from './shortcuts'
 import type {WithMail} from './components'
 import type {Body} from './types'
-import {pictureSender} from './types'
+import type {Rendered} from './mailDocument'
 
 export type DisplayMode='formatted'|'original'|'simple'
 export function HtmlBody({app,data,mode}:WithMail&{data:Body;mode:DisplayMode}) {
   const frame=useRef<HTMLIFrameElement>(null)
   const [loaded,setLoaded]=useState(false)
   const [fallback,setFallback]=useState('')
-  const [external,setExternal]=useState<string[]>([])
-  const [pictures,setPictures]=useState<Record<string,string>|null>(null)
-  const [loading,setLoading]=useState(false)
   const [failed,setFailed]=useState(false)
-  const attempted=useRef(false)
-  const account=app.account, sender=pictureSender(data.item.from.address)
-  const automatic=desktop && !app.demo && !!sender && app.pictureSenders(account).includes(sender)
+  const rendered=useRef<Rendered|null>(null)
+  const enabled=desktop && !app.demo && app.prefs.privatePictures
+  const key=JSON.stringify([app.account,data.item.id])
   const dark=app.prefs.theme==='dark'||(app.prefs.theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches)
   const size=app.prefs.size,serif=app.prefs.serif
   useLayoutEffect(()=>{
     if(!frame.current||!loaded||!data.html||mode==='simple') return
     try {
-      const result=renderMessage(frame.current,data,dark,mode==='original',size,serif,url=>app.follow(url),pictures??{})
-      setExternal(result.external)
+      const result=renderMessage(frame.current,data,dark,mode==='original',size,serif,url=>app.follow(url))
+      rendered.current=result
+      if(enabled)for(const url of result.external){
+        const cached=app.pictures.get(key+url)
+        if(cached)result.picture(url,cached)
+      }
       setFallback(result.text || data.item.preview)
       setFailed(false)
       const doc=frame.current.contentDocument
       doc?.addEventListener('keydown',frameShortcut)
-      return ()=>{result.dispose();doc?.removeEventListener('keydown',frameShortcut)}
+      return ()=>{rendered.current=null;result.dispose();doc?.removeEventListener('keydown',frameShortcut)}
     } catch {
       const node=DOMPurify.sanitize(data.html,{RETURN_DOM:true,ALLOWED_TAGS:['div','p','br']})
       setFallback(node?.textContent?.trim() || data.item.preview)
       setFailed(true)
     }
-  },[app,loaded,data.html,data.inlineImages,dark,mode,size,serif,pictures])
+  },[app,loaded,data.html,data.inlineImages,dark,mode,size,serif,enabled,key])
   const plain=failed || mode==='simple'
-  const loadPictures=useCallback(async()=>{
-    if(loading||pictures||plain||!external.length||!desktop||app.demo)return
-    if(app.account!==account || app.letter?.item.id!==data.item.id)return
-    setLoading(true)
-    try {
-      setPictures(await request('pictures',{urls:external.slice(0,20)}))
-    }catch(e){app.fail(e)}finally{setLoading(false)}
-  },[app,account,data.item.id,external,loading,pictures,plain])
+
+  // Message text and inline images are already in the frame. Keep one download
+  // batch across appearance changes and insert each result into the live frame.
   useEffect(()=>{
-    if(!automatic){attempted.current=false;return}
-    if(attempted.current || plain || loading || pictures || !external.length)return
-    // Try once per open message, including when the preference is enabled
-    // here. A failed request must not retry on every render.
-    attempted.current=true
-    void loadPictures()
-  },[automatic,plain,loading,pictures,external,loadPictures])
-  const alwaysLoad=()=>{
-    app.setPictureSender(account,sender,true)
-    app.notify('Always loading pictures from '+sender+' in '+app.name(account)+'.',
-      {action:'Undo',run:()=>app.setPictureSender(account,sender,false)})
-  }
+    if(!enabled || !loaded || plain || !rendered.current)return
+    const urls=rendered.current.external.filter(url=>!app.pictures.get(key+url))
+    if(!urls.length)return
+    let active=true,finished=false
+    const accept=({url,src}:{url:string;src:string})=>{
+      if(active && urls.includes(url) && rendered.current?.picture(url,src))app.pictures.put(key+url,src)
+    }
+    void request('pictures',{urls},accept).then(result=>{
+      for(const [url,src] of Object.entries(result))accept({url,src})
+    }).catch(()=>{
+      // Leave alternate text in place. Never give WebView a remote URL.
+    }).finally(()=>{finished=true})
+    return ()=>{
+      active=false
+      if(!finished)void request('cancelPictures',{}).catch(()=>{})
+    }
+  },[app,enabled,loaded,plain,key,data.html])
   return <>
-    {(failed||(!plain && external.length>0)) && <div className="image-note"><ImageOff/>
-      {failed?'Showing simplified text.':pictures?'Some pictures couldn’t load.':'External images are hidden.'}
-      {!plain && desktop && !app.demo && !pictures && <>
-        <button className="inline" disabled={loading} title="Load pictures for this message. The sender may see that you opened it."
-          onClick={()=>void loadPictures()}>{loading?'Loading…':'Load pictures'}</button>
-        {sender && !automatic && <button className="inline" disabled={loading} onClick={alwaysLoad}
-          title={'Always load pictures from '+sender+' in '+app.name(account)+'. The sender may see when you open their messages.'}>
-          Always load from this sender</button>}
-      </>}
-      {data.webLink && <button className="inline" onClick={()=>app.openLink(data.webLink)}>Open in Outlook<ExternalLink/></button>}
-    </div>}
+    {failed && <div className="image-note">Showing simplified text.</div>}
     <div className={'html-body'+(mode==='original'?' original':'')} hidden={plain}>
       <iframe ref={frame} title="Formatted email" sandbox="allow-same-origin" referrerPolicy="no-referrer"
         srcDoc={emptyFrame} onLoad={()=>setLoaded(true)}/>

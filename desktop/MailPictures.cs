@@ -1,64 +1,25 @@
 using System.Net;
-using System.Net.Sockets;
 
 namespace Letter;
 
-// Optional, per-open-message pictures. Never share a Graph HttpClient, cookies,
+// Per-open-message pictures. Never share a Graph HttpClient, cookies,
 // browser session, credentials, referrer, local network or disk cache here.
 internal static class MailPictures
 {
     private const int Limit = 2 * 1024 * 1024;
     private const int Total = 8 * 1024 * 1024;
 
-    internal static bool IsPublic(IPAddress address)
+    internal static bool Allowed(string url)
     {
-        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-        var b = address.GetAddressBytes();
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            // Global unicast only, excluding transition and documentation prefixes.
-            return (b[0] & 0xe0) == 0x20 && !(b[0]==0x20 && (b[1]==2 ||
-                (b[1]==1 && (b[2] <= 1 || (b[2]==0xd && b[3]==0xb8))))) &&
-                !(b[0]==0x3f && b[1]==0xff && b[2]<16);
-        }
-        return b[0] is not (0 or 10 or 127 or >=224) &&
-            !(b[0]==100 && b[1] is >=64 and <=127) &&
-            !(b[0]==169 && b[1]==254) && !(b[0]==172 && b[1] is >=16 and <=31) &&
-            !(b[0]==192 && b[1] is 0 or 88 or 168) &&
-            !(b[0]==198 && (b[1] is 18 or 19 || (b[1]==51 && b[2]==100))) &&
-            !(b[0]==203 && b[1]==0 && b[2]==113);
+        if (url is not {Length: > 0 and <= 8192} || url.Any(char.IsControl) ||
+            !Uri.TryCreate(url,UriKind.Absolute,out var u) || u.Scheme != Uri.UriSchemeHttps ||
+            u.Port != 443 || u.HostNameType != UriHostNameType.Dns || u.IsLoopback || u.IsUnc ||
+            u.UserInfo.Length != 0) return false;
+        string host = u.IdnHost.TrimEnd('.');
+        return host.Contains('.') && !IPAddress.TryParse(host,out _) &&
+            !new[]{".local",".localhost",".onion",".exit",".internal",".home.arpa"}
+                .Any(suffix => host.EndsWith(suffix,StringComparison.OrdinalIgnoreCase));
     }
-
-    internal static bool Allowed(string url) =>
-        url is {Length: > 0 and <= 8192} && !url.Any(char.IsControl) &&
-        Uri.TryCreate(url,UriKind.Absolute,out var u) && u.Scheme == Uri.UriSchemeHttps &&
-        u.Port==443 && u.HostNameType==UriHostNameType.Dns && !u.IsLoopback && !u.IsUnc &&
-        u.UserInfo.Length==0 && u.IdnHost.Contains('.') && !u.IdnHost.EndsWith(".local",StringComparison.OrdinalIgnoreCase);
-
-    private static async ValueTask<Stream> Connect(SocketsHttpConnectionContext context,CancellationToken ct)
-    {
-        var host=context.DnsEndPoint;
-        var addresses=await Dns.GetHostAddressesAsync(host.Host,ct);
-        foreach(var address in addresses.Where(IsPublic))
-        {
-            var socket = new Socket(address.AddressFamily,SocketType.Stream,ProtocolType.Tcp);
-            try
-            {
-                // Connect to the vetted address itself, avoiding a second lookup.
-                await socket.ConnectAsync(address,host.Port,ct);
-                return new NetworkStream(socket,ownsSocket:true);
-            }
-            catch(SocketException){socket.Dispose();}
-            catch {socket.Dispose(); throw;}
-        }
-        throw new HttpRequestException("No public image server is available.");
-    }
-
-    internal static HttpClient NewClient() => new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect=false, UseCookies=false, UseProxy=false, ConnectCallback=Connect,
-        ConnectTimeout=TimeSpan.FromSeconds(4), MaxResponseHeadersLength=32
-    });
 
     private static string? Type(ReadOnlySpan<byte> data)
     {
@@ -69,10 +30,11 @@ internal static class MailPictures
         return null;
     }
 
-    internal static async Task<Dictionary<string,string>> Fetch(HttpClient http,string[] urls,CancellationToken ct)
+    internal static async Task<Dictionary<string,string>> Fetch(HttpClient http,string[] urls,CancellationToken ct,
+        Action<string,string>? received = null)
     {
         using var time = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        time.CancelAfter(TimeSpan.FromSeconds(15));
+        time.CancelAfter(TimeSpan.FromSeconds(35));
         var pictures = new Dictionary<string,string>(StringComparer.Ordinal);
         int remaining=Total;
         await Parallel.ForEachAsync(urls.Where(Allowed).Distinct().Take(20),
@@ -90,8 +52,10 @@ internal static class MailPictures
                 {
                     if (data.Length > remaining) return;
                     remaining-=data.Length;
-                    pictures[url]=$"data:image/{mime};base64,{Convert.ToBase64String(data)}";
                 }
+                string value=$"data:image/{mime};base64,{Convert.ToBase64String(data)}";
+                if (received != null) received(url,value);
+                else lock(pictures) pictures[url]=value;
             }
             catch(Exception e) when (!ct.IsCancellationRequested && e is IOException or HttpRequestException or OperationCanceledException)
             {

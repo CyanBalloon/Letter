@@ -3,7 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace Letter;
 
-internal sealed record LinkHint(string Destination, string Warning);
+internal sealed record LinkHint(string Destination, string Warning)
+{
+    internal bool Wrapped { get; init; }
+}
 internal sealed record SenderNotice(string Sender, string Reply)
 {
     internal bool Flagged => Sender.Length != 0 || Reply.Length != 0;
@@ -95,7 +98,20 @@ internal static class MailSafety
         return new(warning, reply);
     }
 
-    static string Host(Uri uri) => uri.IdnHost.TrimEnd('.').ToLowerInvariant();
+    // Uri.TryCreate can accept a name which later fails IDNA conversion.
+    // Reject bad targets and treat a malformed caption as text. Neither
+    // should interrupt parsing the rest of the email.
+    internal static bool Allowed(string url)
+    {
+        try { return MailPictures.Allowed(url); }
+        catch (UriFormatException) { return false; }
+    }
+
+    static string Host(Uri uri)
+    {
+        try { return uri.IdnHost.TrimEnd('.').ToLowerInvariant(); }
+        catch (UriFormatException) { return ""; }
+    }
 
     // Preview the destination of a Microsoft wrapper without ever rewriting the
     // URL passed to the browser. Do not follow a redirect to find a destination.
@@ -139,10 +155,14 @@ internal static class MailSafety
         string host = Host(targetUri);
         string shown = LabelHost(label);
         string warning = "";
+        if (host == "") return new(Host(outer), "Check the link destination");
         if (label.Any(Disguised) || url.Any(Disguised)) warning = "This link contains hidden characters";
         else if (shown != "" && !Related(shown, host) && shown != Host(outer)) warning = "The link text names a different domain";
         else if (Lookalike(host, own)) warning = "This address resembles another domain";
         else if (targetUri.Scheme == "http") warning = "Unencrypted HTTP";
-        return new(host + (inner == null ? "" : "  ·  via Microsoft Safe Links"), warning);
+        return new(host + (inner == null ? "" : "  ·  via Microsoft Safe Links"), warning)
+        {
+            Wrapped = inner != null && warning == "" && Allowed(inner.AbsoluteUri)
+        };
     }
 }

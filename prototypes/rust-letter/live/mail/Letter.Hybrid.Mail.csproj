@@ -13,7 +13,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RootNamespace>Letter</RootNamespace>
     <AssemblyName>Letter.Hybrid.Mail</AssemblyName>
-    <Version>0.3.5</Version>
+    <Version>0.3.6</Version>
     <!-- Public verification key only. Source builds follow the same channel
          as installed copies, even on machines without a signing key. -->
     <LetterHybridUpdateKey Condition="'$(LetterHybridUpdateKey)' == ''">RUNTMSAAAAD5ehQvPq70baD1ctxsG7XaO7eukCZgb2aqHLUe/2I0TTMcSlJ3n8RiDfu7Ueuu0EP5WZlRdEkC99BT9gTAunEI</LetterHybridUpdateKey>

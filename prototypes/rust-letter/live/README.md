@@ -1,4 +1,4 @@
-# Letter Hybrid 0.3.5 for Windows
+# Letter Hybrid 0.3.6 for Windows
 
 To work on Hybrid on a new PC, follow the [Windows setup and build guide](../../../HYBRID.md).
 
@@ -26,7 +26,11 @@ Hover over a row for quick actions. The dot changes read status without opening 
 
 Use **Settings → Appearance** for the theme, reading size, serif text, unread counts, automatic read marking, single-line or preview rows, and reading pane. **Automatic** switches at 1,360 logical pixels. **Side by side** fits from 1,080. Drag the divider to resize, double-click to reset, or focus the divider and use the arrow keys and Enter.
 
-The reader’s **…** menu includes reply all, forward, move, original colors, simplified text, **Select or copy text** and **Open in Outlook**. The Qt reader renders a restricted HTML and CSS subset. Complex newsletters can differ from WebView2. Very wide tables can scroll horizontally. Review a link before opening it in the system browser. Save supported attachments to a new local file. Use Outlook for attached messages, unsupported items and server drafts.
+The reader’s **…** menu includes reply all, forward, move, original colors, simplified text, **Select or copy text** and **Open in Outlook**. The native Qt reader lays out mail without an embedded browser. It adapts tables, images and text to the available width. In a narrow pane, a single wide record can appear in groups with the headings above each value. Very wide tables can scroll horizontally.
+
+Use **… → Use original colors** for the sender’s palette or **… → Show simplified text** for larger text. The native reader supports a subset of HTML and CSS. Sender fonts, animations and external pictures can differ from Outlook. If a layout fails, **Read as text** opens a text version.
+
+Long links displayed as literal Microsoft Safe Links may show the destination domain and **via Microsoft Safe Links**. Opening a link still uses the original Microsoft URL. **Select or copy text** keeps the full address. Review a link before opening it in the system browser. Save supported attachments to a new local file. Use Outlook for attached messages, unsupported items and server drafts.
 
 **Compose** starts or resumes a new draft for the current sender. **From** switches between senders and their separate new drafts. Replies and forwards use the account that received the original. Add Cc or Bcc, attach files, and choose a signature. Set defaults in **Settings → Signatures**. For a short reply, use **Write a reply** below the message and expand it to continue in the editor.
 

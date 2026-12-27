@@ -33,7 +33,7 @@ pub struct Output {
 }
 
 unsafe extern "C" {
-    fn letter_links(layout: *mut c_void, out: *mut Area, count: i32) -> i32;
+    fn letter_links(layout: *mut c_void, out: *mut Area, count: i32, top: i32, height: i32) -> i32;
     fn fill_picture(image: *mut c_void, rgba: *const u8, w: i32, h: i32, bytes: i32) -> bool;
     fn letter_create_app(assets: *const c_char, system: bool) -> *mut c_void;
     fn letter_drop_app(app: *mut c_void);
@@ -89,16 +89,33 @@ pub struct Strip {
     pub height: i32,
 }
 
+const MAX_PIXELS: i64 = 16_777_216;
+
 impl Strip {
-    pub fn around(scroll: i32, visible: i32) -> Self {
+    /// On a high-DPI monitor, reduce the scroll buffer first. Only reduce
+    /// raster scale when the viewport itself would exceed the pixel budget.
+    pub fn for_view(scroll: i32, visible: i32, width: i32, dpi: f32) -> (Self, f32) {
         let visible = visible.clamp(1, 8192);
-        let step = ((visible + 63) / 64 * 32).max(256);
-        let top = (scroll.max(0) / step - 1).max(0) * step;
-        Self {
-            left: 0,
-            top,
+        let width = width.clamp(1, 940);
+        let headroom = 96;
+        let limit = (MAX_PIXELS as f64 / ((width + 1) * (visible + headroom + 1)) as f64).sqrt();
+        let scale = dpi.clamp(0.25, 8.).min((limit * 32.).floor() as f32 / 32.);
+        let physical_width = (f64::from(width) * f64::from(scale)).round().max(1.) as i64;
+        let rows = ((MAX_PIXELS / physical_width) as f64 / f64::from(scale)).floor() as i32;
+        let step = ((visible + 63) / 64 * 32)
+            .max(256)
+            .min((rows - visible) / 96 * 32)
+            .max(32);
+        let strip = Self {
+            top: (scroll.max(0) / step - 1).max(0) * step,
             height: visible + 3 * step,
-        }
+            left: 0,
+        };
+        (strip, scale)
+    }
+
+    pub fn around(scroll: i32, visible: i32) -> Self {
+        Self::for_view(scroll, visible, 1, 1.).0
     }
 
     fn within(self, full_height: i32) -> Self {
@@ -181,7 +198,7 @@ impl Renderer {
         self.cached = None;
     }
     pub fn draw(&mut self, job: &Job) -> Option<Output> {
-        if !(1..=740).contains(&job.width) || !(0.25..=8.).contains(&job.scale) {
+        if !(1..=940).contains(&job.width) || !(0.25..=8.).contains(&job.scale) {
             return None;
         }
         // A long message keeps only its current Qt layout. Scrolling reuses it.
@@ -196,7 +213,7 @@ impl Renderer {
         let mut strip = job.strip.within(g.logical_height);
         strip.left = strip.left.clamp(0, (g.logical_width - job.width).max(0));
         let height = (f64::from(strip.height) * job.scale).round() as i32;
-        if height <= 0 || i64::from(g.width) * i64::from(height) > 16_777_216 {
+        if height <= 0 || i64::from(g.width) * i64::from(height) > MAX_PIXELS {
             return None;
         }
         let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(g.width as u32, height as u32);
@@ -216,7 +233,15 @@ impl Renderer {
         };
         let mut links = vec![Area::default(); 512];
         // SAFETY: the native layout is alive and count bounds the output slice.
-        let count = unsafe { letter_links(doc.0.as_ptr(), links.as_mut_ptr(), links.len() as i32) };
+        let count = unsafe {
+            letter_links(
+                doc.0.as_ptr(),
+                links.as_mut_ptr(),
+                links.len() as i32,
+                strip.top,
+                strip.height,
+            )
+        };
         links.truncate(count as usize);
         for a in &mut links {
             a.x -= strip.left as f32;

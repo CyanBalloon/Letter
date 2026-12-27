@@ -485,7 +485,7 @@ export component LetterWindow inherits Window {
             }
             rich := Rectangle {
                 clip:true;
-                width:min(740px,head.width);background:root.raw-paper ? #ffffff : transparent;x:round((reader.width - self.width) / 2px) * 1px;
+                width:root.display-mode=="simple" ? min(740px,head.width) : head.width;background:root.raw-paper && !root.failed ? #ffffff : transparent;x:round((reader.width - self.width) / 2px) * 1px;
                 y:image-bar.visible?image-bar.y + image-bar.height + 22px:head.height + 31px;
                 height:root.waiting || root.failed ? 170px : root.document-height * 1px;
                 if !root.waiting && !root.failed && root.document-height > 0 : Image {
@@ -504,6 +504,10 @@ export component LetterWindow inherits Window {
                 }
                 if root.failed : Label {y:0;height:55px;width:parent.width;wrap:word-wrap;color:Theme.dim;text:"Unable to display this email.";}
                 if root.failed : Button {y:62px;x:0;text:"Try again";command:"retry";}
+                if root.failed && root.ready : Button {
+                    y:62px;x:112px;text:"Read as text";
+                    command:root.has-html && root.display-mode!="simple" ? "simple" : "copy-body";
+                }
             }
             if root.image-note!="" && !root.waiting : Label {x:rich.x;y:rich.y + rich.height + 13px;height:35px;width:rich.width;wrap:word-wrap;font-size:12px;color:Theme.dim;text:root.image-note;}
             response := Rectangle {

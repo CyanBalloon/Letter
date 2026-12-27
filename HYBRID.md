@@ -4,11 +4,11 @@ The `hybrid` branch contains the Windows x64 client. Start in [prototypes/rust-l
 
 ## Install and update
 
-For a fresh install, download [Letter Hybrid 0.3.5 for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.5/Letter-Hybrid-Windows-x64.zip). Install the .NET 10 x64 runtime in its standard location. Extract the entire ZIP into a separate writable folder and run `Letter-Hybrid.exe`. Keep the original Letter and the separate VPN image helper outside this folder.
+For a fresh install, download [Letter Hybrid 0.3.6 for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.6/Letter-Hybrid-Windows-x64.zip). Install the .NET 10 x64 runtime in its standard location. Extract the entire ZIP into a separate writable folder and run `Letter-Hybrid.exe`. Keep the original Letter and the separate VPN image helper outside this folder.
 
 Open **Settings → Updates** to check the `hybrid` branch. Select **Download update** and then **Restart and update**. Your accounts and settings stay in your Windows profile. A signed Hybrid release appears here once its publisher updates the branch's [release notice](updates/Letter-Hybrid.latest.json). Source commits alone do not trigger an install.
 
-**Upgrading from a build before 0.3.5** · Save [Letter-Hybrid.update](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.5/Letter-Hybrid.update) next to `Letter-Hybrid.exe` once. Click **Check for updates** and then **Restart and update**. Older builds without a verification key need the full ZIP instead.
+**Upgrading from a build before 0.3.5** · Save [Letter-Hybrid.update](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.6/Letter-Hybrid.update) next to `Letter-Hybrid.exe` once. Click **Check for updates** and then **Restart and update**. Older builds without a verification key need the full ZIP instead.
 
 ## Get the source
 

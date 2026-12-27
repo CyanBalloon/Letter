@@ -9,11 +9,15 @@ namespace Letter;
 internal sealed class Presentation
 {
     static readonly string[] Sides = ["top", "right", "bottom", "left"];
+    static readonly string[] Corners = ["top-left", "top-right", "bottom-right", "bottom-left"];
     static readonly HashSet<string> Props = new(("color background-color font-size font-weight font-family font-style " +
         "line-height text-align text-decoration-line display width height min-width max-width max-height object-fit vertical-align opacity visibility " +
-        "letter-spacing white-space border-top-left-radius float overflow overflow-x overflow-y box-sizing").Split(' '));
+        "letter-spacing white-space text-transform text-indent direction list-style-type border-collapse border-spacing min-height " +
+        "border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius " +
+        "float overflow overflow-x overflow-y box-sizing").Split(' '));
     static readonly Regex Spaces = new(@"\s+", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     static readonly Regex Value = new(@"^[a-zA-Z0-9 #(),.%+'""-]{1,240}$", RegexOptions.NonBacktracking);
+    static readonly Regex Rgb = new(@"rgba?\([0-9.,% ]+\)", RegexOptions.NonBacktracking);
     static readonly Regex Edges = new(@"^(padding|margin)-(left|right|top|bottom)$|^border-(left|right|top|bottom)-(color|width|style)$", RegexOptions.NonBacktracking);
     static readonly Regex Selector = new(@"^(?:[a-zA-Z][\w-]*|\*)?(?:[.#][\w-]+)*$", RegexOptions.NonBacktracking);
     static readonly Regex Important = new(@"!\s*important\s*$", RegexOptions.NonBacktracking | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -26,7 +30,10 @@ internal sealed class Presentation
     readonly List<(string[] path, Declarations css, int order)> rules = new();
     readonly int width;
     readonly bool dark;
-    int cost = 0;
+    int cost;
+    // Once selector matching hits its limit, an unexamined rule could
+    // hide an image. Keep later pictures out of the remote request list.
+    internal bool BudgetSpent => cost > 800000;
     public Presentation(IDocument doc, int width, bool dark = false)
     {
         this.width = Math.Clamp(width, 240, 1200);
@@ -87,8 +94,10 @@ internal sealed class Presentation
             if (style.Standard.Count == 0 && style.Priority.Count == 0) continue;
             foreach (string part in key.Split(',').Take(24))
             {
-                string[] path = Spaces.Split(part.Trim());
-                if (path.Length > 3 || path.Any(v => v.Length is 0 or > 70 || !Selector.IsMatch(v))) continue;
+                string[] path = Spaces.Split(part.Replace(">", " > ").Trim());
+                if (path.Length > 7 || path.Count(p => p != ">") > 4 || path[0] == ">" || path[^1] == ">" ||
+                    path.Any(v => v.Length is 0 or > 70 || v != ">" && !Selector.IsMatch(v)) ||
+                    path.Skip(1).Where((v, i) => v == ">" && path[i] == ">").Any()) continue;
                 int order = path.Sum(p => p.Count(c => c == '#') * 10000 + p.Count(c => c == '.') * 100 + (char.IsLetter(p[0]) ? 1 : 0));
                 rules.Add((path, style, order));
             }
@@ -114,11 +123,30 @@ internal sealed class Presentation
         IElement? parent = element.ParentElement;
         for (int i = path.Length - 2; i >= 0; i--)
         {
-            while (parent != null && !Matches(parent, path[i])) parent = parent.ParentElement;
+            if (path[i] == ">")
+            {
+                if (!Matches(parent, path[--i])) return false;
+            }
+            else while (parent != null && !Matches(parent, path[i])) parent = parent.ParentElement;
             if (parent == null) return false;
             parent = parent.ParentElement;
         }
         return true;
+    }
+    static void TableBorder(IElement element, Dictionary<string, string> result)
+    {
+        bool cell = element.LocalName != "table";
+        IElement? table = element;
+        while (table != null && table.LocalName != "table") table = table.ParentElement;
+        if (table?.GetAttribute("border") is not { Length: <= 8 } attr) return;
+        if (!int.TryParse(attr.Length == 0 ? "1" : attr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int border) || border <= 0) return;
+        string width = cell ? "1px" : Math.Min(border, 8).ToString(CultureInfo.InvariantCulture) + "px";
+        foreach (var side in Sides)
+        {
+            result.TryAdd($"border-{side}-width", width);
+            result.TryAdd($"border-{side}-style", "solid");
+            result.TryAdd($"border-{side}-color", "#858585");
+        }
     }
     public Dictionary<string, string> Style(IElement element)
     {
@@ -131,22 +159,71 @@ internal sealed class Presentation
         }
         foreach (var (path, css, _) in rules)
         {
-            if (++cost > 800000) break;
+            ++cost;
+            if (BudgetSpent) break;
             if (Applies(element, path)) Apply(css);
         }
         if (element.GetAttribute("style") is string inline) Apply(Parse(inline));
         if (priority != null) foreach (var pair in priority) result[pair.Key] = pair.Value;
+        if (element.LocalName is "td" or "th" or "table") TableBorder(element, result);
         if (element.LocalName == "center") result.TryAdd("text-align", "center");
+        if (element.LocalName is "td" or "th" && element.HasAttribute("nowrap")) result.TryAdd("white-space", "nowrap");
+        if (element.LocalName == "font")
+        {
+            if (element.GetAttribute("face") is { Length: <= 180 } face && Value.IsMatch(face) && !face.Contains("url", StringComparison.OrdinalIgnoreCase))
+                result.TryAdd("font-family", face);
+            if (element.GetAttribute("size") is { Length: <= 3 } size &&
+                int.TryParse(size, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index))
+            {
+                if (size.StartsWith('+') || size.StartsWith('-')) index += 3;
+                result.TryAdd("font-size", Math.Clamp(index, 1, 7) switch
+                {
+                    1 => "10px", 2 => "13px", 3 => "16px", 4 => "18px", 5 => "24px", 6 => "32px", _ => "48px"
+                });
+            }
+        }
+        if (result.TryGetValue("font-size", out var keyword))
+        {
+            result["font-size"] = keyword switch
+            {
+                "xx-small" => "9px", "x-small" => "10px", "small" => "13px", "medium" => "16px",
+                "large" => "18px", "x-large" => "24px", "xx-large" => "32px", "xxx-large" => "48px",
+                "smaller" => "0.83em", "larger" => "1.2em", _ => keyword
+            };
+        }
+        if (element.LocalName is "code" or "pre" or "samp" or "kbd") result.TryAdd("font-family", "Consolas, Courier New, monospace");
+        if (element.LocalName is "sup" or "sub") result.TryAdd("vertical-align", element.LocalName == "sup" ? "super" : "sub");
+        if (element.LocalName == "mark") result.TryAdd("background-color", "yellow");
+        if (element.LocalName == "ins") result.TryAdd("text-decoration-line", "underline");
+        if (element.LocalName == "pre") result.TryAdd("white-space", "pre-wrap");
+        if (element.LocalName is "small" or "sup" or "sub") result.TryAdd("font-size", "0.83em");
+        if (element.LocalName is "ul" or "ol")
+        {
+            if (element.LocalName == "ol" && element.GetAttribute("type") is string type)
+                result.TryAdd("list-style-type", type switch
+                {
+                    "a" => "lower-alpha", "A" => "upper-alpha", "i" => "lower-roman", "I" => "upper-roman", _ => "decimal"
+                });
+            result.TryAdd("padding-left", "40px");
+            result.TryAdd("margin-top", "1em");
+            result.TryAdd("margin-bottom", "1em");
+        }
         if (element.LocalName is "h1" or "h2" or "h3" or "h4" or "h5" or "h6")
         {
             result.TryAdd("font-size", element.LocalName switch { "h1" => "30px", "h2" => "25px", "h3" => "21px", _ => "17px" });
-            result.TryAdd("font-weight", "600");
+            result.TryAdd("font-weight", "700");
             result.TryAdd("line-height", "1.25");
             result.TryAdd("margin-top", "12px"); result.TryAdd("margin-bottom", "8px");
         }
-        else if (element.LocalName == "p") result.TryAdd("margin-bottom", "10px");
+        else if (element.LocalName == "p") result.TryAdd("margin-bottom", "0.5em");
         else if (element.LocalName == "blockquote") { result.TryAdd("padding-left", "14px"); result.TryAdd("margin-top", "10px"); }
-        else if (element.LocalName == "hr") { result["border-top-style"] = "solid"; result["border-top-width"] = "1px"; result.TryAdd("margin-top", "12px"); result.TryAdd("margin-bottom", "12px"); }
+        else if (element.LocalName == "hr")
+        {
+            result.TryAdd("border-top-style", "solid");
+            result.TryAdd("border-top-width", "1px");
+            result.TryAdd("margin-top", "12px");
+            result.TryAdd("margin-bottom", "12px");
+        }
         return result;
     }
     static Declarations Parse(string css)
@@ -179,14 +256,38 @@ internal sealed class Presentation
             }
             if (!Value.IsMatch(val) || val.Contains("url", StringComparison.OrdinalIgnoreCase) || val.Contains("var(", StringComparison.OrdinalIgnoreCase)) continue;
             if (key != "font-family") val = val.ToLowerInvariant();
-            if (key == "background") key = "background-color";
+            // Keep rgb/rgba values together when splitting a shorthand.
+            if ((key == "background" || key.StartsWith("border-") || key == "border") && val.Contains("rgb") && val.Contains(' '))
+                val = Rgb.Replace(val, m => m.Value.Replace(" ", ""));
+            if (key == "background")
+            {
+                key = "background-color";
+                if (val.Contains(' '))
+                {
+                    var fill = Spaces.Split(val).FirstOrDefault(part => part is "transparent" || Tone.Over(part, default) != null);
+                    if (fill == null) continue;
+                    val = fill;
+                }
+            }
+            if (key == "list-style" && val is "none" or "circle" or "square" or "decimal" or "disc" or "lower-roman" or "upper-roman" or "lower-alpha" or "upper-alpha") key = "list-style-type";
             if (key == "text-decoration") key = "text-decoration-line";
-            if (key == "border-radius") key = "border-top-left-radius";
+            if (key == "border-radius")
+            {
+                var radii = Spaces.Split(val);
+                if (radii.Length <= 4)
+                    for (int i = 0; i < 4; i++)
+                        map["border-" + Corners[i] + "-radius"] = radii[radii.Length == 3 && i == 3 ? 1 : i % radii.Length];
+                continue;
+            }
             if (Props.Contains(key) || Edges.IsMatch(key)) { map[key] = val; continue; }
             string[] parts = Spaces.Split(val);
             if (key is "padding" or "margin" or "border-style" or "border-width" or "border-color")
             {
                 if (parts.Length > 4) continue;
+                // Unitless HTML attributes are pixels. Nonzero unitless
+                // CSS spacing declarations, however, are invalid.
+                if (key is "padding" or "margin" && parts.Any(p =>
+                    double.TryParse(p, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && n != 0)) continue;
                 for (int i = 0; i < 4; i++)
                 {
                     var v = parts.Length == 1 ? parts[0] : i == 3 ? parts[parts.Length == 4 ? 3 : 1] : parts[i % parts.Length];
@@ -202,8 +303,8 @@ internal sealed class Presentation
                     foreach (string part in parts)
                     {
                         if (part is "none" or "solid" or "dashed" or "dotted" or "hidden" or "double") map[pre + "style"] = part;
-                        else if (part.EndsWith("px") || part == "0") map[pre + "width"] = part;
-                        else if (part.StartsWith('#')) map[pre + "color"] = part;
+                        else if (part.EndsWith("px") || part.EndsWith("pt") || part.EndsWith("em") || part == "0") map[pre + "width"] = part;
+                        else if (part.StartsWith('#') || part == "transparent" || Tone.From(part) != null) map[pre + "color"] = part;
                     }
                 }
             }
@@ -217,8 +318,15 @@ internal sealed class Presentation
         opacity <= (value.EndsWith('%') ? 1 : 0.01);
     static bool Invisible(Dictionary<string, string> css) => css.GetValueOrDefault("display") == "none" ||
         css.GetValueOrDefault("visibility") is "hidden" or "collapse" || Transparent(css);
-    internal static bool Hidden(Dictionary<string, string> css) => Invisible(css) ||
-        css.GetValueOrDefault("max-height") is "0" or "0px";
+    internal static bool Hidden(Dictionary<string, string> css)
+    {
+        if (Invisible(css) || css.GetValueOrDefault("max-height") is "0" or "0px") return true;
+        bool both = css.GetValueOrDefault("overflow") is "hidden" or "clip";
+        bool clippedX = both || css.GetValueOrDefault("overflow-x") is "hidden" or "clip";
+        bool clippedY = both || css.GetValueOrDefault("overflow-y") is "hidden" or "clip";
+        return clippedX && (Tiny(css.GetValueOrDefault("width")) || Tiny(css.GetValueOrDefault("max-width"))) ||
+            clippedY && (Tiny(css.GetValueOrDefault("height")) || Tiny(css.GetValueOrDefault("max-height")));
+    }
 
     // Some icons overflow a zero-sized positioning wrapper into an explicitly
     // sized parent. Only unwrap that one image. Hidden preheaders, clipped

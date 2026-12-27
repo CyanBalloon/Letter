@@ -85,14 +85,14 @@ struct LaidOut {
     LaidOut(const char* source,int width,double dpr,Dimensions *result):scale(dpr){
         QJsonDocument input=QJsonDocument::fromJson(QByteArray(source));
         auto root=input.object()["root"].toObject();
-        if(root.isEmpty()||width<1||width>740||dpr<.25||dpr>8.)throw std::runtime_error("invalid scene");
+        if(root.isEmpty()||width<1||width>940||dpr<.25||dpr>8.)throw std::runtime_error("invalid scene");
         QList<QImage> pictures;
         int budget=32000000;
         for(const auto &v:input.object()["images"].toArray()){
             if(pictures.size()>=36)throw std::runtime_error("picture limit");
             pictures.append(decode(v,budget));
         }
-        page=std::make_unique<MailFlow::Page>(root,pictures,width);
+        page=std::make_unique<MailFlow::Page>(root,pictures,width,input.object()["empty"].toString(),input.object()["paper"].toString());
         result->logicalWidth=qRound(page->width);result->width=qRound(width*dpr);result->logicalHeight=qCeil(page->h);
         result->height=qRound(result->logicalHeight*dpr);result->drawn=page->drawn;
         events.processEvents(QEventLoop::ExcludeUserInputEvents|QEventLoop::ExcludeSocketNotifiers);
@@ -100,7 +100,7 @@ struct LaidOut {
 };
 
 extern "C" {
-int letter_links(LaidOut* layout,Area* out,int count) noexcept {
+int letter_links(LaidOut* layout,Area* out,int count,int top,int height) noexcept {
     int n=0;
     if(!layout||!out)return 0;
     for(auto& l:layout->page->layers){
@@ -108,6 +108,9 @@ int letter_links(LaidOut* layout,Area* out,int count) noexcept {
         if(l.link<0||l.rect.isEmpty())continue;
         const auto &r=l.rect;
         const auto z=layout->page->zoom;
+        // A lengthy thread can have hundreds of wrapped link fragments.
+        // Earlier pages must not consume the hit boxes for this viewport.
+        if(r.bottom()*z<=top||r.top()*z>=top+height)continue;
         out[n++]={float(r.left()*z),float(r.top()*z),float(r.width()*z),float(r.height()*z),l.link};
     }
     return n;

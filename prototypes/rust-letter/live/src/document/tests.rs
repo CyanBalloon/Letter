@@ -130,6 +130,384 @@ fn delivery_dividers(renderer: &mut Renderer) {
     assert_eq!(link(&draw(renderer, 559, fixed, true), 1).y, 40.);
 }
 
+fn reports(renderer: &mut Renderer) {
+    // Seven days should stay in order, including the last day in a split view.
+    let days: Vec<_> = (0..7)
+        .map(|i| json!({"t":"td","c":[photo(i,"76px")]}))
+        .collect();
+    let report = json!({"t":"table","a":{"width":"738","align":"center"},
+        "c":[{"t":"tbody","c":[{"t":"tr","c":days}]}]});
+    for width in [340, 420, 740, 940] {
+        let page = draw(renderer, width, report.clone(), true);
+        assert_eq!(page.size.logical_width, width);
+        assert_eq!(page.size.drawn, 7);
+        let mut end = 0.;
+        for i in 0..7 {
+            let a = link(&page, i);
+            assert!(a.x + 0.1 >= end && a.w > 25.);
+            end = a.x + a.w;
+        }
+        assert!(end <= width as f32 + 0.1);
+    }
+
+    // The final row has no third or fourth field. It shares the grid.
+    let heading = json!({"t":"tr","c":[
+        {"t":"th","a":{"width":"35%"},"c":[photo(1,"10px")]},
+        {"t":"th","a":{"width":"20%"},"c":[photo(2,"10px")]},
+        {"t":"th","a":{"width":"25%"},"c":[photo(3,"10px")]},
+        {"t":"th","a":{"width":"25%"},"c":[photo(4,"10px")]}
+    ]});
+    let details = json!({"t":"tr","c":[
+        {"t":"td","s":{"background-color":"#fc0123"},"c":[photo(5,"10px")]},
+        {"t":"td","c":[photo(6,"60px")]},
+        {"t":"td","c":[photo(7,"10px")]},
+        {"t":"td","c":[photo(8,"10px")]}
+    ]});
+    let summary = json!({"t":"tr","c":[
+        {"t":"td","c":[photo(9,"10px")]},{"t":"td","c":[photo(10,"20px")]}
+    ]});
+    let table = json!({"t":"table","s":{"width":"100%"},"c":[heading,details,summary]});
+    let page = draw(renderer, 420, table, true);
+    assert_eq!(link(&page, 2).x, link(&page, 6).x);
+    assert_eq!(link(&page, 2).x, link(&page, 10).x);
+    assert_eq!(link(&page, 5).y, 35.);
+    for y in [11, 68] {
+        let pixel = page.pixels.as_slice()[y * 420 + 20];
+        assert_eq!((pixel.r, pixel.g, pixel.b), (252, 1, 35));
+    }
+}
+
+fn inline_layout(renderer: &mut Renderer) {
+    let body = json!({"t":"body","c":[
+        {"t":"div","s":{"display":"inline-block","width":"25%"},"c":[photo(1,"36px")]},
+        {"t":"div","s":{"display":"inline-block","width":"75%"},"c":[photo(2,"36px")]},
+        {"t":"div","a":{"align":"center"},"c":[photo(3,"24px")," ",linked(4,json!("Report"))]},
+        {"t":"div","a":{"align":"right"},"c":[{"t":"table","a":{"cellpadding":"4"},"c":[
+            {"t":"tr","c":[{"t":"td","c":[photo(5,"20px")]}]}
+        ]}]},
+        {"t":"div","c":[linked(6,json!({"t":"img","ref":0,"s":{"width":"6in","height":"72pt"}}))]}
+    ]});
+    let page = draw(renderer, 800, body, true);
+    assert_eq!(link(&page, 1).y, link(&page, 2).y);
+    assert_eq!(link(&page, 2).x, 200.);
+    let icon = link(&page, 3);
+    let label = link(&page, 4);
+    assert!(icon.x + icon.w <= label.x && label.y >= icon.y && label.y < icon.y + icon.h);
+    assert_eq!(link(&page, 5).x, 776.);
+    assert_eq!((link(&page, 6).w, link(&page, 6).h), (576., 96.));
+    let mut quote = linked(7, json!("Readable after multiple replies"));
+    for _ in 0..12 {
+        quote =
+            json!({"t":"blockquote","s":{"margin-left":".8ex","padding-left":"1ex"},"c":[quote]});
+    }
+    let page = draw(renderer, 260, quote, false);
+    let content = link(&page, 7);
+    assert!(content.x > 0. && content.x < 55. && content.w > 80.);
+    for a in page.links {
+        assert!(a.x >= 0. && a.x + a.w <= 260.1);
+    }
+}
+
+fn long_thread(renderer: &mut Renderer) {
+    // More fragments than the UI can hold at once. Only the last section
+    // should be hit-testable once the viewport has scrolled there.
+    let mut items = vec![];
+    for _ in 0..530 {
+        items.push(json!({"t":"div","c":[photo(1,"12px")]}));
+    }
+    items.push(json!({"t":"div","c":[photo(2,"12px")]}));
+    let page = json!({"root":{"t":"body","c":items},"images":[PNG]});
+    let mut job = Job {
+        strip: Strip::around(0, 300),
+        scale: 1.,
+        layout_id: 530,
+        generation: 8,
+        width: 420,
+        body: page.to_string().into(),
+    };
+    let first = renderer.draw(&job).unwrap();
+    assert!(first.links.iter().all(|l| l.id == 1));
+    job.strip = Strip::around(first.size.logical_height - 300, 300);
+    let last = renderer.draw(&job).unwrap();
+    assert_eq!(link(&last, 2).y, 6360.);
+    assert!(last.links.iter().all(|l| l.y + l.h > job.strip.top as f32));
+    renderer.clear();
+}
+
+fn legacy_rows(renderer: &mut Renderer) {
+    let wrapper = json!({"t":"p","s":{"width":"1px","height":"1px"},"c":[
+    {"t":"table","a":{"width":"100%"},"c":[
+        {"t":"tr","a":{"width":"10"},"s":{"display":"block","padding-left":"20px","margin-top":"30px"},
+         "c":[{"t":"td","a":{"width":"20"},"c":[photo(1,"90px")]}]},
+        {"t":"tr","c":[{"t":"td","c":[photo(2,"90px")]}]}
+    ]}]});
+    let page = draw(renderer, 420, wrapper, true);
+    let first = link(&page, 1);
+    assert_eq!((first.x, first.y, first.w), (20., 30., 90.));
+    assert_eq!(link(&page, 2).y, 120.);
+    let discount = json!({"t":"table","a":{"width":"100%"},"c":[
+        {"t":"tr","c":[
+            {"t":"td","a":{"width":"99%"},"c":["Plan"]},
+            {"t":"td","a":{"width":"1%"},"c":[photo(3,"32px")]}
+        ]}
+    ]});
+    let page = draw(renderer, 420, discount, true);
+    assert_eq!(link(&page, 3).w, 32.);
+    let mail = json!({"t":"body","c":[
+        {"t":"div","s":{"padding-left":"120px","padding-right":"120px"},"c":[
+            {"t":"div","s":{"padding-left":"120px","padding-right":"120px"},"c":[linked(4,json!("Footer navigation"))]}
+        ]}
+    ]});
+    let page = draw(renderer, 260, mail, false);
+    let label = link(&page, 4);
+    assert!(label.w > 30. && label.x + label.w <= 260.);
+}
+
+// Single-row tables, percentages and small charts all occur inside mail
+// that has already gone through the markup and image filters.
+fn narrow_labels(renderer: &mut Renderer) {
+    let footer: Vec<_> = (1..=3)
+        .map(|id| {
+            json!({
+                "t":"table","s":{"display":"inline-block"},
+                "c":[{"t":"tr","c":[{"t":"td","a":{"width":"1"},"c":[
+                    {"t":"table","a":{"width":"100%"},"c":[{"t":"tr","c":[
+                        {"t":"td","c":[linked(id,json!("Details"))]}
+                    ]}]}
+                ]}]}]
+            })
+        })
+        .collect();
+    let page = draw(renderer, 420, json!({"t":"body","c":footer}), false);
+    assert_eq!(page.links.len(), 3);
+    for id in 1..=2 {
+        let a = link(&page, id);
+        let b = link(&page, id + 1);
+        assert!(a.w > 30. && a.x + a.w <= b.x && a.y == b.y);
+    }
+
+    let panel = |id| {
+        json!({"t":"td","a":{"width":"165"},"c":[
+            {"t":"table","a":{"width":"100%"},"c":[{"t":"tr","c":[
+                {"t":"td","c":[linked(id,json!("One full label"))]}
+            ]}]}
+        ]})
+    };
+    let cards = json!({"t":"table","a":{"width":"100%"},"c":[{"t":"tr","c":[
+        panel(1),{"t":"td","a":{"width":"12"}},panel(2),panel(3),panel(4)
+    ]}]});
+    let page = draw(renderer, 360, cards, false);
+    assert_eq!(page.links.len(), 4);
+    assert_eq!(link(&page, 1).y, link(&page, 2).y);
+    assert!(link(&page, 3).y > link(&page, 2).y);
+    assert_eq!(link(&page, 3).x, link(&page, 1).x);
+
+    let chart = json!({"t":"div","s":{"width":"2%","overflow":"visible","height":"30px","background-color":"#ce10a9"},
+        "c":[linked(5,json!("This month"))]});
+    let page = draw(renderer, 420, chart, false);
+    assert_eq!(page.links.len(), 1);
+    assert!(link(&page, 5).w > 45.);
+    assert_eq!(page.pixels.as_slice()[27 * 420 + 2].r, 206);
+    assert_eq!(page.pixels.as_slice()[27 * 420 + 40].a, 0);
+
+    let alt = json!({"t":"body","c":[
+        {"t":"div","s":{"width":"25px","height":"24px"},"c":[
+            " ",linked(6,json!({"t":"img","ref":0,"alt":"A very long name for a tiny icon","s":{"width":"100%"}}))," "
+        ]},
+        linked(7,json!("Continues here"))
+    ]});
+    let page = draw(renderer, 420, alt.clone(), false);
+    assert!(page.links.iter().all(|a| a.id != 6));
+    assert!(link(&page, 7).y <= 25.);
+    let page = draw(renderer, 420, alt, true);
+    assert_eq!(link(&page, 6).w, 25.);
+}
+
+fn css_tables(renderer: &mut Renderer) {
+    let row = |display: &str, a, b| {
+        json!({"t":"div","s":{"display":display,"width":"100%"},"c":[
+            {"t":"div","s":{"display":"table-cell","width":"50%"},"c":[linked(a,json!("One"))]},
+            " ",
+            {"t":"span","s":{"display":"table-cell","width":"50%"},"c":[linked(b,json!("Two"))]}
+        ]})
+    };
+    let root = json!({"t":"body","c":[
+        row("table",1,2),
+        {"t":"div","s":{"display":"table","width":"100%"},"c":[row("table-row",3,4),row("table-row",5,6)]},
+        {"t":"div","c":[linked(7,json!("Same")),{"t":"wbr"},linked(8,json!("line"))]}
+    ]});
+    let page = draw(renderer, 600, root, false);
+    for id in [1, 3, 5] {
+        let a = link(&page, id);
+        let b = link(&page, id + 1);
+        assert_eq!(a.y, b.y);
+        assert!((b.x - a.x - 300.).abs() <= 1.);
+        assert!(link(&page, id + 2).y > a.y);
+    }
+    assert_eq!(link(&page, 7).y, link(&page, 8).y);
+    let cell = |id| {
+        json!({"t":"div","s":{"display":"table-cell","width":"50%"},"c":[
+            {"t":"table","s":{"width":"100%"},"c":[{"t":"tr","c":[
+                {"t":"td","a":{"width":"600"},"c":[linked(id,json!({"t":"img","a":{"width":"600"},"ref":0,"s":{"width":"100%"}}))]}
+            ]}]}
+        ]})
+    };
+    let photos = json!({"t":"div","s":{"display":"table","width":"100%"},"c":[cell(1),cell(2)]});
+    for w in [420, 600] {
+        let page = draw(renderer, w, photos.clone(), true);
+        assert_eq!(link(&page, 1).y, link(&page, 2).y);
+        assert_eq!(link(&page, 2).x, (w / 2) as f32);
+        assert_eq!(link(&page, 1).w, link(&page, 2).w);
+    }
+    let compact = json!({"t":"div","s":{"display":"block"},"c":[
+        {"t":"div","s":{"display":"block"},"c":[linked(1,json!("First"))]},
+        {"t":"div","s":{"display":"block"},"c":[linked(2,json!("Second"))]}
+    ]});
+    let page = draw(renderer, 399, compact, false);
+    assert!(link(&page, 2).y > link(&page, 1).y);
+}
+
+fn responsive_text(renderer: &mut Renderer) {
+    let text = json!({"t":"body","c":[
+        {"t":"div","s":{"width":"66px","font-size":"14px"},"c":[linked(1,json!("\u{a0}\u{a0}\u{a0}\u{a0}Choice\u{a0}\u{a0}\u{a0}\u{a0}"))]},
+        {"t":"div","s":{"width":"190px","font-size":"48px"},"c":[linked(2,json!("WEEKLY"))]},
+        {"t":"div","c":[linked(3,json!("Before ")),
+            {"t":"a","link":4,"s":{"border-bottom-style":"solid","border-bottom-width":"1px"},"c":[{"t":"em","c":["PDF"]}]},
+            linked(5,json!(" after"))]},
+        {"t":"div","c":[
+            {"t":"div","s":{"float":"left","width":"240px"},"c":[linked(6,json!("Address"))]},
+            " ",
+            {"t":"div","s":{"float":"right","width":"240px"},"c":[linked(7,json!("Delivery"))]}
+        ]},
+        {"t":"div","c":[
+            {"t":"div","s":{"float":"left","width":"60%"},"c":[linked(8,json!("Subtotal"))]},
+            {"t":"div","s":{"float":"right","width":"35%","text-align":"right"},"c":[linked(9,json!("$12.49"))]}
+        ]}
+    ]});
+    let page = draw(renderer, 420, text, false);
+    assert_eq!(page.links.len(), 9);
+    assert!(link(&page, 1).w > 30. && link(&page, 1).w <= 66.);
+    assert!(link(&page, 2).w > 110. && link(&page, 2).w <= 190.);
+    assert_eq!(link(&page, 3).y, link(&page, 4).y);
+    assert_eq!(link(&page, 4).y, link(&page, 5).y);
+    assert_eq!(link(&page, 6).y, link(&page, 7).y);
+    assert!(link(&page, 7).x > 210.);
+    assert_eq!(link(&page, 8).y, link(&page, 9).y);
+    assert!((link(&page, 9).x + link(&page, 9).w - 420.).abs() <= 1.);
+}
+
+fn transparent_icons(renderer: &mut Renderer) {
+    // Two local 8x8 masks, each transparent on the right half. A dark
+    // background should affect the black glyph but never the blue one.
+    const BLACK: &str = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAE0lEQVR4nGNgYGD4j4YxwAhQAABAtx/h8yrPhAAAAABJRU5ErkJggg==";
+    const BLUE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAE0lEQVR4nGNgYGj4j4oxwEhQAAD5Ly/hr8hfMwAAAABJRU5ErkJggg==";
+    for dark in [false, true] {
+        renderer.clear();
+        let scene = json!({"root":{"t":"body","c":[
+            {"t":"img","ref":0,"a":{"width":"32","height":"32"}},
+            {"t":"img","ref":1,"a":{"width":"32","height":"32"}},
+            {"t":"img","ref":0,"a":{"width":"32","height":"32"}}
+        ]},"paper":dark.then_some("#202421"),"images":[BLACK,BLUE]});
+        let page = renderer
+            .draw(&Job {
+                strip: Strip::around(0, 100),
+                scale: 1.,
+                layout_id: 1,
+                generation: 1,
+                width: 420,
+                body: scene.to_string().into(),
+            })
+            .unwrap();
+        let pixels = &page.pixels.as_slice()[16 * 420..];
+        assert_eq!(pixels[8].r, if dark { 230 } else { 0 });
+        assert_eq!(pixels[24].a, 0);
+        assert_eq!((pixels[40].r, pixels[40].b), (0, 128));
+        assert_eq!(pixels[72].r, pixels[8].r);
+    }
+}
+
+fn single_record(renderer: &mut Renderer) {
+    let row = |tag: &str, offset, label: &str| {
+        let fields: Vec<_> = (1..=10)
+            .map(|i| {
+                json!({"t":tag,
+                    "s":{"text-align":"left","padding-left":"3px","padding-right":"3px"},
+                    "c":[linked(offset+i,json!(label))]
+                })
+            })
+            .collect();
+        json!({"t":"tr","c":fields})
+    };
+    let record = json!({"t":"table","a":{"width":"100%"},"s":{"font-size":"17px"},"c":[
+        {"t":"thead","c":[row("th",0,"Quantity")]},
+        {"t":"tbody","c":[row("td",10,"1234.56")]}
+    ]});
+    for width in [399, 940] {
+        let page = draw(renderer, width, record.clone(), false);
+        assert_eq!(page.links.len(), 20);
+        for i in 1..=10 {
+            let (label, value) = (link(&page, i), link(&page, i + 10));
+            assert!((label.x - value.x).abs() < 0.1 && label.y < value.y);
+        }
+        if width == 399 {
+            assert!(link(&page, 10).y > link(&page, 11).y);
+        } else {
+            assert_eq!(link(&page, 1).y, link(&page, 10).y);
+        }
+    }
+}
+
+fn large_reading_font(renderer: &mut Renderer) {
+    // More than 64K logical pixels, with a link at the very bottom.
+    let mut lines = Vec::new();
+    for _ in 0..1650 {
+        lines.push(json!("Transcript"));
+        lines.push(json!({"t":"br"}));
+    }
+    lines.push(linked(1, json!("Last page")));
+    let root = json!({"t":"body","plainText":true,"s":{"font-size":"29px","line-height":"45px"},"c":lines});
+    renderer.clear();
+    let mut job = Job {
+        strip: Strip::around(0, 600),
+        scale: 1.25,
+        layout_id: 171,
+        generation: 1,
+        width: 399,
+        body: json!({"root":root}).to_string().into(),
+    };
+    let page = renderer.draw(&job).unwrap();
+    assert!(page.size.logical_height > 65536 && page.links.is_empty());
+    job.strip = Strip::around(page.size.logical_height - 600, 600);
+    let bottom = renderer.draw(&job).unwrap();
+    let end = link(&bottom, 1);
+    assert!(end.y >= 65536. && end.y + end.h <= bottom.size.logical_height as f32);
+    assert!(
+        bottom
+            .pixels
+            .as_slice()
+            .iter()
+            .rev()
+            .take(50 * 500)
+            .any(|p| p.a > 0)
+    );
+    renderer.clear();
+}
+
+fn adaptive_raster() {
+    for width in [260, 420, 740, 940] {
+        for height in [530, 1000, 1440, 2160, 4320, 8192] {
+            for dpi in [1., 1.25, 1.5, 2., 2.5, 3., 4., 8.] {
+                let (s, scale) = Strip::for_view(6300, height, width, dpi);
+                assert!(s.top <= 6300 && s.top + s.height >= 6300 + height);
+                assert!(scale <= dpi && scale >= 0.25);
+                let w = (f64::from(scale) * f64::from(width)).round() as i64;
+                let h = (f64::from(scale) * f64::from(s.height)).round() as i64;
+                assert!(w * h <= MAX_PIXELS);
+            }
+        }
+    }
+}
+
 // Qt owns one application per process. Run all cases on its creating thread.
 #[test]
 fn headless_mail_layout() {
@@ -140,4 +518,15 @@ fn headless_mail_layout() {
     spanning_cells(&mut renderer);
     cell_alignment(&mut renderer);
     delivery_dividers(&mut renderer);
+    reports(&mut renderer);
+    inline_layout(&mut renderer);
+    long_thread(&mut renderer);
+    legacy_rows(&mut renderer);
+    narrow_labels(&mut renderer);
+    css_tables(&mut renderer);
+    responsive_text(&mut renderer);
+    transparent_icons(&mut renderer);
+    single_record(&mut renderer);
+    large_reading_font(&mut renderer);
+    adaptive_raster();
 }

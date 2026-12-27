@@ -10,27 +10,31 @@ namespace Letter;
 
 internal sealed class MailDocument
 {
+    // A nested table consumes four DOM levels before any content. Some
+    // ordinary receipts have 70–100 levels. Each node adds a JSON object
+    // and a child array. Keep both bounds in sync with the native reader.
+    const int MaxDepth = 128, MaxNodes = 10000, MaxSourceDepth = 768;
     static readonly JsonSerializerOptions Json = new(Wire.Json)
     {
-        MaxDepth = 192,
+        MaxDepth = 2 * MaxDepth + 16,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
-    static readonly HashSet<string> Tags = new(("body div p span a blockquote hr br pre code strong em b i s u sub sup small center font " +
+    static readonly HashSet<string> Tags = new(("body div p span a blockquote hr br pre code strong em b i s del strike u sub sup small center font " +
         "address h1 h2 h3 h4 h5 h6 ul ol li dl dt dd img figure figcaption table caption thead tbody tfoot tr td th").Split(' '));
     static readonly HashSet<string> Drop = new(("script style object embed svg math iframe frame frameset head link base meta noscript " +
         "template title video audio source canvas button textarea select input option form").Split(' '));
-    static readonly string[] Attrs = ["align", "valign", "width", "height", "dir", "lang", "colspan", "rowspan"];
+    static readonly string[] Attrs = ["align", "valign", "width", "height", "dir", "lang", "colspan", "rowspan", "cellpadding", "cellspacing"];
     static readonly Regex PlainAttr = new(@"^[\w.% -]{1,32}$", RegexOptions.NonBacktracking);
     static readonly Regex SafeLink = new(@"(?:https?://|mailto:)[^\s<>""']+", RegexOptions.NonBacktracking | RegexOptions.IgnoreCase);
     static readonly Regex Breaks = new(@"\r\n?|\n", RegexOptions.NonBacktracking);
-    internal static string Clean(string text, int limit = 512)
+    internal static string Clean(string text, int limit = 512, bool preserveTabs = false)
     {
         var output = new StringBuilder();
         foreach (char ch in text)
         {
             if (output.Length >= limit) break;
-            if (ch is '\r' or '\n' or '\t') { output.Append(' '); continue; }
+            if (ch is '\r' or '\n' or '\t') { output.Append(preserveTabs && ch == '\t' ? '\t' : ' '); continue; }
             if (char.IsControl(ch) || MailSafety.Disguised(ch)) continue;
             output.Append(ch);
         }
@@ -65,6 +69,7 @@ internal sealed class MailDocument
     internal List<LinkHint> LinkHints { get; } = new();
     internal int LinkAlerts => LinkHints.Count(h => h.Warning != "");
     int bytes = 6 * 1024 * 1024, nodes = 0, chars = 0, styles = 0;
+    bool Exhausted => nodes > MaxNodes || chars >= 240000 || styles > 900000;
     Presentation? css;
     object? root;
     internal string[] Remote => remote.Keys.Where(screen.Allows).ToArray();
@@ -86,17 +91,22 @@ internal sealed class MailDocument
             {
                 // Standalone parser only. No browser, scripting engine,
                 // browsing context with a network loader, or CSS fetcher.
-                using var doc = new HtmlParser(new HtmlParserOptions { IsScripting = false }).ParseDocument(body.Html);
+                using var doc = new HtmlParser(new HtmlParserOptions { IsScripting = false, MaximumDepth = MaxSourceDepth }).ParseDocument(body.Html);
                 css = new Presentation(doc, width, this.dark);
                 if (doc.Body != null)
                 {
                     Text = Readable(doc.Body);
-                    if (display == "simple") root = Plain(Text);
+                    if (display == "simple" || unsafeDepth)
+                    {
+                        Truncated |= textClipped;
+                        root = Plain(Text);
+                    }
                     else
                     {
                         // Give layout its own CSS budget. Plain-text extraction is independently bounded.
                         css = new Presentation(doc, width, this.dark);
-                        root = Walk(doc.Body, Tone.Paper(this.dark), Tone.Ink(this.dark), 0);
+                        root = Walk(doc.Body, original ? new Tone(255, 255, 255) : Tone.Paper(this.dark),
+                            original ? new Tone(0, 0, 0) : Tone.Ink(this.dark), 0);
                         foreach (var (source, box) in backgrounds)
                             if (remote.TryGetValue(source, out int slot) && screen.Allows(source))
                             {
@@ -106,8 +116,7 @@ internal sealed class MailDocument
                         backgrounds.Clear();
                     }
                 }
-                if ((root == null || chars == 0 && images.Count == 0) && doc.Body != null)
-                    root = Plain("No displayable content in this email.");
+                root ??= Plain("");
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -127,39 +136,93 @@ internal sealed class MailDocument
     static bool AllowedLink(string? url)
     {
         if (url == null || url.Length > 4096 || url.Any(char.IsControl)) return false;
-        return url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) || MailPictures.Allowed(url) ||
-            url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && MailPictures.Allowed("https://" + url[7..]);
+        return url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) || MailSafety.Allowed(url) ||
+            url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && MailSafety.Allowed("https://" + url[7..]);
     }
     int Link(string url, string caption)
     {
         LinkHints.Add(MailSafety.InspectLink(url, caption, own));
         links.Add(url); return links.Count - 1;
     }
+    bool deepThread, unsafeDepth, textClipped;
     string Readable(IElement root)
     {
+        // Copied replies can contain hundreds of nested divs. Read the
+        // accessible text iteratively, without putting the DOM on the stack.
         var output = new StringBuilder();
-        int visited = 0;
         void NewLine()
         {
             if (output.Length > 0 && output[^1] != '\n') output.Append('\n');
         }
-        void Extract(INode node, int depth)
+        var pending = new Stack<(INode Node, int Index)>();
+        pending.Push((root, -1));
+        int visited = 0, depth = 0;
+        while (pending.TryPop(out var item))
         {
-            if (++visited > 8000 || depth > 60 || output.Length > 200000) return;
-            if (node is IText t) { var line = Clean(t.Data, 40000); if (!string.IsNullOrWhiteSpace(line)) output.Append(line); else if (output.Length > 0 && output[^1] != '\n') output.Append(' '); return; }
-            if (node is not IElement e || Drop.Contains(e.LocalName) || e.HasAttribute("hidden") || e.NamespaceUri != "http://www.w3.org/1999/xhtml") return;
-            if (Presentation.Hidden(css!.Style(e))) return;
+            if (output.Length >= 200000 || item.Index < 0 && ++visited > MaxNodes)
+            {
+                textClipped = true;
+                break;
+            }
+            if (item.Index >= 0 && item.Index < item.Node.ChildNodes.Length)
+            {
+                pending.Push((item.Node, item.Index + 1));
+                pending.Push((item.Node.ChildNodes[item.Index], -1));
+                continue;
+            }
+            if (item.Node is IText t)
+            {
+                textClipped |= t.Data.Length > 200000 - output.Length;
+                var line = Clean(t.Data, 200000 - output.Length);
+                if (!string.IsNullOrWhiteSpace(line)) output.Append(line);
+                else if (output.Length > 0 && output[^1] != '\n') output.Append(' ');
+                continue;
+            }
+            if (item.Node is not IElement e || Drop.Contains(e.LocalName) || e.HasAttribute("hidden") || e.NamespaceUri != "http://www.w3.org/1999/xhtml") continue;
             bool block = e.LocalName is "div" or "p" or "li" or "br" or "tr" or "h1" or "h2" or "h3" or "blockquote" or "hr";
+            if (item.Index >= 0)
+            {
+                --depth;
+                if (e.LocalName == "a" && e.GetAttribute("href") is { } href && href.Length < 4096 && MailSafety.Allowed(href)) output.Append(" <").Append(href).Append('>');
+                if (e.LocalName == "td") output.Append(' ');
+                if (block) NewLine();
+                continue;
+            }
+            // At its depth cap the HTML parser reattaches children as
+            // siblings. Do not trust visibility or request pictures from a
+            // flattened subtree. Retain readable text outside that branch.
+            if (depth >= MaxSourceDepth - 3) { Truncated = unsafeDepth = true; continue; }
+            if (Presentation.Hidden(css!.Style(e))) continue;
             if (block) NewLine();
             if (e.LocalName == "li") output.Append("• ");
-            if (e.LocalName == "img") output.Append(Clean(e.GetAttribute("alt") ?? "", 150));
-            foreach (var c in e.ChildNodes) { if (visited > 8000 || output.Length > 200000) break; Extract(c, depth + 1); }
-            if (e.LocalName == "a" && e.GetAttribute("href") is { } href && href.Length < 4096 && MailPictures.Allowed(href)) output.Append(" <").Append(href).Append('>');
-            if (e.LocalName == "td") output.Append(' ');
-            if (block) NewLine();
+            if (e.LocalName == "img") output.Append(Clean(e.GetAttribute("alt") ?? "", 200));
+            if (++depth > MaxDepth - 4) deepThread = true;
+            pending.Push((e, 0));
         }
-        Extract(root, 0);
         return output.ToString().Trim();
+    }
+    // Fold redundant structural wrappers only in unusually deep threads.
+    // Keep normal table layouts and all text, links and images. Check each
+    // wrapper's visibility before descending, even when it draws no box.
+    IEnumerable<INode?> ThreadChildren(INode parent)
+    {
+        var pending = new Stack<(INode Parent, int Index)>();
+        pending.Push((parent, 0));
+        while (pending.TryPop(out var item))
+        {
+            if (item.Index >= item.Parent.ChildNodes.Length) continue;
+            var child = item.Parent.ChildNodes[item.Index];
+            pending.Push((item.Parent, item.Index + 1));
+            if (child is IElement wrapper && wrapper.LocalName is "div" or "span" or "blockquote"
+                && wrapper.ChildElementCount != 0 && wrapper.NamespaceUri == "http://www.w3.org/1999/xhtml")
+            {
+                if (++nodes > MaxNodes) { Truncated = true; yield break; }
+                if (wrapper.HasAttribute("hidden") || Presentation.Hidden(css!.Style(wrapper))) continue;
+                if (wrapper.LocalName != "span") yield return null;
+                pending.Push((wrapper, 0));
+            }
+            else yield return child;
+        }
     }
     static object Break() => new { t = "br" };
     object Plain(string raw)
@@ -175,10 +238,12 @@ internal sealed class MailDocument
         foreach (string line in paragraphs.Take(3000))
         {
             if (list.Count > 0) list.Add(Break());
+            if (line.Length > 30000) Truncated = true;
             string text = Clean(line, 30000);
             int start = 0;
             foreach (Match match in SafeLink.Matches(text))
             {
+                if (links.Count >= 384) break;
                 if (match.Index < start) continue;
                 bool annotated = match.Index > start && text[match.Index - 1] == '<' && match.Index + match.Length < text.Length && text[match.Index + match.Length] == '>';
                 string url = annotated ? match.Value : match.Value.TrimEnd('.', ',', ')', ';', ':', '!', '?');
@@ -206,12 +271,11 @@ internal sealed class MailDocument
                 if (before.Length > 0) list.Add(before);
                 list.Add(new { t = "a", link, s = new Dictionary<string, string> { { "color", dark ? "#acd8be" : "#276248" }, { "text-decoration-line", "underline" } }, c = new[] { caption } });
                 start = match.Index + url.Length + (annotated ? 1 : 0);
-                if (links.Count >= 384) break;
             }
             if (start < text.Length) list.Add(text[start..]);
         }
         if (paragraphs.Length > 3000) Truncated = true;
-        return new { t = "body", s = new Dictionary<string, string> { { "color", Tone.Ink(dark).ToString() }, { "font-size", readerSize + "px" }, { "font-family", serif ? "Letter Serif" : "Letter Sans" }, { "line-height", (int)Math.Ceiling(readerSize * 1.52) + "px" } }, c = list };
+        return new { t = "body", plainText = true, s = new Dictionary<string, string> { { "color", Tone.Ink(dark).ToString() }, { "font-size", readerSize + "px" }, { "font-family", serif ? "Letter Serif" : "Letter Sans" }, { "line-height", (int)Math.Ceiling(readerSize * 1.52) + "px" } }, c = list };
     }
     int Allocate(string? source)
     {
@@ -220,7 +284,14 @@ internal sealed class MailDocument
         if (source.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
         {
             var cid = source[4..].Trim('<', '>').ToLowerInvariant();
-            if (!body.InlineImages.TryGetValue(cid, out source)) return -1;
+            if (!body.InlineImages.TryGetValue(cid, out source))
+            {
+                // A CID is a local attachment key. Decoding a percent-escaped
+                // identifier must never turn it into an external request.
+                if (!cid.Contains('%') || cid.Length > 2048 ||
+                    !body.InlineImages.TryGetValue(Uri.UnescapeDataString(cid).Trim('<', '>'), out source)) return -1;
+            }
+            if (!source.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return -1;
         }
         if (source.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
         {
@@ -229,40 +300,92 @@ internal sealed class MailDocument
             bytes -= length;
             int i = images.Count; inline.Add(source, i); images.Add(source[(source.IndexOf(',') + 1)..]); return i;
         }
-        if (!MailPictures.Allowed(source)) return -1;
+        if (css?.BudgetSpent == true || !MailSafety.Allowed(source)) return -1;
         if (remote.TryGetValue(source, out int known)) return known;
         if (remote.Count >= 20) return -1;
         int slot = images.Count; remote.Add(source, slot); images.Add(null); return slot;
     }
-    object? Walk(INode node, Tone parent, Tone foreground, int depth, bool pre = false, StringBuilder? label = null)
+    static string Marker(string? type, int number, bool ordered)
     {
-        if (++nodes > 6000 || depth > 60 || chars >= 240000 || styles > 900000) { Truncated = true; return null; }
+        if (type is "none" or "circle" or "square" or "disc")
+            return type switch { "none" => "", "circle" => "◦", "square" => "▪", _ => "•" };
+        string marker = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (type is "lower-alpha" or "lower-latin" or "upper-alpha" or "upper-latin")
+        {
+            if (number > 0)
+            {
+                marker = "";
+                while (number > 0)
+                {
+                    --number;
+                    marker = (char)('A' + number % 26) + marker;
+                    number /= 26;
+                }
+            }
+        }
+        else if (type is "lower-roman" or "upper-roman")
+        {
+            if (number is > 0 and < 4000)
+            {
+                string Roman(int n, string one, string five, string ten) => n switch
+                {
+                    4 => one + five, 9 => one + ten,
+                    _ => (n >= 5 ? five : "") + new string(one[0], n % 5)
+                };
+                marker = new string('M', number / 1000) + Roman(number / 100 % 10, "C", "D", "M")
+                    + Roman(number / 10 % 10, "X", "L", "C") + Roman(number % 10, "I", "V", "X");
+            }
+        }
+        else if (!ordered && type != "decimal") return "•";
+        return (type?.StartsWith("lower-", StringComparison.Ordinal) == true ? marker.ToLowerInvariant() : marker) + ".";
+    }
+    static string? LegacyColor(IElement element, string name)
+    {
+        string? color = element.GetAttribute(name)?.Trim();
+        return color is { Length: 3 or 6 } && color.All(char.IsAsciiHexDigit) ? "#" + color : color;
+    }
+    object? Walk(INode node, Tone parent, Tone foreground, int depth, bool pre = false, StringBuilder? label = null, string? marker = null)
+    {
+        ++nodes;
+        if (Exhausted || depth > MaxDepth) { Truncated = true; return null; }
         if (node is IText text)
         {
             // Use visible text only. Hidden spans must not mask a misleading URL.
             if (label != null && label.Length < 2048)
                 label.Append(text.Data.AsSpan(0, Math.Min(2048 - label.Length, text.Data.Length)));
-            string data = Clean(text.Data, Math.Min(40000, 240000 - chars));
+            int limit = Math.Min(40000, 240000 - chars);
+            Truncated |= text.Data.Length > limit;
+            string data = Clean(text.Data, limit, pre);
             chars += data.Length;
-            if (!pre || !text.Data.Contains('\n')) return data;
+            if (!pre || !Breaks.IsMatch(text.Data)) return data;
             var seq = new List<object>();
-            foreach (var line in Breaks.Split(text.Data[..Math.Min(40000, text.Data.Length)]).Take(1500))
+            var lines = Breaks.Split(text.Data[..Math.Min(limit, text.Data.Length)]);
+            if (lines.Length > 1500) Truncated = true;
+            foreach (var line in lines.Take(1500))
             {
-                if (seq.Count > 0) seq.Add(Break()); seq.Add(Clean(line, 8000));
+                nodes += seq.Count == 0 ? 1 : 2;
+                if (nodes > MaxNodes) { Truncated = true; break; }
+                if (line.Length > 8000) Truncated = true;
+                if (seq.Count > 0) seq.Add(Break());
+                seq.Add(Clean(line, 8000, true));
             }
             return new { t = "span", c = seq };
         }
         if (node is not IElement el || el.NamespaceUri != "http://www.w3.org/1999/xhtml") return null;
         var t = el.LocalName;
         if (Drop.Contains(t) || t != "img" && el.HasAttribute("hidden")) return null;
+        if (t == "wbr") return new { t };
+        if (t is "abbr" or "bdi" or "bdo" or "cite" or "ins" or "kbd" or "label" or "mark" or "q" or "samp" or "time" or "var")
+            t = "span";
         if (!Tags.Contains(t)) t = "div";
         var s = css!.Style(el);
+        string? source = t == "img" ? ImageScreen.Source(el.GetAttribute("src")) : null;
         if (t == "img")
         {
             bool tiny = el.HasAttribute("hidden") || Presentation.Transparent(s);
             foreach (string dimension in new[] { "width", "height", "max-width", "max-height" })
                 tiny |= Presentation.Tiny(s.GetValueOrDefault(dimension)) || Presentation.Tiny(el.GetAttribute(dimension));
-            if (screen.Reject(el.GetAttribute("src"), tiny)) return null;
+            if (screen.Reject(source, tiny)) return null;
         }
         if (Presentation.Hidden(s))
         {
@@ -270,25 +393,33 @@ internal sealed class MailDocument
             return picture == null ? null : Walk(picture, parent, foreground, depth + 1, pre, label);
         }
         var a = new Dictionary<string, string>();
-        foreach (string name in Attrs) if (el.GetAttribute(name) is string v && PlainAttr.IsMatch(v)) a[name] = v;
+        foreach (string name in Attrs)
+        {
+            // Legacy size attributes size tables and replaced content.
+            // Mail editors also leave them on list items and paragraphs,
+            // where an HTML reader ignores them. CSS dimensions still apply.
+            if (name is "width" or "height" && t is not ("table" or "td" or "th" or "img" or "hr") &&
+                !(t == "tr" && name == "height")) continue;
+            if (el.GetAttribute(name) is string v && PlainAttr.IsMatch(v)) a[name] = v.Trim().ToLowerInvariant();
+        }
         styles += s.Sum(p => p.Value.Length + p.Key.Length);
         if (t == "body")
         {
             s["width"] = "auto"; s["height"] = "auto";
-            s.TryAdd("font-size", "16px"); s.TryAdd("line-height", "1.48");
+            s.TryAdd("font-size", "15px"); s.TryAdd("line-height", "normal");
             s.TryAdd("font-family", "Segoe UI, Arial, sans-serif");
         }
-        var bg = Tone.Over(s.GetValueOrDefault("background-color") ?? el.GetAttribute("bgcolor"), parent);
+        var bg = Tone.Over(s.GetValueOrDefault("background-color") ?? LegacyColor(el, "bgcolor"), parent);
         if (!original) bg = bg?.Panel(dark);
         if (bg != null) s["background-color"] = bg.Value.ToString(); else s.Remove("background-color");
         Tone paper = bg ?? parent;
-        var declared = Tone.Over(s.GetValueOrDefault("color") ?? el.GetAttribute("color"), paper);
+        var declared = Tone.Over(s.GetValueOrDefault("color") ?? LegacyColor(el, "color"), paper);
         string? href = t == "a" && links.Count < 384 ? el.GetAttribute("href") : null;
         if (href != null && AllowedLink(href))
         {
             label = new StringBuilder();
             s.TryAdd("text-decoration-line", "underline");
-            if (declared == null && s["text-decoration-line"] == "underline") declared = dark ? new Tone(169, 211, 183) : new Tone(31, 97, 70);
+            if (declared == null && s["text-decoration-line"] == "underline") declared = dark ? new Tone(130, 178, 255) : new Tone(0, 83, 180);
         }
         else href = null;
         Tone ink = original ? declared ?? foreground : (declared ?? foreground).Legible(paper, dark);
@@ -296,8 +427,9 @@ internal sealed class MailDocument
         foreach (var side in new[] { "top", "bottom", "left", "right" })
         {
             var key = "border-" + side + "-color";
-            if (s.TryGetValue(key, out string? paint) && Tone.From(paint) is Tone line)
-                s[key] = dark && line.Contrast(paper) > 8 ? "#4b534e" : line.ToString();
+            if (s.TryGetValue(key, out string? paint) && Tone.Over(paint, paper) is Tone line)
+                s[key] = dark && line.Chroma <= 16 && line.Contrast(paper) > 8 && line != new Tone(255, 255, 255)
+                    ? "#a3a6a8" : line.ToString();
         }
         if (t == "div" && el.ChildElementCount == 0 && s.ContainsKey("width") && s.ContainsKey("height") &&
             backgrounds.Count < 64 && el.GetAttribute("style") is { Length: <= 8000 } style &&
@@ -311,19 +443,49 @@ internal sealed class MailDocument
         {
             var alt = Clean(el.GetAttribute("alt") ?? "", 200);
             if (label != null && label.Length < 2048) label.Append(alt);
-            int slot = Allocate(el.GetAttribute("src"));
-            if (slot < 0) return alt;
+            int slot = Allocate(source);
+            if (slot < 0 && alt.Length == 0) return null;
             return new { t, a, s, @ref = slot, alt };
         }
         var children = new List<object>();
-        if (t == "li") children.Add(el.ParentElement?.LocalName == "ol" ? (el.ParentElement.Children.TakeWhile(child => child != el).Count() + 1) + ".  " : "•  ");
-        foreach (var child in node.ChildNodes)
+        bool preserve = s.GetValueOrDefault("white-space") is "pre-wrap" or "pre" or "pre-line" or "break-spaces";
+        if (t == "li" && s.GetValueOrDefault("list-style-type") != "none") a["marker"] = marker ?? "•";
+        bool reversed = t == "ol" && el.HasAttribute("reversed");
+        int ordinal = t == "ol" && int.TryParse(el.GetAttribute("start"), out int start) ? Math.Clamp(start, -9999, 9999)
+            : reversed ? el.Children.Count(child => child.LocalName == "li") : 1;
+        bool compact = deepThread && depth >= 32;
+        IEnumerable<INode?> contents = compact ? ThreadChildren(node) : node.ChildNodes;
+        bool needsBreak = false;
+        foreach (var child in contents)
         {
-            if (Truncated) break;
-            var v = Walk(child, paper, ink, depth + 1, pre || t == "pre", label);
-            if (v != null) children.Add(v);
+            // A too-deep branch cannot consume the rest of the message.
+            if (Exhausted) { Truncated = true; break; }
+            if (child == null)
+            {
+                if (needsBreak) children.Add(Break());
+                needsBreak = false;
+                continue;
+            }
+            string? bullet = null;
+            if (child is IElement { LocalName: "li" } item)
+            {
+                if (int.TryParse(item.GetAttribute("value"), out int value)) ordinal = Math.Clamp(value, -9999, 9999);
+                bullet = Marker(s.GetValueOrDefault("list-style-type"), ordinal, t == "ol");
+                ordinal += reversed ? -1 : 1;
+            }
+            var v = Walk(child, paper, ink, depth + 1, pre || preserve, label, bullet);
+            if (v == null) continue;
+            children.Add(v);
+            if (compact && !(v is string str && string.IsNullOrWhiteSpace(str)))
+                needsBreak = child is IText or IElement { LocalName: "span" or "a" or "b" or "strong" or "i" or "em" or "font" };
         }
         int? link = href != null && links.Count < 384 ? Link(href, label!.ToString()) : null;
+        // Some mail uses the whole Microsoft tracking URL as the label.
+        // Compact only an exact literal copy. Keep descriptive captions,
+        // warnings, preformatted text, the original href and copied text.
+        if (link is int index && href is { Length: > 110 } && !pre && !preserve &&
+            LinkHints[index].Wrapped && children is [string raw] && raw.Trim() == href)
+            children[0] = LinkHints[index].Destination;
         return new { t, a, s, c = children, link };
     }
     internal void Add(Dictionary<string, string> pictures)
@@ -332,7 +494,12 @@ internal sealed class MailDocument
     }
     internal string Scene()
     {
-        string json = JsonSerializer.Serialize(new { root, images }, Json);
+        // Shown only if the native page contains neither text nor a
+        // decoded image. Keep the notice out of copy, replies and links.
+        string empty = images.Count > 0 ? "This message contains images that haven’t loaded."
+            : Text.Length > 0 ? "No visible content. Choose “Show simplified text” in the message menu."
+            : "This message has no body text.";
+        string json = JsonSerializer.Serialize(new { root, images, empty, paper = dark ? Tone.Paper(true).ToString() : null }, Json);
         if (json.Length > 26000000) throw new LetterException("This message is too large for the reader.");
         return json;
     }

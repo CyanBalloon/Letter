@@ -9,26 +9,53 @@ internal readonly record struct Tone(int R, int G, int B)
     public static Tone Paper(bool dark) => dark ? new(32, 36, 33) : new(255, 254, 250);
     public static Tone Ink(bool dark) => dark ? new(237, 237, 231) : new(33, 30, 24);
     public override string ToString() => $"#{R:x2}{G:x2}{B:x2}";
-    int Chroma => Math.Max(R, Math.Max(G, B)) - Math.Min(R, Math.Min(G, B));
+    internal int Chroma => Math.Max(R, Math.Max(G, B)) - Math.Min(R, Math.Min(G, B));
     static double Y(int n) { double v = n / 255.0; return v < .04045 ? v / 12.92 : Math.Pow((v + .055) / 1.055, 2.4); }
     double Lum => .2126 * Y(R) + .7152 * Y(G) + .0722 * Y(B);
     public double Contrast(Tone other) => (Math.Max(Lum, other.Lum) + .05) / (Math.Min(Lum, other.Lum) + .05);
     Tone Blend(Tone to, double part) => new((int)Math.Round(R * (1 - part) + to.R * part), (int)Math.Round(G * (1 - part) + to.G * part), (int)Math.Round(B * (1 - part) + to.B * part));
     public Tone Panel(bool dark)
     {
-        if (Lum > .965) return Paper(dark);
-        if (!dark || Lum < .32 || Chroma > 120) return this;
-        return Paper(true).Blend(this, Math.Min(.35, .13 + (.965 - Lum) * 1.25));
+        if (Lum > .981) return Paper(dark);
+        if (!dark || Lum <= .155) return this;
+        // Keep near-white letterhead close to the paper. Tinted cards
+        // should remain distinct from the page, with the original hue.
+        if (Chroma <= 1 && Lum > .58)
+        {
+            int grey = 39 + (int)Math.Round((255 - R) * .68);
+            return new(grey, grey, grey);
+        }
+        if (Chroma <= 105 && Lum > .36)
+        {
+            double mean = .2126 * R + .7152 * G + .0722 * B;
+            int Shade(int component) => Math.Clamp((int)Math.Round(83 + (component - mean) * .85), 0, 139);
+            return new(Shade(R), Shade(G), Shade(B));
+        }
+        // Darken bright action fills without desaturating their colors.
+        // This keeps light text legible on green, orange and yellow buttons.
+        double low = 0, high = 1;
+        for (int i = 0; i < 10; i++)
+        {
+            double mid = (low + high) / 2;
+            if (Blend(new(0, 0, 0), mid).Lum > .15) low = mid;
+            else high = mid;
+        }
+        return Blend(new(0, 0, 0), high);
     }
     public Tone Legible(Tone bg, bool dark)
     {
-        if (Contrast(bg) >= 4.45) return this;
-        var goal = bg.Lum > .18 ? new Tone(16, 20, 15) : Ink(true);
-        if (dark && Chroma < 46 && Lum < .07 && goal == Ink(true)) return goal.Blend(bg, Math.Min(.12, Lum * 2.5));
+        double target = dark && bg.Lum <= .179 ? (Chroma > 45 ? 5.6 : 6.4) : 4.5;
+        if (Contrast(bg) >= target) return this;
+        var goal = bg.Lum > .179 ? new Tone(0, 0, 0) : new Tone(255, 255, 255);
+        if (dark && Chroma < 46 && Lum < .07 && goal.R == 255)
+        {
+            var neutral = Ink(true).Blend(bg, Math.Min(.14, Lum * 3));
+            if (neutral.Contrast(bg) >= target) return neutral;
+        }
         for (int i = 1; i <= 10; i++)
         {
             var c = Blend(goal, i * .1);
-            if (c.Contrast(bg) >= (Chroma > 45 ? 4.6 : 6)) return c;
+            if (c.Contrast(bg) >= target) return c;
         }
         return goal;
     }
@@ -77,12 +104,27 @@ internal readonly record struct Tone(int R, int G, int B)
             "white" => new(255, 255, 255),
             "black" => new(0, 0, 0),
             "gray" or "grey" => new(128, 128, 128),
-            "red" => new(210, 0, 0),
-            "blue" => new(0, 50, 220),
+            "red" => new(255, 0, 0),
+            "blue" => new(0, 0, 255),
+            "orange" => new(255, 165, 0),
+            "purple" => new(128, 0, 128),
+            "maroon" => new(128, 0, 0),
+            "teal" => new(0, 128, 128),
+            "silver" => new(192, 192, 192),
+            "aqua" or "cyan" => new(0, 255, 255),
+            "magenta" or "fuchsia" => new(255, 0, 255),
+            "lime" => new(0, 255, 0),
+            "olive" => new(128, 128, 0),
             "green" => new(0, 128, 0),
             "navy" => new(0, 0, 128),
             "yellow" => new(255, 255, 0),
-            _ => null
+            _ => Named(text)
         };
+    }
+    static Tone? Named(string text)
+    {
+        if (!text.All(char.IsAsciiLetter)) return null;
+        var c = System.Drawing.Color.FromName(text.Replace("grey", "gray"));
+        return c.IsKnownColor && !c.IsSystemColor && c.A == 255 ? new(c.R, c.G, c.B) : null;
     }
 }

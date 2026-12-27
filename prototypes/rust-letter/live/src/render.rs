@@ -124,11 +124,14 @@ impl Queue {
         if self.source.borrow().is_empty() {
             return;
         }
-        let key = Key {
-            width: ui.get_reader_width(),
-            scale: ui.window().scale_factor(),
-        };
-        let mut strip = Strip::around(ui.get_scroll_top(), ui.get_reader_height());
+        let width = ui.get_reader_width();
+        let (mut strip, scale) = Strip::for_view(
+            ui.get_scroll_top(),
+            ui.get_reader_height(),
+            width,
+            ui.window().scale_factor(),
+        );
+        let key = Key { width, scale };
         strip.left = ui.get_document_x();
         if self.last.get() == Some((key, strip)) || key.width <= 0 {
             return;

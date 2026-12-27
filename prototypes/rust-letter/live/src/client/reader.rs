@@ -103,7 +103,7 @@ impl Client {
         if self.ui.get_document_height() == 0 {
             self.ui.set_waiting(true);
         }
-        self.scene_width = self.ui.get_reader_width().clamp(260, 740);
+        self.scene_width = self.ui.get_reader_width().clamp(260, 940);
         self.request(json!({"op":"read","key":self.selected,"cached":cached,"imageAction":action,
             "width":self.scene_width,"images":self.ui.get_private_pictures(),"display":self.ui.get_display_mode().as_str(),
             "size":self.ui.get_font_size_pref(),"serif":self.ui.get_serif(),"quotes":self.ui.get_quotes(),"dark":self.ui.global::<Theme>().get_night()}));

@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Stage,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$Notes,
-    [string]$SigningKeyName='Letter.Release.1'
+    [string]$SigningKeyName='Letter.Release.1',
+    [switch]$Portable
 )
 # Run explicitly on a clean production stage. This script creates local files
 # only. The Windows signing key stays in the current user's key store.
@@ -14,13 +15,19 @@ $root=(Resolve-Path -LiteralPath $Stage).Path.TrimEnd('\')
 $out=[IO.Path]::GetFullPath($OutputDirectory)
 if($out.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or $out -eq $root){throw 'Keep release files outside the app directory.'}
 if(!(Test-Path -LiteralPath "$root\Letter-Hybrid.exe") -or !(Test-Path -LiteralPath "$root\mail\Letter.Hybrid.Mail.dll") -or (Test-Path -LiteralPath "$root\Letter.exe")){throw 'Select a Letter Hybrid build.'}
-$version=[Reflection.AssemblyName]::GetAssemblyName("$root\mail\Letter.Hybrid.Mail.dll").Version.ToString(3)
+$assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$root\mail\Letter.Hybrid.Mail.dll"))
+$version=$assembly.GetName().Version.ToString(3)
+$metadata=$assembly.GetCustomAttributesData() | Where-Object {
+    $_.AttributeType.Name -eq 'AssemblyMetadataAttribute' -and $_.ConstructorArguments[0].Value -eq 'LetterHybridUpdateKey'
+}
+if(!$metadata){throw 'This build has no update verification key.'}
 if($Notes.Length -gt 4000){throw 'Shorten the release notes.'}
 if(![System.Security.Cryptography.CngKey]::Exists($SigningKeyName)){throw 'This user does not have the release signing key.'}
 [void](New-Item -ItemType Directory -Path $out -Force)
 $package=Join-Path $out 'Letter-Hybrid.update'
 $notice=Join-Path $out 'Letter-Hybrid.latest.json'
-if((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $notice)){throw 'Choose an empty output directory.'}
+$portableZip=Join-Path $out 'Letter-Hybrid-Windows-x64.zip'
+if((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $notice) -or ($Portable -and (Test-Path -LiteralPath $portableZip))){throw 'Choose an empty output directory.'}
 $files=Get-ChildItem -LiteralPath $root -File -Recurse -Force
 $stream=[IO.MemoryStream]::new()
 try{
@@ -43,6 +50,8 @@ $data=$encoding.GetBytes(([ordered]@{product='Letter-Hybrid.Windows.x64.v1';vers
 if($data.Length -gt 8192){throw 'Shorten the encoded release notes.'}
 $key=[System.Security.Cryptography.CngKey]::Open($SigningKeyName)
 try{
+    $public=[Convert]::ToBase64String($key.Export([System.Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))
+    if($metadata.ConstructorArguments[1].Value -cne $public){throw 'The signing key does not match the update verification key in this build.'}
     $signer=[System.Security.Cryptography.ECDsaCng]::new($key)
     try{$signature=$signer.SignData($data,[System.Security.Cryptography.HashAlgorithmName]::SHA256)}
     finally{$signer.Dispose()}
@@ -57,4 +66,5 @@ try{
     }
 }finally{$archive.Dispose()}
 [IO.File]::WriteAllBytes($notice,$proof)
+if($Portable){[IO.File]::WriteAllBytes($portableZip,$bytes)}
 Write-Output "Prepared hybrid-v$version in $out"

@@ -65,13 +65,6 @@ try{
         [void](New-Item -ItemType Directory -Force -Path "$out\$folder")
     }
     $publish=@('publish',$project,'--no-restore','-c','Release','--no-self-contained','-o',"$out\mail",'-v:q')
-    if(!$Fixtures -and [System.Security.Cryptography.CngKey]::Exists('Letter.Release.1')){
-        $publicSource=[System.Security.Cryptography.CngKey]::Open('Letter.Release.1')
-        try {
-            $public=[Convert]::ToBase64String($publicSource.Export([System.Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))
-            $publish+="-p:LetterHybridUpdateKey=$public"
-        } finally {$publicSource.Dispose()}
-    }
     & $dotnet @publish
     if($LASTEXITCODE){throw 'Publish failed.'}
     Copy-Item -LiteralPath "$target\release\letter-live.exe" -Destination "$out\Letter-Hybrid.exe" -Force

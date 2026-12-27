@@ -190,13 +190,14 @@ export component Settings inherits PopupCard {
         if root.tab=="updates":Rectangle{
             x:0;y:0;width:body-panel.width;height:body-panel.height;
             Icon{x:0;y:7px;width:38px;glyph:"logo";hue:Theme.green;}
-            Label{x:54px;y:0;width:parent.width - 55px;height:52px;font-family:"Letter Medium";font-size:17px;text:"Letter Hybrid for Windows";}
+            Label{x:54px;y:0;width:parent.width - 55px;height:28px;font-family:"Letter Medium";font-size:17px;text:"Letter Hybrid for Windows";}
+            Label{x:54px;y:29px;width:parent.width - 55px;height:22px;font-size:13px;color:Theme.dim;text:"Signed updates from the hybrid branch";}
             Rule{x:0;y:75px;width:parent.width;}
             FieldTitle{x:0;y:92px;width:parent.width;text:root.release!=""?"Letter Hybrid " + root.release:"Software updates";}
             SettingsList{x:0;y:133px;width:parent.width;height:parent.height - 215px;content-height:details.preferred-height;
                 details:=Text{x:0;y:0;width:body-panel.width;height:self.preferred-height;wrap:word-wrap;color:Theme.dim;font-size:14px;text:root.update-text;}
             }
-            Button{x:0;y:parent.height - 47px;text:root.checking?"Checking…":"Check for updates";command:"check";enabled:!root.checking&&!root.updating;}
+            Button{x:0;y:parent.height - 47px;text:"Check for updates";command:"check";enabled:!root.checking&&!root.updating;}
             if root.release!="": Button{x:parent.width - self.width;y:parent.height - 47px;text:root.updating?"Please wait…":root.ready?"Restart and update":"Download update";command:root.ready?"install":"download-update";primary:true;enabled:!root.updating&&!root.checking;}
         }
     }

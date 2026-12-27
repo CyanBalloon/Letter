@@ -112,7 +112,10 @@ internal static class HybridPackage
 
 internal sealed class HybridUpdates(HttpClient client, string directory, string cache, Version installed, string key)
 {
-    const string Releases = "https://github.com/CyanBalloon/Letter/releases/";
+    // The repository's "latest" release belongs to classic Letter. Only the
+    // signed notice on refs/heads/hybrid can select a network update here.
+    static readonly Uri Feed = new("https://raw.githubusercontent.com/CyanBalloon/Letter/refs/heads/hybrid/updates/" + HybridPackage.Announcement);
+    const string Packages = "https://github.com/CyanBalloon/Letter/releases/download/hybrid-v";
     readonly SemaphoreSlim gate = new(1, 1);
     static readonly HttpClient PublicClient = new(new SocketsHttpHandler
     {
@@ -129,10 +132,10 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
     HybridRelease? remote, ready;
     string? path;
     string Download => Path.Combine(cache, HybridPackage.Package);
-    UpdateInfo Status(string? problem = null)
+    UpdateInfo Status(bool online, string? problem)
     {
         var offer = remote != null && (ready == null || Version.Parse(remote.Version) > Version.Parse(ready.Version)) ? remote : ready;
-        if (offer == null) return new(problem ?? "No newer hybrid release is listed.");
+        if (offer == null) return new(problem ?? (online ? "Letter Hybrid is up to date." : "No update is ready to install."));
         var chosen = offer == ready;
         string label = chosen ? "Verified and ready to install. Restart when convenient." : "A signed update is available.";
         return new(string.Join("\n\n", new[] { problem, label, offer.Notes }.Where(x => !string.IsNullOrWhiteSpace(x))), offer.Version, chosen);
@@ -153,23 +156,24 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
         }
         if (online)
         {
+            remote = null;
             try
             {
                 using var buffer = new MemoryStream();
-                if (await Fetch("latest/download/" + HybridPackage.Announcement, buffer, 16384, 14, ct))
+                if (await Fetch(Feed, buffer, 16384, 14, ct))
                 {
                     var release = HybridPackage.Verify(buffer.ToArray(), key);
                     remote = Version.Parse(release.Version) > installed ? release : null;
                 }
-                else remote = null;
+                else issue ??= "The hybrid branch has no published update notice. Try again later.";
             }
-            catch (LetterException) { issue = HybridPackage.Invalid; remote = null; }
+            catch (LetterException) { issue = "The update notice on the hybrid branch could not be verified."; }
             catch (Exception e) when (e is IOException or OperationCanceledException or HttpRequestException)
             {
                 issue = "Could not reach the hybrid release feed. Check your connection and try again.";
             }
         }
-        return Status(issue);
+        return Status(online, issue);
     }
     async Task<UpdateInfo> Stage(string requested, CancellationToken ct)
     {
@@ -181,7 +185,8 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
         {
             await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
             {
-                if (!await Fetch($"download/hybrid-v{offer.Version}/{HybridPackage.Package}", stream, HybridPackage.Max, 180, ct))
+                var package = new Uri($"{Packages}{offer.Version}/{HybridPackage.Package}");
+                if (!await Fetch(package, stream, HybridPackage.Max, 180, ct))
                     throw new LetterException("The hybrid package has not been published yet.", "update");
             }
             HybridPackage.Validate(temp, key, installed, null, offer);
@@ -211,24 +216,26 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
         }
         finally { gate.Release(); }
     }
-    private async Task<bool> Fetch(string relative, Stream output, int limit, int seconds, CancellationToken ct)
+    private async Task<bool> Fetch(Uri url, Stream output, int limit, int seconds, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
         var token = timeout.Token;
-        var url = new Uri(Releases + relative);
+        bool notice = url == Feed;
         for (int i = 0; i < 5; i++)
         {
-            if (url.Scheme != Uri.UriSchemeHttps || !url.IsDefaultPort || url.UserInfo.Length != 0 ||
-                url.IdnHost is not ("github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
-                throw new HttpRequestException();
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.UserAgent.ParseAdd("Letter-Hybrid-Windows");
+            if (notice) request.Headers.CacheControl = new() { NoCache = true };
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             if (response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Redirect or HttpStatusCode.SeeOther
                 or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
             {
-                if (response.Headers.Location is not { } location || !Uri.TryCreate(url, location, out var next))
+                // The feed has one exact location. GitHub redirects large
+                // release assets to its download hosts, never to another feed.
+                if (notice || response.Headers.Location is not { } location || !Uri.TryCreate(url, location, out var next) ||
+                    next.Scheme != Uri.UriSchemeHttps || !next.IsDefaultPort || next.UserInfo.Length != 0 ||
+                    next.IdnHost is not ("release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
                     throw new HttpRequestException();
                 url = next;
                 continue;

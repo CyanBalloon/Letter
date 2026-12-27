@@ -186,6 +186,7 @@ pub struct Client {
     download: bool,
     pending_compose: bool,
     ticks: u32,
+    last_update_check: Option<std::time::Instant>,
     last_check: std::time::Instant,
     last_folders: std::time::Instant,
 }
@@ -233,6 +234,7 @@ impl Client {
             download: false,
             pending_compose: false,
             ticks: 0,
+            last_update_check: None,
             last_check: std::time::Instant::now(),
             last_folders: std::time::Instant::now(),
         }
@@ -333,9 +335,8 @@ impl Client {
             self.notice(s(&value, "updated"));
         }
         #[cfg(not(feature = "qa"))]
-        if !self.ui.get_demo() && !self.id.is_empty() && !self.ui.get_update_checking() {
-            self.ui.set_update_checking(true);
-            self.request(json!({"op":"checkUpdate","key":"startup"}));
+        if !self.ui.get_demo() && !self.id.is_empty() && self.last_update_check.is_none() {
+            self.check_for_updates("startup");
         }
         if std::mem::take(&mut self.pending_compose) {
             self.tray_command(2);
@@ -440,6 +441,13 @@ impl Client {
             self.folders();
         }
     }
+    fn check_for_updates(&mut self, trigger: &str) {
+        self.last_update_check = Some(std::time::Instant::now());
+        self.ui.set_update_checking(true);
+        self.ui
+            .set_update_text("Checking the hybrid branch…".into());
+        self.request(json!({"op":"checkUpdate","key":trigger}));
+    }
     pub fn tick(&mut self) {
         self.ticks = self.ticks.wrapping_add(1);
         if self.ui.get_loading() {
@@ -465,7 +473,16 @@ impl Client {
             && !self.ui.get_update_checking()
             && !self.ui.get_ready_update()
         {
-            self.request(json!({"op":"localUpdate"}));
+            // Hybrid can stay in the tray for days. Keep the minute poll
+            // local except when another background check is due.
+            if self
+                .last_update_check
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(6 * 3600))
+            {
+                self.check_for_updates("startup");
+            } else {
+                self.request(json!({"op":"localUpdate"}));
+            }
         }
         let interval = if transport::in_tray() { 12 } else { 5 };
         if self.ticks.is_multiple_of(interval) && !self.ui.get_busy() && !self.search.running() {

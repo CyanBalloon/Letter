@@ -64,8 +64,33 @@ The managed and native layout tests run without desktop interaction, account acc
 
 ### Preparing future releases
 
-Build a clean stage. Only the public Windows CNG verification material from `Letter.Release.1` is embedded when present. Without it, update verification is unavailable. The packaging script is a separate explicit operation. It requires a matching signing key, a stage, an empty output location and release notes.
+The updater reads only `updates/Letter-Hybrid.latest.json` on `refs/heads/hybrid`. Each signed notice names a version whose package lives under `hybrid-v<version>`. The repository's default release stays available to classic Letter. An ordinary source push leaves installed clients on the last published Hybrid version.
 
-`package-update.ps1` produces `Letter-Hybrid.latest.json` and `Letter-Hybrid.update` locally. It never publishes them. The release reader looks under the repository’s latest release for the signed announcement and under `hybrid-v<version>` for the matching package. Coordinate the latest announcement with other repository releases if both clients are distributed. Keep the existing C# files available to their clients.
+1. Increase the three-part version in the mail project, Cargo manifest, Cargo lockfile, notices and user guide. Update the full download link in `HYBRID.md`. Test, commit and push the source on `hybrid`.
+2. On the signing PC, start in this directory with a clean checkout. Use a new output folder. `package-update.ps1` requires the Windows CNG signing key `Letter.Release.1` to match the public key in the staged build. It writes only local files. The portable ZIP is identical to the signed payload.
+
+```powershell
+$repo = (git rev-parse --show-toplevel)
+$commit = (git rev-parse HEAD)
+$out = Join-Path $repo "artifacts/hybrid-release-$commit"
+$notes = Read-Host 'Release notes'
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$((Resolve-Path $repo).Path)=letter" + [char]31 + "--remap-path-prefix=$env:USERPROFILE=builder"
+& .\build-windows.ps1 -OutputDirectory "$out/app"
+& .\package-update.ps1 -Stage "$out/app" -OutputDirectory "$out/release" -Notes $notes -Portable
+$version = [Reflection.AssemblyName]::GetAssemblyName("$out/app/mail/Letter.Hybrid.Mail.dll").Version.ToString(3)
+```
+
+3. Publish the immutable versioned assets as a prerelease. Check the download before updating the branch notice. Never replace the package under a published tag.
+
+```powershell
+if ((git branch --show-current) -ne 'hybrid' -or (git status --porcelain) -or (git rev-parse origin/hybrid) -ne $commit) { throw 'Use a clean, pushed hybrid commit.' }
+gh release create "hybrid-v$version" --target $commit --prerelease --latest=false --title "Letter Hybrid $version" --notes $notes "$out/release/Letter-Hybrid.update" "$out/release/Letter-Hybrid.latest.json" "$out/release/Letter-Hybrid-Windows-x64.zip"
+if ($LASTEXITCODE) { throw 'Publication failed. Keep the previous feed.' }
+Invoke-WebRequest "https://github.com/CyanBalloon/Letter/releases/download/hybrid-v$version/Letter-Hybrid.update" -OutFile "$out/check.update" -ErrorAction Stop
+if ((Get-FileHash "$out/check.update").Hash -ne (Get-FileHash "$out/release/Letter-Hybrid.update").Hash) { throw 'Downloaded package differs.' }
+Copy-Item -LiteralPath "$out/release/Letter-Hybrid.latest.json" -Destination "$repo/updates/Letter-Hybrid.latest.json" -ErrorAction Stop
+git -C $repo commit -m "Publish Hybrid $version update notice" -- updates/Letter-Hybrid.latest.json
+if ($LASTEXITCODE -eq 0) { git push origin HEAD:hybrid }
+```
 
 The installer validates the release identity, signature, version, digest, extraction limits and paths before staging. It waits for explicit restart and for the original process to exit. A short-lived copy of the managed library performs the swap. The previous directory stays beside the updated version for rollback. The profile is outside that directory.

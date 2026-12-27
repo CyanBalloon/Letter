@@ -374,19 +374,22 @@ impl Client {
                 if self.ui.get_update_checking() || self.download || self.ui.get_changing() {
                     return;
                 }
+                if kind == "check" {
+                    self.check_for_updates("manual");
+                    return;
+                }
                 if kind == "download-update" {
                     self.desk.dismissed_release.clear();
                 }
-                let op = match kind {
-                    "check" => "checkUpdate",
-                    "install" => "installUpdate",
-                    _ => "stageUpdate",
+                let op = if kind == "install" {
+                    "installUpdate"
+                } else {
+                    "stageUpdate"
                 };
                 self.ui.set_update_checking(kind != "install");
                 self.ui.set_updating(kind == "install");
                 self.ui.set_update_text(
                     match kind {
-                        "check" => "Checking for signed releases…",
                         "install" => "Preparing to restart…",
                         _ => "Downloading and verifying…",
                     }

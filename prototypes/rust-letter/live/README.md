@@ -1,4 +1,4 @@
-# Letter Hybrid 0.3.4 for Windows
+# Letter Hybrid 0.3.5 for Windows
 
 To work on Hybrid on a new PC, follow the [Windows setup and build guide](../../../HYBRID.md).
 
@@ -80,6 +80,8 @@ Click the shield beside the sender or choose **More actions → Message privacy*
 
 The Settings header shows the running version on every tab.
 
-Open **Settings → Updates** to check, download and explicitly restart into a verified release. Hybrid accepts only its own signed `Letter-Hybrid.update` files. It checks a local package and its own signed announcement on GitHub. If the new program exits at launch the installer attempts to restore the previous directory. Checking for updates does not publish a release or change the C# installation.
+With a connected account, Hybrid checks for signed updates on the `hybrid` branch at startup and every six hours while running, including in the tray. The sidebar shows a dismissible notice when one is available. You can check manually in **Settings → Updates**, including when using sample mail.
+
+Select **Download update** and then **Restart and update** when convenient. Hybrid verifies the package before offering to restart. If the new program exits at launch, the installer attempts to restore the previous directory. Both your profile and the original Letter installation stay separate. See [installation and upgrades](../../../HYBRID.md#install-and-update) for older builds.
 
 See [development and verification](PARITY.md) for build instructions, test coverage and release packaging.

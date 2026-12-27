@@ -9,14 +9,24 @@ internal static partial class Checks
     sealed class Releases(byte[] notice, byte[] package) : HttpMessageHandler
     {
         public int calls;
-        public bool offline, redirect, replace;
+        public bool offline, redirect, replace, missing, corrupt;
+        const string Feed = "https://raw.githubusercontent.com/CyanBalloon/Letter/refs/heads/hybrid/updates/Letter-Hybrid.latest.json";
+        const string Package = "https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.4.0/Letter-Hybrid.update";
+        const string Asset = "https://release-assets.githubusercontent.com/example/package";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
             calls++;
-            Verify(req.Method == HttpMethod.Get && req.RequestUri!.Host == "github.com" && req.Headers.Authorization == null);
-            if (offline) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-            if (redirect) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://outside.example.invalid/untrusted") } });
-            byte[] data = req.RequestUri!.AbsolutePath.EndsWith(".json") ? notice : replace ? [0, 1, 2, 3] : package;
+            var url = req.RequestUri!.AbsoluteUri;
+            Verify(req.Method == HttpMethod.Get && req.Headers.Authorization == null && !req.Headers.Contains("Cookie"));
+            Verify(url is Feed or Package or Asset);
+            if (offline) throw new HttpRequestException();
+            if (missing) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            if (redirect || url == Package)
+            {
+                var location = !redirect ? Asset : url == Feed ? Feed.Replace("/hybrid/", "/main/") : "https://outside.example.invalid/untrusted";
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri(location) } });
+            }
+            byte[] data = url == Feed ? (corrupt ? [0] : notice) : replace ? [0, 1, 2, 3] : package;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) });
         }
     }
@@ -85,9 +95,33 @@ internal static partial class Checks
         File.Delete(currentPackage);
         var online = await manager.Execute("checkUpdate", "", default);
         Verify(handler.calls == 1 && online.Version == "0.4.0" && !online.Ready && !online.Restart);
+        handler.offline = true;
+        var stale = await manager.Execute("checkUpdate", "", default);
+        Verify(stale.Version == "" && stale.Text.Contains("connection"));
+        try { await manager.Execute("stageUpdate", "0.4.0", default); Verify(false); } catch (LetterException e) { Verify(e.Code == "update"); }
+        handler.offline = false;
+        handler.missing = true;
+        var unpublished = await manager.Execute("checkUpdate", "", default);
+        Verify(unpublished.Version == "" && unpublished.Text.Contains("no published"));
+        handler.missing = false;
+        handler.corrupt = true;
+        var invalid = await manager.Execute("checkUpdate", "", default);
+        Verify(invalid.Version == "" && invalid.Text.Contains("could not be verified"));
+        handler.corrupt = false;
+        handler.redirect = true;
+        var redirected = await manager.Execute("checkUpdate", "", default);
+        Verify(redirected.Version == "" && redirected.Text.Contains("connection"));
+        handler.redirect = false;
+        var latest = await new HybridUpdates(http, root, cache, new(0, 4, 0), key).Execute("checkUpdate", "", default);
+        Verify(latest.Version == "" && latest.Text.Contains("up to date"));
+        Verify((await manager.Execute("checkUpdate", "", default)).Version == "0.4.0");
+        handler.redirect = true;
+        try { await manager.Execute("stageUpdate", "0.4.0", default); Verify(false); } catch (LetterException e) { Verify(e.Code == "update"); }
+        handler.redirect = false;
         handler.replace = true;
         try { await manager.Execute("stageUpdate", "0.4.0", default); Verify(false); } catch (LetterException e) { Verify(e.Code == "update"); }
         Verify(!File.Exists(Path.Combine(cache, HybridPackage.Package)));
+        Verify(!Directory.EnumerateFiles(cache, "*.partial").Any());
         handler.replace = false;
         var staged = await manager.Execute("stageUpdate", "0.4.0", default);
         Verify(staged.Ready && !staged.Restart && File.ReadAllText(Path.Combine(root, "Letter-Hybrid.exe")) == "prior");

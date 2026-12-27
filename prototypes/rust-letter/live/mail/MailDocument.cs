@@ -139,9 +139,11 @@ internal sealed class MailDocument
         return url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) || MailSafety.Allowed(url) ||
             url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && MailSafety.Allowed("https://" + url[7..]);
     }
-    int Link(string url, string caption)
+    Tone LinkColor => dark ? new Tone(130, 178, 255) : new Tone(0, 83, 180);
+    int Link(string url, string caption) => Link(url, MailSafety.InspectLink(url, caption, own));
+    int Link(string url, LinkHint hint)
     {
-        LinkHints.Add(MailSafety.InspectLink(url, caption, own));
+        LinkHints.Add(hint);
         links.Add(url); return links.Count - 1;
     }
     bool deepThread, unsafeDepth, textClipped;
@@ -344,6 +346,54 @@ internal sealed class MailDocument
         string? color = element.GetAttribute(name)?.Trim();
         return color is { Length: 3 or 6 } && color.All(char.IsAsciiHexDigit) ? "#" + color : color;
     }
+    // Some converted messages contain both addr and <mailto:addr>.
+    // A typed node lets us remove the adjacent copy only when the
+    // address, approved destination and literal caption all agree.
+    sealed record AddressLink(Dictionary<string, string> A, Dictionary<string, string> S, string[] C, int Link)
+    {
+        public string T => "a";
+    }
+
+    static bool DuplicateAddress(string before, string address)
+    {
+        int start = before.Length - address.Length - 1;
+        return start >= 0 && (start == 0 || char.IsWhiteSpace(before[start - 1])) &&
+            before.EndsWith('<') && before.AsSpan(start, address.Length).SequenceEqual(address);
+    }
+
+    // Outlook also emits unlinked, angle-bracketed Safe Links in some
+    // HTML replies. Only shorten an entire verified wrapper. Never parse
+    // these inside another link, in preformatted text or after filtering
+    // hidden characters. Copying the message still uses the source text.
+    void AppendAnnotated(List<object> parts, string data, Tone paper)
+    {
+        int start = 0;
+        foreach (Match match in SafeLink.Matches(data))
+        {
+            if (links.Count >= 384 || nodes + 2 > MaxNodes) break;
+            int left = match.Index - 1, right = match.Index + match.Length;
+            if (left < start || data[left] != '<' || right >= data.Length || data[right] != '>' ||
+                match.Length is <= 110 or > 4096 || !match.Value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                !MailSafety.Allowed(match.Value)) continue;
+            var hint = MailSafety.InspectLink(match.Value, match.Value, own);
+            if (!hint.Wrapped) continue;
+            string marker = "[" + new Uri(match.Value).Host + "]";
+            if (data.AsSpan(start, left - start).EndsWith(marker, StringComparison.OrdinalIgnoreCase))
+                left -= marker.Length;
+            if (left > start) parts.Add(data[start..left]);
+            int link = Link(match.Value, hint);
+            string caption = hint.Destination;
+            if (left > 0 && !char.IsWhiteSpace(data[left - 1])) caption = " " + caption;
+            if (right + 1 < data.Length && char.IsLetterOrDigit(data[right + 1])) caption += " ";
+            parts.Add(new { t = "a", link, s = new Dictionary<string, string> {
+                ["color"] = LinkColor.Legible(paper, dark).ToString(), ["text-decoration-line"] = "underline"
+            }, c = new[] { caption } });
+            start = right + 1;
+            nodes += 2;
+        }
+        if (start < data.Length) parts.Add(data[start..]);
+    }
+
     object? Walk(INode node, Tone parent, Tone foreground, int depth, bool pre = false, StringBuilder? label = null, string? marker = null)
     {
         ++nodes;
@@ -419,7 +469,7 @@ internal sealed class MailDocument
         {
             label = new StringBuilder();
             s.TryAdd("text-decoration-line", "underline");
-            if (declared == null && s["text-decoration-line"] == "underline") declared = dark ? new Tone(130, 178, 255) : new Tone(0, 83, 180);
+            if (declared == null && s["text-decoration-line"] == "underline") declared = LinkColor;
         }
         else href = null;
         Tone ink = original ? declared ?? foreground : (declared ?? foreground).Legible(paper, dark);
@@ -475,7 +525,20 @@ internal sealed class MailDocument
             }
             var v = Walk(child, paper, ink, depth + 1, pre || preserve, label, bullet);
             if (v == null) continue;
-            children.Add(v);
+            if (v is string data && child is IText literal && !pre && !preserve && label == null && t != "a" &&
+                data.Length == literal.Data.Length)
+            {
+                if (data.StartsWith('>') && children is [.., string before, AddressLink address] &&
+                    DuplicateAddress(before, address.C[0]))
+                {
+                    children[^2] = before[..^(address.C[0].Length + 1)];
+                    data = data[1..];
+                }
+                if (data.Contains("safelinks.protection.outlook.com/", StringComparison.OrdinalIgnoreCase))
+                    AppendAnnotated(children, data, paper);
+                else children.Add(data);
+            }
+            else children.Add(v);
             if (compact && !(v is string str && string.IsNullOrWhiteSpace(str)))
                 needsBreak = child is IText or IElement { LocalName: "span" or "a" or "b" or "strong" or "i" or "em" or "font" };
         }
@@ -483,9 +546,14 @@ internal sealed class MailDocument
         // Some mail uses the whole Microsoft tracking URL as the label.
         // Compact only an exact literal copy. Keep descriptive captions,
         // warnings, preformatted text, the original href and copied text.
-        if (link is int index && href is { Length: > 110 } && !pre && !preserve &&
-            LinkHints[index].Wrapped && children is [string raw] && raw.Trim() == href)
-            children[0] = LinkHints[index].Destination;
+        if (link is int index && href != null && !pre && !preserve && children is [string raw] && raw.Trim() == href)
+        {
+            var hint = LinkHints[index];
+            if (href.Length > 110 && hint.Wrapped) children[0] = hint.Destination;
+            else if (href.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) && raw == href &&
+                hint.Warning == "" && hint.Destination.Equals(href[7..], StringComparison.OrdinalIgnoreCase))
+                return new AddressLink(a, s, [href[7..]], index);
+        }
         return new { t, a, s, c = children, link };
     }
     internal void Add(Dictionary<string, string> pictures)

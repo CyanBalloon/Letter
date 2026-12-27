@@ -153,6 +153,28 @@ internal static partial class Checks
         Verify(warnMail.LinkAlerts == 1 && warnMail.Scene().Contains(unsafeUrl));
         Verify(Render($"<pre><a href='{wrapperUrl}'>{wrapperUrl}</a></pre>").Scene().Contains(wrapperUrl));
         Verify(Render($"<a href='{wrapperUrl}'>https://different.invalid</a>").LinkAlerts == 1);
+        var annotated = Render($"Read [na01.safelinks.protection.outlook.com]&lt;{wrapperUrl}&gt; and &lt;{wrapperUrl}&gt; here.");
+        Verify(annotated.Links.SequenceEqual([wrapperUrl, wrapperUrl]) && annotated.Text.Contains(wrapperUrl) &&
+            annotated.Scene().Contains("via Microsoft Safe Links") && !annotated.Scene().Contains("na01.safelinks") &&
+            annotated.Scene().Contains(" here."));
+        foreach (var literal in new[] { $"&lt;{unsafeUrl}&gt;", $"<pre>&lt;{wrapperUrl}&gt;</pre>",
+            $"&lt;{wrapperUrl.Replace("data=", "data=\u200b")}&gt;", wrapperUrl })
+            Verify(Render(literal).Links.Length == 0 && Render(literal).Scene().Contains("na01.safelinks"));
+        var nestedLink = Render($"<a href='https://other.invalid/'>&lt;{wrapperUrl}&gt;</a>");
+        Verify(nestedLink.Links is ["https://other.invalid/"] && nestedLink.Scene().Contains(wrapperUrl));
+        const string address = "service@example.invalid";
+        const string mail = "mailto:" + address;
+        const string mailTag = $"<a href='{mail}'>{mail}</a>";
+        var converted = Render($"Contact {address}&lt;{mailTag}&gt; now.");
+        Verify(converted.Links is [mail] && converted.LinkAlerts == 0 && converted.Text.Contains(mail) &&
+            converted.Scene().Split(address).Length == 2 && !converted.Scene().Contains("mailto:") &&
+            converted.Scene().Contains("Contact ") && converted.Scene().Contains(" now."));
+        var mixed = Render($"&lt;{wrapperUrl}&gt; Contact {address}&lt;{mailTag}&gt; for &lt;{wrapperUrl}&gt;.");
+        Verify(mixed.Links.SequenceEqual([wrapperUrl, mail, wrapperUrl]) && mixed.Scene().Split(address).Length == 2);
+        Verify(Render($"alt{address}&lt;{mailTag}&gt;").Scene().Contains("alt" + address));
+        Verify(Render($"<pre>{address}&lt;{mailTag}&gt;</pre>").Scene().Contains(mail));
+        Verify(Render($"<a href='{mail}'>other@example.invalid</a>").LinkAlerts == 1);
+        Verify(Render($"<a href='{mail}?subject=X'>{mail}?subject=X</a>").Scene().Contains("?subject=X"));
         var narrowList = Render("<ul><li width='10'>Full list label</li></ul><table><tr><td width='48' nowrap>Amount</td></tr></table>").Scene();
         Verify(!narrowList.Contains("\"width\":\"10\"") && narrowList.Contains("\"width\":\"48\"") &&
             narrowList.Contains("\"white-space\":\"nowrap\"") && narrowList.Contains("Full list label"));

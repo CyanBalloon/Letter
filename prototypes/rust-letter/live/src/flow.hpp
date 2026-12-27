@@ -797,7 +797,8 @@ struct Page {
         // A missing thumbnail should leave room for its abbreviated
         // caption without claiming the adjacent price column. Unbounded
         // alternative text still participates in normal word sizing.
-        if(n.alternate&&n.length("width")>0&&n.length("width")<=96)
+        if(n.alternate&&n.length("width")>0&&n.length("width")<=96&&
+           naturalText(n)>n.length("width")*2.5)
             return qMin(36.,n.length("width"));
         if(n.tag=="#"){
             if(n.face.size<1)return 0;
@@ -1510,7 +1511,7 @@ struct Page {
         if(auto it=lightIcons.find(image.cacheKey());icon&&it!=lightIcons.end()){
             image=it->second;return false;
         }
-        int total=0,clear=0,solid=0,dark=0;
+        int total=0,clear=0,solid=0,dark=0,ink=0,light=0;
         bool mono=icon;
         int dx=icon?1:qMax(1,image.width()/48),dy=icon?1:qMax(1,image.height()/32);
         for(int y=0;y<image.height();y+=dy)for(int x=0;x<image.width();x+=dx){
@@ -1520,7 +1521,10 @@ struct Page {
             else if(mono&&(pixel.value()>72||pixel.value()-std::min({pixel.red(),pixel.blue(),pixel.green()})>12))mono=false;
             if(pixel.alpha()>145){
                 ++solid;
-                if(qGray(pixel.rgb())<91)++dark;
+                int gray=qGray(pixel.rgb());
+                if(gray<91)++dark;
+                if(pixel.value()<64)++ink;
+                if(gray>192)++light;
             }
         }
         if(mono&&clear*5>total&&solid*40>total){
@@ -1533,8 +1537,11 @@ struct Page {
             image=lit;
             return false;
         }
-        // A neutral backing also preserves mixed-color wordmarks.
-        return logo&&clear*5>total&&solid*25>total&&dark*5>=solid*3;
+        // A colored emblem can account for half of a wordmark while
+        // all its lettering is black. Keep the original pixels over a
+        // neutral backing unless that would wash out pale lettering.
+        bool wordmark=w>=2*h&&ink*5>=solid*2&&light*12<solid;
+        return logo&&clear*5>total&&solid*25>total&&(dark*5>=solid*3||wordmark);
     }
     Num layout(const Node &n,Num x, Num y,Num cap,bool allocated,bool stacked=false,Num heightBasis=-1,bool inLine=false){
         if(cap<=0)return 0;

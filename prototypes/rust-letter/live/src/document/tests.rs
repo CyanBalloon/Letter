@@ -321,6 +321,24 @@ fn narrow_labels(renderer: &mut Renderer) {
     assert!(link(&page, 7).y <= 25.);
     let page = draw(renderer, 420, alt, true);
     assert_eq!(link(&page, 6).w, 25.);
+
+    // Keep short badge labels intact between oversized spacer columns.
+    let badge = json!({"t":"table","a":{"width":"100%"},"c":[{"t":"tr","c":[
+        {"t":"td","a":{"width":"50"}},
+        {"t":"td","a":{"width":"156"},"c":["Details"]},
+        {"t":"td","a":{"width":"188"}},
+        {"t":"td","c":[{"t":"img","ref":0,"alt":"Membership level"}]},
+        {"t":"td","a":{"width":"51"},"c":[linked(8,json!({
+            "t":"img","ref":0,"a":{"width":"51","height":"70"},"alt":"GOLD",
+            "s":{"display":"block","font-size":"16px"}
+        }))]},
+        {"t":"td","a":{"width":"52"}}
+    ]}]});
+    for width in [399, 420] {
+        let page = draw(renderer, width, badge.clone(), false);
+        assert_eq!(page.links.len(), 1);
+        assert!(link(&page, 8).w > 36.);
+    }
 }
 
 fn css_tables(renderer: &mut Renderer) {
@@ -401,13 +419,16 @@ fn transparent_icons(renderer: &mut Renderer) {
     // background should affect the black glyph but never the blue one.
     const BLACK: &str = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAE0lEQVR4nGNgYGD4j4YxwAhQAABAtx/h8yrPhAAAAABJRU5ErkJggg==";
     const BLUE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAE0lEQVR4nGNgYGj4j4oxwEhQAAD5Ly/hr8hfMwAAAABJRU5ErkJggg==";
+    // A green pixel, a black pixel, and two transparent pixels.
+    const MIXED: &str = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAYAAAD5PA/NAAAAHElEQVR4AQERAO7/AAD/AP8AAAD/AAAAAAAAAAAk7AL+CrsadwAAAABJRU5ErkJggg==";
     for dark in [false, true] {
         renderer.clear();
         let scene = json!({"root":{"t":"body","c":[
             {"t":"img","ref":0,"a":{"width":"32","height":"32"}},
             {"t":"img","ref":1,"a":{"width":"32","height":"32"}},
-            {"t":"img","ref":0,"a":{"width":"32","height":"32"}}
-        ]},"paper":dark.then_some("#202421"),"images":[BLACK,BLUE]});
+            {"t":"img","ref":0,"a":{"width":"32","height":"32"}},
+            {"t":"img","ref":2,"a":{"width":"128","height":"32"}}
+        ]},"paper":dark.then_some("#202421"),"images":[BLACK,BLUE,MIXED]});
         let page = renderer
             .draw(&Job {
                 strip: Strip::around(0, 100),
@@ -423,6 +444,10 @@ fn transparent_icons(renderer: &mut Renderer) {
         assert_eq!(pixels[24].a, 0);
         assert_eq!((pixels[40].r, pixels[40].b), (0, 128));
         assert_eq!(pixels[72].r, pixels[8].r);
+        assert_eq!(pixels[104].g, 255);
+        // Bilinear scaling blends a little of the next transparent pixel.
+        assert!(pixels[144].r < 6 && pixels[144].g < 6 && pixels[144].b < 6);
+        assert_eq!(pixels[208].a, if dark { 255 } else { 0 });
     }
 }
 

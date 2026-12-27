@@ -3,20 +3,55 @@ import {Theme, Label, Icon, Tool, Button, Rule, Toggle, PopupCard, Hint} from "c
 export component ImageBar inherits Rectangle {
     in property<string> alert;
     in property<string> route;
+    in property<string> sender;
     in property<bool> busy;
-    height:58px;border-radius:9px;background:Theme.side;
-    private property<bool> wide:self.width>=410px;
-    private property<length> start:wide?42px:12px;
-    if root.wide: Icon{x:14px;y:20px;width:18px;glyph:"shield";hue:root.route=="vpn"?Theme.green:Theme.tone;}
-    Label{x:root.start;y:9px;width:load.x - self.x - 10px;height:20px;font-size:13px;
-        font-family:"Letter Medium";text:root.alert;}
-    Label{x:root.start;y:29px;width:load.x - self.x - 10px;height:20px;font-size:12px;color:Theme.dim;
-        text:root.route=="sender"?"Direct for this sender":root.route=="once"?"Direct for this email":"This email only";}
-    load:=Button{x:options.x - self.width - 4px;y:12px;height:34px;
-        text:root.route=="vpn"?"Load directly":"Retry images";enabled:!root.busy;
-        command:root.route=="vpn"?"load-images":"retry-images";
-        Tooltip{Hint{caption:root.route=="vpn"?"Use your normal connection for this email only. This can reveal your IP address.":"Try missing images again";}}}
-    options:=Tool{x:parent.width - 41px;y:12px;glyph:"down";size:15px;command:"privacy";hint:"Image options for this sender";tab-stop:true;}
+    in property<bool> pending;
+    in property<bool> caution;
+    in property<bool> off;
+    private property<bool> vpn:route=="vpn";
+    private property<bool> saved:route=="sender";
+    private property<bool> can-save:!off && !caution && sender!="";
+    private property<bool> show-load:!off && (vpn || alert!="");
+    private property<length> load-width:112px;
+    private property<length> choice-width:258px;
+    private property<length> sender-width:!can-save?0px:saved?180px:choice-width;
+    private property<length> controls:off?138px:sender-width + (show-load?load-width:0px) + (show-load && can-save?6px:0px);
+    private property<bool> stacked:self.width - controls<220px;
+    private property<string> title:off?"External images off":alert!=""?alert:
+        pending?(vpn?"Loading via VPN…":"Loading directly…"):
+        vpn?"Images via VPN":saved?"Direct for this sender":"Direct for this email";
+    private property<string> detail:off?"Disabled in Settings":alert=="Direct load failed"?"Kept the previous images":
+        caution?"Direct for this email only":vpn?(can-save?"Both options load directly":"Direct for this email only"):
+        saved?"Applies to this account":"Resets on the next email";
+
+    height:stacked?76px:58px;border-radius:9px;background:Theme.side;
+    status:=Rectangle {
+        x:14px;y:root.stacked?5px:9px;
+        width:root.stacked?parent.width - 28px:actions.x - self.x - 8px;height:root.stacked?24px:40px;
+        Label{x:0;y:0;width:root.stacked?parent.width/2 - 4px:parent.width;height:root.stacked?24px:20px;font-size:13px;
+            font-family:"Letter Medium";text:root.title;color:root.caution?Theme.warn:Theme.ink;}
+        Label{x:root.stacked?parent.width/2 + 4px:0px;y:root.stacked?0px:20px;width:parent.width - self.x;height:root.stacked?24px:20px;
+            horizontal-alignment:root.stacked?right:left;font-size:12px;color:Theme.dim;
+            text:root.detail;}
+        TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("privacy");}
+            Tooltip{Hint{caption:"Message privacy";}}}
+    }
+    actions:=Rectangle{
+        // Keep the permanent action clear of a second click on Load images.
+        private property<length> group-width:root.load-width + 6px + root.choice-width;
+        x:parent.width - self.width - (root.stacked?round((parent.width - group-width)/2px)*1px:10px);
+        y:root.stacked?33px:12px;width:root.controls;height:34px;
+        if root.off: Button{x:0;y:0;width:parent.width;height:parent.height;text:"Image settings";command:"images";}
+        if root.show-load: Button{x:0;y:0;width:root.load-width;height:parent.height;
+            text:root.vpn?"Load images":"Retry images";enabled:!root.busy;primary:root.alert!="" && !root.caution;
+            command:root.vpn?"load-images":"retry-images";
+            Tooltip{Hint{caption:root.vpn?"Load directly for this email only. This can reveal your IP address.":"Retry the direct download.";}}}
+        if root.can-save: Button{x:parent.width - self.width;y:0;width:root.sender-width;height:parent.height;
+            text:root.saved?"Use VPN for this sender":"Always load images from this sender";
+            command:root.saved?"forget-images":"allow-images";enabled:!root.busy;
+            Tooltip{Hint{caption:root.saved?"Remove direct access for " + root.sender:
+                "Allow direct downloads for " + root.sender + " in this account, even when the VPN is off.";}}}
+    }
 }
 
 export component ImagePrivacy inherits PopupCard {
@@ -61,11 +96,11 @@ export component ImagePrivacy inherits PopupCard {
         height:root.show-sender?address.y + address.height + 36px:0px;
         visible:root.show-sender;
         Rule{x:0;y:0;width:parent.width;}
-        Toggle{x:0;y:8px;width:parent.width;text:"Always load directly for this sender";value:root.saved;
+        Toggle{x:0;y:8px;width:parent.width;text:"Always load images from this sender";value:root.saved;
             command:root.saved?"forget-images":"allow-images";}
         address:=Label{x:0;y:50px;width:parent.width;height:self.preferred-height;wrap:char-wrap;text:root.sender;color:Theme.dim;font-size:13px;}
         Label{x:0;y:address.y + address.height + 3px;width:parent.width;height:20px;
-            text:"Applies to this account only. Sender addresses can be forged.";color:Theme.dim;font-size:12px;}
+            text:"Loads directly for this address in this account, even with the VPN off.";color:Theme.dim;font-size:12px;}
         Rule{x:0;y:parent.height - 1px;width:parent.width;}
     }
     message:=Label{x:26px;y:rule-box.y + rule-box.height;width:root.inner;height:root.error==""?0px:40px;
@@ -74,8 +109,9 @@ export component ImagePrivacy inherits PopupCard {
         x:26px;y:message.y + message.height + (root.show-sender?20px:4px);width:root.inner;height:38px;
         Button{x:0;y:0;text:"Settings";command:"images";quiet:true;}
         if root.available && root.missing && root.vpn: Button{x:parent.width - self.width - 135px;y:0;text:"Retry VPN";command:"retry-images";primary:true;}
-        if root.available && root.missing: Button{x:parent.width - self.width;y:0;width:125px;
-            text:root.vpn?"Load directly":"Retry images";command:root.vpn?"load-images":"retry-images";primary:!root.vpn;}
-        if !root.available || !root.missing: Button{x:parent.width - self.width;y:0;text:"Done";command:"cancel";primary:true;}
+        if root.available && (root.missing || root.vpn): Button{x:parent.width - self.width;y:0;width:125px;
+            text:root.vpn?"Load images":"Retry images";command:root.vpn?"load-images":"retry-images";primary:!root.vpn;
+            Tooltip{Hint{caption:"Load directly for this email only";}}}
+        if !root.available || (!root.missing && !root.vpn): Button{x:parent.width - self.width;y:0;text:"Done";command:"cancel";primary:true;}
     }
 }

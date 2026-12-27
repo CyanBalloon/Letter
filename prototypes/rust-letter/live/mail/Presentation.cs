@@ -11,7 +11,7 @@ internal sealed class Presentation
     static readonly string[] Sides = ["top", "right", "bottom", "left"];
     static readonly HashSet<string> Props = new(("color background-color font-size font-weight font-family font-style " +
         "line-height text-align text-decoration-line display width height min-width max-width max-height object-fit vertical-align opacity visibility " +
-        "letter-spacing white-space border-top-left-radius").Split(' '));
+        "letter-spacing white-space border-top-left-radius float overflow overflow-x overflow-y box-sizing").Split(' '));
     static readonly Regex Spaces = new(@"\s+", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     static readonly Regex Value = new(@"^[a-zA-Z0-9 #(),.%+'""-]{1,240}$", RegexOptions.NonBacktracking);
     static readonly Regex Edges = new(@"^(padding|margin)-(left|right|top|bottom)$|^border-(left|right|top|bottom)-(color|width|style)$", RegexOptions.NonBacktracking);
@@ -215,9 +215,36 @@ internal sealed class Presentation
         css.TryGetValue("opacity", out var value) &&
         double.TryParse(value.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out var opacity) &&
         opacity <= (value.EndsWith('%') ? 1 : 0.01);
-    internal static bool Hidden(Dictionary<string, string> css) => css.GetValueOrDefault("display") == "none" ||
-        css.GetValueOrDefault("visibility") is "hidden" or "collapse" || Transparent(css) ||
+    static bool Invisible(Dictionary<string, string> css) => css.GetValueOrDefault("display") == "none" ||
+        css.GetValueOrDefault("visibility") is "hidden" or "collapse" || Transparent(css);
+    internal static bool Hidden(Dictionary<string, string> css) => Invisible(css) ||
         css.GetValueOrDefault("max-height") is "0" or "0px";
+
+    // Some icons overflow a zero-sized positioning wrapper into an explicitly
+    // sized parent. Only unwrap that one image. Hidden preheaders, clipped
+    // boxes and arbitrary children must stay out of the scene and fetch list.
+    internal IElement? OverflowImage(IElement wrapper, Dictionary<string, string> style)
+    {
+        if (wrapper.LocalName != "div" || Invisible(style) ||
+            style.GetValueOrDefault("max-width") is not ("0" or "0px") ||
+            style.GetValueOrDefault("max-height") is not ("0" or "0px") ||
+            style.Any(p => p.Key.StartsWith("overflow", StringComparison.Ordinal) && p.Value != "visible") ||
+            wrapper.ParentElement is not { } parent || wrapper.ChildElementCount != 1 ||
+            wrapper.FirstElementChild is not { LocalName: "img" } img ||
+            !string.IsNullOrWhiteSpace(wrapper.TextContent)) return null;
+        var box = Style(parent);
+        var picture = Style(img);
+        static int Pixels(string? length) => length != null &&
+            int.TryParse(length.EndsWith("px") ? length[..^2] : length, NumberStyles.None,
+                CultureInfo.InvariantCulture, out int result) ? result : 0;
+        foreach (string side in new[] { "width", "height" })
+        {
+            int outer = Pixels(box.GetValueOrDefault(side) ?? parent.GetAttribute(side));
+            int inner = Pixels(picture.GetValueOrDefault(side) ?? img.GetAttribute(side));
+            if (inner < 3 || inner > outer || Tiny(box.GetValueOrDefault("max-" + side))) return null;
+        }
+        return img;
+    }
     internal static bool Tiny(string? length)
     {
         if (length == null) return false;

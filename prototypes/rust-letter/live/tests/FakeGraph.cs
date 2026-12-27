@@ -27,6 +27,7 @@ internal sealed class MockPictures : IImageSource
     private bool enabled = true;
     public bool Available { get => enabled && (connected?.Invoke() ?? true); set => enabled = value; }
     internal TaskCompletionSource? began;
+    internal string? picture;
     internal bool partial;
     internal int count;
     internal string[]? seen;
@@ -40,7 +41,7 @@ internal sealed class MockPictures : IImageSource
         var file = Path.Combine(Path.GetDirectoryName(typeof(TestHost).Assembly.Location)!, "fixture.jpg");
         if (!File.Exists(file)) return new([], "partial");
         var result = new Dictionary<string, string>();
-        string data = "data:image/jpeg;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(file, ct));
+        string data = picture ?? "data:image/jpeg;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(file, ct));
         foreach (string url in urls.Take(urls.Length - (partial ? 1 : 0))) result[url] = data;
         return new(result, partial ? "partial" : "ok");
     }

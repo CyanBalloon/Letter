@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -182,6 +184,67 @@ internal static partial class Checks
             Verify(!only.GetProperty("canLoadDirect").GetBoolean() && before == vpn.count && direct.count == requests + 2);
             await Run(remove);
             Verify(vault.Load<Prefs>("preferences") is { ImageSenders: null, DirectImageSenders: null });
+
+            // The buttons are available even after a successful VPN fetch.
+            // Distinct image bytes reveal any cross-route cache reuse.
+            graph.pictureBody = """<img src="https://site.invalid/photo.jpg">""";
+            vpn.Available = true;
+            const string directPixels = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+            direct.picture = "data:image/gif;base64," + directPixels;
+            bool HasDirect(JsonElement view) => view.GetProperty("scene").GetString()!.Contains(directPixels);
+            await Check(open, "vpn", "ok");
+            int viaVpn = vpn.count, viaDirect = direct.count;
+            var refreshed = await Run(once);
+            Verify(HasDirect(refreshed) && refreshed.GetProperty("imageRoute").GetString() == "once");
+            Verify(direct.count == viaDirect + 1 && vpn.count == viaVpn);
+            Verify(HasDirect(await Run(open with { Cached = true, Width = 502 })));
+            Verify(!HasDirect(await Run(next)) && !HasDirect(await Run(open)));
+            Verify(vpn.count == viaVpn + 1 && direct.count == viaDirect + 1);
+            await Run(allow);
+            Verify(HasDirect(await Run(open with { Cached = true })));
+            Verify(HasDirect(await Run(next)));
+            Verify(direct.count == viaDirect + 3 && vpn.count == viaVpn + 1);
+            await Run(remove);
+            Verify(!HasDirect(await Run(next with { Cached = true })));
+
+            // A direct error never starts another VPN fetch. Keep what was
+            // already visible until the user asks to try the direct route again.
+            await Check(open, "vpn", "ok");
+            viaVpn = vpn.count;
+            direct.partial = true;
+            var kept = await Run(once);
+            Verify(!HasDirect(kept) && kept.GetProperty("received").GetInt32() == 1);
+            Verify(kept.GetProperty("status").GetString() == "retained" && vpn.count == viaVpn);
+            direct.partial = false;
+            Verify(HasDirect(await Run(once with { ImageAction = "retry" })));
+            viaDirect = direct.count;
+            await Run(allow);
+            await Check(open with { Cached = true }, "sender", "ok");
+            Verify(direct.count == viaDirect && vpn.count == viaVpn);
+            await Run(remove);
+
+            // Both inline choices can interrupt an in-flight VPN download. No
+            // cancelled read may publish a later error or replace the new view.
+            graph.pictureBody = """<img src="https://site.invalid/slow.jpg">""";
+            vpn.delay = 5000;
+            async Task SwitchDuringLoad(bool remember)
+            {
+                vpn.began = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                var events = new List<JsonElement>();
+                var pending = engine.Post(open with { N = ++n }, w => events.Add(JsonSerializer.Deserialize<JsonElement>(w)));
+                await vpn.began.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                Verify(events.Count == 1 && events[0].GetProperty("value").GetProperty("canLoadDirect").GetBoolean());
+                if (remember) await Run(allow);
+                var result = await Run(remember ? open with { Cached = true } : once);
+                Verify(HasDirect(result) && result.GetProperty("imageRoute").GetString() == (remember ? "sender" : "once"));
+                await pending.WaitAsync(TimeSpan.FromSeconds(2));
+                Verify(events.Count == 1);
+            }
+            await SwitchDuringLoad(false);
+            await SwitchDuringLoad(true);
+            await Run(remove);
+            vpn.delay = 1;
+            await Check(next, "vpn", "ok");
         }
         finally { engine.Stop(); }
         await DirectTransportChecks();
@@ -206,6 +269,29 @@ internal static partial class Checks
     }
     static async Task DirectTransportChecks()
     {
+        // Match the x64 Windows SDK MIB_IF_ROW2 layout before making any native call.
+        Verify(Marshal.SizeOf<DirectInterface.InterfaceRow>() == 1352);
+        Verify(Marshal.OffsetOf<DirectInterface.InterfaceRow>("Flags").ToInt32() == 1152);
+        var hardware = new DirectInterface.InterfaceRow { Flags = 1, Status = 1, Type = 71 };
+        Verify(DirectInterface.Hardware(hardware));
+        Verify(!DirectInterface.Hardware(hardware with { Flags = 0 }));
+        Verify(!DirectInterface.Hardware(hardware with { Flags = 3 }));
+        Verify(!DirectInterface.Hardware(hardware with { Type = 131 }));
+        Verify(!DirectInterface.Hardware(hardware with { TunnelType = 2 }));
+        Verify(!DirectInterface.Hardware(hardware with { Status = 2 }));
+
+        // Exercise real Windows socket selection locally. Bind does not send
+        // packets, issue DNS queries or retrieve email.
+        var routes = DirectInterface.Available();
+        foreach (var route in routes)
+        {
+            using var socket = new Socket(route.Source.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            route.Bind(socket);
+            Verify(route.Matches(socket) && !socket.Connected);
+            Verify(!(route with { Id = Guid.NewGuid() }).Active());
+            Verify(ExpressVpn.Active()?.Index != route.Index);
+        }
+        Console.WriteLine($"Direct image socket bindings checked without sending traffic: {routes.Length}.");
         foreach (var addr in new[] { "10.0.0.4", "127.0.0.1", "169.254.169.254", "172.31.42.1", "100.64.33.1",
             "192.168.0.1", "0.0.0.0", "198.18.0.1", "::1", "fc00::1", "fe80::1", "::ffff:10.0.0.1", "2001:db8::1", "2002::1" })
             Verify(!DirectImages.Public(IPAddress.Parse(addr)));

@@ -77,6 +77,8 @@ export component LetterWindow inherits Window {
     in property <string> status;
     in property <string> image-note;
     in property <string> image-alert;
+    in property <bool> images-pending;
+    in property <bool> images-off;
     in property <string> image-route;
     in property <string> image-sender;
     in property <string> privacy-summary;
@@ -475,13 +477,16 @@ export component LetterWindow inherits Window {
                 }
                 Rule {x:0;width:parent.width;y:parent.height - 1px;}
             }
-            if root.image-alert!="" : ImageBar {
+            image-bar:=ImageBar {
                 x:head.x;y:head.height + 14px;width:head.width;
+                visible:root.ready && (root.can-load-direct || root.images-off);
                 alert:root.image-alert;route:root.image-route;busy:root.opening;
+                pending:root.images-pending;sender:root.image-sender;caution:root.caution;off:root.images-off;
             }
             rich := Rectangle {
                 clip:true;
-                width:min(740px,head.width);background:root.raw-paper ? #ffffff : transparent;x:round((reader.width - self.width) / 2px) * 1px;y:head.height + (root.image-alert==""?31px:94px);
+                width:min(740px,head.width);background:root.raw-paper ? #ffffff : transparent;x:round((reader.width - self.width) / 2px) * 1px;
+                y:image-bar.visible?image-bar.y + image-bar.height + 22px:head.height + 31px;
                 height:root.waiting || root.failed ? 170px : root.document-height * 1px;
                 if !root.waiting && !root.failed && root.document-height > 0 : Image {
                     x:0;y:root.strip-top * 1px;width:parent.width;height:root.strip-height * 1px;
@@ -687,7 +692,7 @@ export component LetterWindow inherits Window {
     if root.panel=="privacy" : ImagePrivacy {
         demo:root.demo;enabled:root.private-pictures;tunnel:root.tunnel;
         selected:root.ready;summary:root.privacy-summary;caution:root.caution;
-        available:root.ready && root.can-load-direct;missing:root.images-missing;
+        available:root.ready && root.can-load-direct;missing:!root.images-pending && (root.images-missing || root.image-alert!="");
         route:root.direct-view?root.image-route:"vpn";sender:root.image-sender;error:root.error;
     }
     if root.panel=="link" || root.panel=="details" : Rectangle {

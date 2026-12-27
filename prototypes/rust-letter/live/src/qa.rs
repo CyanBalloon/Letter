@@ -168,7 +168,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     shot("inbox");
                     fs::write(out.join("click"),"ready").unwrap();
                 }
-                1 if rendered&&ui.get_image_note().is_empty()&&ui.get_links().row_count()>=2=>{
+                1 if rendered&&!ui.get_images_pending()&&ui.get_image_note().is_empty()&&ui.get_links().row_count()>=2=>{
                     assert_eq!(ui.get_position(),1);
                     assert!(!ui.get_caution()&&ui.get_sender_warning().is_empty()&&ui.get_reply_warning().is_empty());
                     assert!(ui.get_privacy_summary().contains("1 suspected tracker blocked"));
@@ -237,7 +237,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 20 if idle&&rows.row_count()==12=>{
                     assert!(!ui.get_has_more());app.action("custom");app.action("compact");app.action("dark");app.action("open:4");
                 }
-                21 if rendered&&ui.get_image_note().is_empty()=>{
+                21 if rendered&&!ui.get_images_pending()&&ui.get_image_note().is_empty()=>{
                     assert_eq!(ui.get_folders().row_count(),11);assert!(ui.get_mail().subject.len()>54);
                     shot("light");app.action("more-actions");
                 }
@@ -352,7 +352,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 64=>{
                     shot("received");ui.set_drawer(false);app.action("open:3");
                 }
-                65 if rendered&&ui.get_image_note().is_empty()&&ui.get_mail().idx==3=>{
+                65 if rendered&&!ui.get_images_pending()&&ui.get_image_note().is_empty()&&ui.get_mail().idx==3=>{
                     assert_eq!(ui.get_document_width(),ui.get_reader_width());shot("report");app.action("open:7");
                 }
                 66 if rendered&&ui.get_mail().idx==7&&ui.get_document_width()>ui.get_reader_width()=>{
@@ -367,10 +367,10 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 69 if rendered&&ui.get_quotes()=>{
                     shot("quoted");app.action("unselect");app.action("pref:privatePictures");app.action("open:1");
                 }
-                70 if rendered&&ui.get_image_note().contains("off")=>{
+                70 if rendered&&ui.get_images_off()&&!ui.get_can_load_direct()=>{
                     shot("pictures-blocked");app.action("pref:privatePictures");
                 }
-                71 if rendered&&ui.get_image_note().is_empty()=>{
+                71 if rendered&&!ui.get_images_off()&&!ui.get_images_pending()&&ui.get_image_note().is_empty()=>{
                     app.action("unselect");app.action("key:j");
                 }
                 72 if !ui.get_split() || rendered=>{
@@ -572,10 +572,10 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 125 if rendered&&ui.get_image_alert()=="Images paused"=>{
                     assert_eq!(ui.get_image_route(),"vpn");
                     assert_eq!(ui.get_image_sender(),"person0@example.invalid");
-                    assert!(!ui.get_tunnel());shot("images-paused");tap(&ui,image_right-24.,269.);
+                    assert!(!ui.get_tunnel());shot("images-paused");tap(&ui,image_right-490.,269.);
                 }
                 126 if panel=="privacy"=>{
-                    shot("image-options");app.action("cancel");tap(&ui,image_right-100.,269.);
+                    shot("image-options");app.action("cancel");tap(&ui,image_right-330.,269.);
                 }
                 127 if rendered&&ui.get_image_route()=="once"&&!ui.get_images_missing()=>{
                     assert!(!ui.get_tunnel());assert!(ui.get_image_alert().is_empty());
@@ -589,7 +589,9 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     assert_eq!(ui.get_image_route(),"vpn");
                     app.action("more-actions");app.action("privacy");
                 }
-                130 if panel=="privacy"=>tap(&ui,width/2.+220.,height/2.+50.),
+                130 if panel=="privacy"=>{
+                    app.action("cancel");tap(&ui,image_right-134.,269.);
+                }
                 131 if closed&&rendered&&ui.get_image_route()=="sender"&&!ui.get_images_missing()=>{
                     assert!(!ui.get_tunnel());app.action("open:1");
                 }
@@ -635,9 +637,25 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     assert!(ui.get_privacy_summary().contains("1 attachment to check"));
                     shot("privacy-warning");app.action("cancel");app.action("open:1");
                 }
-                143 if rendered&&!ui.get_caution()&&ui.get_position()==2=>{
+                143 if rendered&&!ui.get_caution()&&ui.get_position()==2&&!ui.get_images_pending()=>{
                     assert!(ui.get_reply_warning().is_empty()&&ui.get_link_warning().is_empty());
-                    fs::write(out.join("passed"),"144 mailbox UI checkpoints, simulated Graph only").unwrap();
+                    app.action("layout-set:full");
+                }
+                144 if rendered&&!ui.get_split()&&!ui.get_images_pending()&&!ui.get_images_missing()=>{
+                    assert_eq!(ui.get_image_route(),"vpn");assert!(ui.get_can_load_direct());
+                    shot("images-vpn");tap(&ui,image_right-330.,269.);
+                }
+                145 if rendered&&ui.get_image_route()=="once"&&!ui.get_images_pending()=>{
+                    assert!(ui.get_tunnel());shot("images-direct");tap(&ui,image_right-130.,269.);
+                }
+                146 if rendered&&ui.get_image_route()=="sender"&&!ui.get_images_pending()=>{
+                    shot("images-remembered");tap(&ui,image_right-90.,269.);
+                }
+                147 if rendered&&ui.get_image_route()=="vpn"&&!ui.get_images_pending()=>{
+                    assert!(!ui.get_images_missing());app.action("images");
+                }
+                148 if panel=="images"&&ui.get_image_senders().row_count()==0=>{
+                    fs::write(out.join("passed"),"149 mailbox UI checkpoints, simulated Graph only").unwrap();
                     let _=slint::quit_event_loop();
                 }
                 _=>return,

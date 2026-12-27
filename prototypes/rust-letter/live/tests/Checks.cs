@@ -326,6 +326,7 @@ internal static partial class Checks
             var sample = new SampleMailbox(SampleMailbox.Identities[0], offlineVault);
             var letter = await sample.Read("mail-1");
             SafetyChecks(letter);
+            LayoutChecks(letter);
             var doc = new MailDocument(letter with { Text = "Open the report<https://example.invalid/report>\n\nOn Thursday Alex wrote:\nOld body" }, false, 520);
             Verify(doc.HasQuotes && doc.Links is ["https://example.invalid/report"]);
             Verify(doc.Scene().Contains("Open the report") && !doc.Scene().Contains("https://") && !doc.Scene().Contains("Old body"));

@@ -12,7 +12,7 @@ The Windows desktop client lives in this directory. See [setup on another PC](..
 | Archive, delete, move, read, flag and undo | List, reader toolbar and More | Graph changes use account and folder-scoped IDs. A move refreshes changed offsets before continuing to older rows. |
 | Layout and appearance | Settings → Appearance, compact button, divider, expand | `ui/letter.slint` implements the two densities, pane breakpoints, keyboard navigation, resizing and full-page reader. |
 | Formatted, original and simplified mail | Reader → …, message details, earlier messages, Open in Outlook | `mail/MailDocument.cs` and `mail/Presentation.cs` reduce markup to constrained drawing data. `src/flow.hpp` and `src/render.rs` lay out and draw it on a worker, including overflow tables. |
-| Pictures | Reader, More actions → Message privacy, Settings → Images | `mail/ImageScreen.cs` filters suspected trackers before routing. `mail/PrivateImages.cs` checks the installed, hash-pinned worker and ExpressVPN session. `mail/ImagePermissions.cs` selects a single route before fetching. `mail/DirectImages.cs` runs only for an explicit current-view or saved sender permission. |
+| Pictures | Reader → Load images or Always load images from this sender, Message privacy, Settings → Images | `mail/ImageScreen.cs` filters suspected trackers. `mail/PrivateImages.cs` checks the hash-pinned worker and ExpressVPN session. `mail/ImagePermissions.cs` chooses the route. `mail/DirectImages.cs` uses `mail/DirectInterface.cs` only for an explicit current-view or saved sender permission. |
 | Message safety | Sender shield, link previews and attachment rows | `mail/MailSafety.cs` checks sender and destination details locally. `mail/AttachmentSafety.cs` stages incoming files, applies Windows Attachment Manager checks on an STA thread and retains the zone mark. |
 | Compose, reply, reply all, forward, Send & archive | Compose, reader header, inline reply and expanded editor | `src/client/compose.rs` and the mail engine handle account-specific drafts, sender switching, Cc/Bcc, uploads, confirmation and send outcomes. |
 | Signatures and drafts | Settings → Signatures, signature picker, Drafts → Local drafts | The draft shelf stores separate new, reply, reply-all and forward records under Windows user protection, including attached file copies. |
@@ -36,6 +36,8 @@ Run from `prototypes\rust-letter\live`. Use a clean production directory and a s
 ```powershell
 .\build-windows.ps1 -Fixtures
 dotnet run --project .\tests\Hybrid.Tests.csproj -c Release
+$env:QT_PLUGIN_PATH = (& $env:QMAKE -query QT_INSTALL_PLUGINS).Trim()
+cargo test --release --locked --offline --bin letter-live
 $base = Resolve-Path ..\..\..\artifacts\hybrid-parity
 python -B .\tests\gui.py "$base\qa" "$base\wide" 1440 900 1
 .\tests\restart.ps1
@@ -44,9 +46,15 @@ python -B .\tests\gui.py "$base\qa" "$base\wide" 1440 900 1
 
 After dependency restore, add `-Offline` to reuse the locked caches. The output folders default to `artifacts\hybrid-parity\qa` and `artifacts\hybrid-parity\app`. The normal production build omits the QA feature, screenshot driver, test assemblies, fake identities and fixture pictures. A release needs all production files beside the executable, including fonts, plugins, managed libraries and notices.
 
+The managed and native layout tests run without desktop interaction, account access or remote pictures. The Rust test uses the Qt SDK's offscreen platform plugin and creates one Qt application on the test thread. Set `QT_PLUGIN_PATH` for the test process only when using a nonstandard Qt SDK location.
+
+- `tests/LayoutChecks.cs` exercises the HTML-to-scene conversion, including visible fixed-size icons inside zero-sized wrappers and a CSS avatar that reuses an existing image slot. CSS alone cannot add a network destination. The tests also cover hidden or clipped elements and tracking pixels.
+- `src/document/tests.rs` checks button and picture positions using the Qt painter and the same link rectangles used by the reader. It covers single and repeated photo rows, gutters, row spans and separator tables with percentage heights. Each fixture uses synthetic content.
+
 ### Verification
 
-- `tests/ImageChecks.cs` checks VPN loss and partial results, one-time permission lifetime, exact sender and account boundaries, restart, cancellation, removal and the master switch. The direct transport tests supply an in-memory HTTP handler. The fixture UI uses simulated image sources for both routes, with no calls to real email image hosts.
+- `tests/ImageChecks.cs` checks VPN loss and partial results, direct refresh after a successful VPN load, one-time permission lifetime, exact sender and account boundaries, restart, cancellation, removal and the master switch. HTTP tests use an in-memory handler. The Windows socket test binds locally without sending a request. The UI fixtures exercise both routes without contacting real email image hosts.
+- For direct HTTPS, Letter checks the adapter identity and hardware flag with [GetIfEntry2](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getifentry2) and [MIB_IF_ROW2](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mib-if-row2). It sets [IP_UNICAST_IF](https://learn.microsoft.com/en-us/windows/win32/winsock/ipproto-ip-socket-options) or [IPV6_UNICAST_IF](https://learn.microsoft.com/en-us/windows/win32/winsock/ipproto-ipv6-socket-options), binds the source address and checks the connection again before handing it to TLS.
 - `tests/SafetyChecks.cs` exercises local sender and link warnings, pixel filtering and attachment names. A harmless text attachment runs through Windows Attachment Manager. Simulated rejection, removal and destination conflicts verify that the destination stays untouched on failure.
 
 - `tests/Checks.cs` and `FakeGraph.cs` test the mail engine with simulated users and in-memory Graph writes. They cover cross-account isolation, pin hydration, paging, refresh anchors, draft recovery, attachment limits, send failures, picture routing and responsive CSS. Use the installed matching worker when checking the worker fingerprint.

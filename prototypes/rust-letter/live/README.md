@@ -1,4 +1,4 @@
-# Letter Hybrid 0.3.2 for Windows
+# Letter Hybrid 0.3.4 for Windows
 
 To work on Hybrid on a new PC, follow the [Windows setup and build guide](../../../HYBRID.md).
 
@@ -68,11 +68,11 @@ Click the shield beside the sender or choose **More actions → Message privacy*
 - Rust runs the Slint interface. A Qt Gui worker draws mail. The .NET 10 mailbox component runs in-process using the existing MSAL, Graph and protected storage code. It keeps its profile under `%LOCALAPPDATA%\LetterHybrid`. It reads the original `%LOCALAPPDATA%\LetterMail` profile for import and never writes it.
 - The reader has no script engine or network URL loader. It accepts restricted drawing instructions and local raster images. Embedded pictures and text appear independently of external requests.
 - **VPN by default.** Each message opens immediately. Letter requests up to 20 eligible external images in the background through the verified ExpressVPN worker at `C:\Letter\Letter.Images.exe`. If the worker or tunnel is unavailable, images pause. A failed VPN request never triggers a direct request.
-- **Load directly** uses your normal connection for missing images in the open email. It works with the VPN off. The choice lasts through layout and color changes and ends when you leave the message.
-- **Always load directly for this sender** grants an exception for the exact From address in this receiving account. An address can be forged. Letter pauses automatic direct loading for messages with sender, link or attachment warnings. Turn off the switch or remove the address under **Settings → Images** to restore the VPN default.
+- **Load images** below the sender downloads missing pictures directly for this message only. If the VPN already loaded every picture, this requests fresh copies directly. Changing the layout or theme keeps the choice. Opening another message ends it, even if the sender is the same. Reopening the first message uses the VPN again.
+- **Always load images from this sender** enables direct downloads now and for future mail from that exact From address in this receiving account. Use **Use VPN for this sender** or remove the address under **Settings → Images** to undo it. Sender addresses can be forged. Letter pauses automatic direct loading for messages with sender, link or attachment warnings.
 - Previous **Always show** entries remain listed as **VPN only** until you explicitly grant direct access again. Both routes skip suspected tracking pixels before download. The shield counts distinct blocked URLs in the displayed message.
 - **Settings → Images → Allow external images** controls all accounts, including saved senders. Turn it off to block every external picture request. Sample mail stays offline.
-- Direct requests use the operating system’s normal route, which can include an active system VPN. They may reveal your IP address. A unique link can identify an email opening on either route. Letter skips known tiny images, redirects, local destinations and unsupported content. Access checks at the image server can still prevent some pictures from loading.
+- Both direct choices bind the image connection to a physical network adapter. Windows still handles DNS. If the adapter is unavailable or a VPN policy blocks direct traffic, the request fails without switching routes. Direct requests may reveal your IP address. A unique link can identify an email opening on either route. Letter skips known tiny images, redirects, local destinations and unsupported content. Access checks at the image server can still prevent some pictures from loading.
 - VPN images can be reused in memory for up to 15 minutes within the same account, message and tunnel session. Direct downloads stay in the current view. Switching messages cancels outstanding work. Neither path writes a remote image cache to disk.
 - Microsoft sign-in, mail synchronization, public release checks and the browser you explicitly open use normal system networking.
 

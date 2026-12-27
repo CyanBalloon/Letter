@@ -20,7 +20,7 @@ internal sealed class MailDocument
         "address h1 h2 h3 h4 h5 h6 ul ol li dl dt dd img figure figcaption table caption thead tbody tfoot tr td th").Split(' '));
     static readonly HashSet<string> Drop = new(("script style object embed svg math iframe frame frameset head link base meta noscript " +
         "template title video audio source canvas button textarea select input option form").Split(' '));
-    static readonly string[] Attrs = ["align", "valign", "width", "height", "dir", "lang", "colspan"];
+    static readonly string[] Attrs = ["align", "valign", "width", "height", "dir", "lang", "colspan", "rowspan"];
     static readonly Regex PlainAttr = new(@"^[\w.% -]{1,32}$", RegexOptions.NonBacktracking);
     static readonly Regex SafeLink = new(@"(?:https?://|mailto:)[^\s<>""']+", RegexOptions.NonBacktracking | RegexOptions.IgnoreCase);
     static readonly Regex Breaks = new(@"\r\n?|\n", RegexOptions.NonBacktracking);
@@ -48,6 +48,17 @@ internal sealed class MailDocument
     readonly ImageScreen screen = new();
     readonly Dictionary<string, int> inline = new(StringComparer.Ordinal);
     readonly List<string?> images = new();
+    // A decorated box can reuse a picture declared by a visible <img> later
+    // in the message. CSS alone never allocates a URL or triggers a download.
+    sealed record PictureBox(Dictionary<string, string> A, Dictionary<string, string> S)
+    {
+        public int? Ref { get; set; }
+        public string T => Ref.HasValue ? "img" : "div";
+    }
+    static readonly Regex Background = new(
+        @"(?:^|;)\s*background(?:-image)?\s*:\s*url\(\s*['""]?(https://[^'""()\s]+)['""]?\s*\)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    readonly List<(string Source, PictureBox Box)> backgrounds = new();
     readonly List<string> links = new();
     readonly string own;
     internal SenderNotice Sender { get; }
@@ -86,6 +97,13 @@ internal sealed class MailDocument
                         // Give layout its own CSS budget. Plain-text extraction is independently bounded.
                         css = new Presentation(doc, width, this.dark);
                         root = Walk(doc.Body, Tone.Paper(this.dark), Tone.Ink(this.dark), 0);
+                        foreach (var (source, box) in backgrounds)
+                            if (remote.TryGetValue(source, out int slot) && screen.Allows(source))
+                            {
+                                box.Ref = slot;
+                                box.S["object-fit"] = "cover";
+                            }
+                        backgrounds.Clear();
                     }
                 }
                 if ((root == null || chars == 0 && images.Count == 0) && doc.Body != null)
@@ -246,7 +264,11 @@ internal sealed class MailDocument
                 tiny |= Presentation.Tiny(s.GetValueOrDefault(dimension)) || Presentation.Tiny(el.GetAttribute(dimension));
             if (screen.Reject(el.GetAttribute("src"), tiny)) return null;
         }
-        if (Presentation.Hidden(s)) return null;
+        if (Presentation.Hidden(s))
+        {
+            var picture = css.OverflowImage(el, s);
+            return picture == null ? null : Walk(picture, parent, foreground, depth + 1, pre, label);
+        }
         var a = new Dictionary<string, string>();
         foreach (string name in Attrs) if (el.GetAttribute(name) is string v && PlainAttr.IsMatch(v)) a[name] = v;
         styles += s.Sum(p => p.Value.Length + p.Key.Length);
@@ -276,6 +298,14 @@ internal sealed class MailDocument
             var key = "border-" + side + "-color";
             if (s.TryGetValue(key, out string? paint) && Tone.From(paint) is Tone line)
                 s[key] = dark && line.Contrast(paper) > 8 ? "#4b534e" : line.ToString();
+        }
+        if (t == "div" && el.ChildElementCount == 0 && s.ContainsKey("width") && s.ContainsKey("height") &&
+            backgrounds.Count < 64 && el.GetAttribute("style") is { Length: <= 8000 } style &&
+            Background.Match(style) is { Success: true } match && string.IsNullOrWhiteSpace(el.TextContent))
+        {
+            var box = new PictureBox(a, s);
+            backgrounds.Add((match.Groups[1].Value, box));
+            return box;
         }
         if (t == "img")
         {

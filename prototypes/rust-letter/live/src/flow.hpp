@@ -75,6 +75,7 @@ struct Node {
     int slot=-1,link=-1;
     QImage picture;
     Face face;
+    Num minBox=0;
     bool inlineStyle=false,atom=false;
     std::vector<Node> children;
     QString get(const QString &key)const{
@@ -96,18 +97,39 @@ struct Node {
     Num wide(Num ref,Num fallback)const{
         return qMin(length("max-width",ref,ref),length("width",ref,fallback));
     }
-    QSizeF imageSize(Num available)const{
-        if(picture.isNull()||picture.width()<1||picture.height()<1)return {};
-        const auto ratio=Num(picture.width())/Num(picture.height());
-        Num w=length("width",available,-1),h=length("height",available,-1);
-        if(w<=0)w=h>0?h*ratio:picture.width();
-        if(h<=0)h=w/ratio;
-        Num fit=std::min({1.,available/w,length("max-width",available,available)/w,length("max-height",available,4096.)/h});
+    // A percentage height needs a definite containing height. A scrolling
+    // document, and table rows sized by their contents, have no such height.
+    Num vertical(const QString& key,Num basis,Num fallback)const{
+        auto value=get(key);
+        if(basis<0&&value.endsWith('%'))return fallback;
+        return px(value,basis,face.size,fallback);
+    }
+    QSizeF imageSize(Num available,Num basis=-1)const{
+        Num w=length("width",available,-1),h=vertical("height",basis,-1);
+        if(picture.isNull()){
+            // Reserve a known box while images load, without inventing an
+            // aspect ratio or giving a blank image a clickable surface.
+            if(w<=0||h<=0)return {0,0};
+        }else{
+            const auto ratio=Num(picture.width())/Num(picture.height());
+            if(w<=0)w=h>0?h*ratio:picture.width();
+            if(h<=0)h=w/ratio;
+        }
+        Num fit=std::min({1.,available/w,length("max-width",available,available)/w,vertical("max-height",basis,4096.)/h});
         return {qMax(0.,w*fit),qMax(0.,h*fit)};
     }
     bool center()const{
         return (get("margin-left")=="auto"&&get("margin-right")=="auto")||
             (tag=="table"&&get("align")=="center");
+    }
+    bool stacks()const{
+        if(get("display")!="block")return false;
+        // Some templates use a pair of empty, block-styled table cells
+        // for gutters. They still occupy columns on either side of the mail.
+        if(length("width")<=0)return true;
+        return std::any_of(children.begin(),children.end(),[](const Node& c){
+            return c.tag!="#"||!c.text.trimmed().isEmpty();
+        });
     }
     Node(const QJsonValue &v,Face parent,int depth,int &budget,const QList<QImage> &images,int id=-1):face(parent){
         link=id;
@@ -163,6 +185,16 @@ struct Node {
         for(auto child:list) {
             children.emplace_back(child,face,depth+1,budget,images,link);
             if(!children.back().inlineStyle)atom=false;
+        }
+        // A nested button's explicit minimum includes its padding and
+        // borders. Let it enlarge a narrow ancestor table when space allows.
+        Num inner=0;
+        for(auto& child:children)if(child.minBox>0)
+            inner=qMax(inner,child.minBox+child.sides("margin",0).x());
+        const Num own=length("min-width");
+        if(inner>0||own>0){
+            const Num extra=(sides("padding",0)+edges()).x();
+            minBox=qMax(inner+extra,own+(get("box-sizing")=="border-box"?0:extra));
         }
         inlineStyle=atom&&(tag=="br"||tag=="span"||tag=="a"||tag=="b"||tag=="em"||tag=="i"||
                     tag=="u"||tag=="strong"||tag=="font"||tag=="small"||tag=="sup"||tag=="sub")
@@ -273,7 +305,9 @@ struct Page {
             if(!line.isValid())break;
             line.setLineWidth(qMax(1.,w));
             const Num width=line.naturalTextWidth();
-            Num h=qMax(text.leading,qMax(n.face.size,n.face.leading));
+            // An explicit line height on all the inline runs can be tighter
+            // than the reader's default inherited by the surrounding cell.
+            Num h=qMax(text.leading,qMax(n.face.size,qMin(line.height(),n.face.leading)));
             if(h<=0)h=line.height();
             Num left=alignX(n.face.alignment,qMax(0.,w-width));
             line.setPosition({left,used+(h-line.height())/2});
@@ -304,8 +338,10 @@ struct Page {
         const auto surround=n.sides("padding",cap)+n.edges()+n.sides("margin",cap);
         Num avail=qMax(1.,cap-surround.x());
         if(n.tag=="img")return qMin(cap,n.imageSize(avail).width()+surround.x());
-        Num fixed=n.wide(avail,-1);
-        if(fixed>=0)return qMin(cap,fixed+surround.x());
+        // During intrinsic sizing a percentage depends on the very table
+        // being measured. Resolve it later, once its parent has a width.
+        Num fixed=n.get("width").endsWith('%')?-1:n.wide(avail,-1);
+        if(fixed>=0)return qMin(cap,qMax(fixed+surround.x(),n.minBox+n.sides("margin",cap).x()));
         Num best=0,run=0;
         for(auto& c:n.children){
             if(n.tag=="tr"||c.inlineStyle){
@@ -316,7 +352,7 @@ struct Page {
             }
         }
         Num value=qMin(n.length("max-width",avail,avail),qCeil(qMax(best,run))*1.);
-        return qMin(cap,value+surround.x());
+        return qMin(cap,qMax(value+surround.x(),n.minBox+n.sides("margin",cap).x()));
     }
     Num readable(const Node& n,Num cap)const{
         // Reserve enough room for ordinary words. A narrow reader may
@@ -351,6 +387,77 @@ struct Page {
             else if(child.tag=="tbody"||child.tag=="thead"||child.tag=="tfoot")collectRows(child,rows);
         }
     }
+    // A 100% text cell next to an intrinsic-size picture is a request to
+    // fill the remaining space. Reduce percentage requests first, keeping
+    // room for the minimum content of automatic columns and fixed widths.
+    static void reserveColumns(std::vector<Num>& widths,const std::vector<Num>& minimum,
+                               const std::vector<bool>& relative,Num available){
+        Num wanted=0,flex=0;
+        for(size_t i=0;i<widths.size();++i){
+            wanted+=widths[i]>0?widths[i]:minimum[i];
+            if(relative[i])flex+=qMax(0.,widths[i]-minimum[i]);
+        }
+        if(wanted<=available||flex<=0)return;
+        Num shrink=qMin(1.,(wanted-available)/flex);
+        for(size_t i=0;i<widths.size();++i)if(relative[i])
+            widths[i]-=shrink*qMax(0.,widths[i]-minimum[i]);
+    }
+    struct Cell {
+        const Node* box;
+        int col, row=0, end=1;
+    };
+    std::vector<Num> columns(const std::vector<Cell>& cells,int count,Num available){
+        std::vector<Num> preferred(count),fixed(count),minimum(count);
+        std::vector<bool> relative(count);
+        // Size individual columns before satisfying wider spanning cells. A
+        // colspan must not force every column underneath it to the same size.
+        for(auto slot:cells){
+            auto& cell=*slot.box;
+            if(span(cell)!=1)continue;
+            int i=slot.col;
+            preferred[i]=qMax(preferred[i],natural(cell,available));
+            minimum[i]=qMax(minimum[i],readable(cell,available));
+            Num limit=cell.wide(available,-1);
+            if(limit<=0)continue;
+            Num requested=qMin(available,limit+(cell.sides("padding",available)+cell.edges()).x());
+            if(requested>fixed[i]){
+                fixed[i]=requested;
+                relative[i]=cell.get("width").endsWith('%');
+            }
+        }
+        for(auto slot:cells){
+            int n=span(*slot.box);
+            if(n==1)continue;
+            Num need=natural(*slot.box,available);
+            for(int i=slot.col;i<slot.col+n;i++)need-=preferred[i];
+            if(need>0)for(int i=slot.col;i<slot.col+n;i++)preferred[i]+=need/n;
+        }
+        reserveColumns(fixed,minimum,relative,available);
+        Num rigid=0,flex=0,floor=0;int flexible=0;
+        for(int i=0;i<count;++i){
+            if(fixed[i]>0)rigid+=fixed[i];
+            else{
+                flex+=preferred[i];
+                minimum[i]=qMin(minimum[i],preferred[i]);
+                floor+=minimum[i];++flexible;
+            }
+        }
+        Num remaining=qMax(0.,available-rigid);
+        if(!flexible||rigid+floor>available){
+            Num ratio=available/qMax(1.,rigid+floor);
+            for(int i=0;i<count;++i)fixed[i]=(fixed[i]>0?fixed[i]:minimum[i])*ratio;
+        }else if(remaining<flex){
+            Num ratio=(remaining-floor)/qMax(.001,flex-floor);
+            for(int i=0;i<count;++i)if(fixed[i]<=0)
+                fixed[i]=minimum[i]+(preferred[i]-minimum[i])*ratio;
+        }else{
+            auto minmax=std::minmax_element(preferred.begin(),preferred.end());
+            bool even=flexible==count&&*minmax.second<=1.7*(*minmax.first);
+            for(int i=0;i<count;++i)if(fixed[i]<=0)
+                fixed[i]=even?available/count:preferred[i]+(remaining-flex)/flexible;
+        }
+        return fixed;
+    }
     void planTable(const Node& table,Num available){
         std::vector<const Node*> rows;
         collectRows(table,rows);
@@ -358,51 +465,95 @@ struct Page {
         for(auto row:rows){
             int count=0;
             for(auto& cell:row->children)if(cell.tag=="td"||cell.tag=="th"){
-                if(cell.get("display")=="block"){count=0;break;}
+                if(cell.stacks()||cell.get("rowspan").toInt()>1){count=0;break;}
                 count+=span(cell);
             }
             if(count>=2&&count<=80)groups[count].push_back(row);
         }
         for(const auto &[count,group]:groups){
             if(group.size()<2&&count<4)continue;
-            std::vector<Num> preferred(count,0),fixed(count,0);
+            std::vector<Cell> cells;
             for(auto row:group){
                 int i=0;
                 for(auto& cell:row->children)if(cell.tag=="td"||cell.tag=="th"){
-                    int length=span(cell);
-                    Num estimate=natural(cell,available)/length;
-                    Num limit=cell.wide(available,-1);
-                    for(int offset=0;offset<length;offset++,i++){
-                        preferred[i]=qMax(preferred[i],qMax(1.,estimate));
-                        if(limit>0&&length==1)fixed[i]=qMax(fixed[i],limit+(cell.sides("padding",available)+cell.edges()).x());
-                    }
+                    cells.push_back({&cell,i});
+                    i+=span(cell);
                 }
             }
-            Num rigid=0,flex=0;int flexible=0;
-            for(int i=0;i<count;++i){
-                if(fixed[i]>0)rigid+=fixed[i];
-                else {flex+=preferred[i];++flexible;}
-            }
-            Num remaining=qMax(0.,available-rigid);
-            if(flexible>0){
-                if(remaining<flex){
-                    Num ratio=available/qMax(1.,flex+rigid);
-                    for(int i=0;i<count;i++)fixed[i]=(fixed[i]>0?fixed[i]:preferred[i])*ratio;
-                }else{
-                    auto minmax=std::minmax_element(preferred.begin(),preferred.end());
-                    bool even=flexible==count&&*minmax.second<=1.7*(*minmax.first);
-                    for(int i=0;i<count;++i)if(fixed[i]<=0)fixed[i]=even?available/count:preferred[i]+(remaining-flex)/flexible;
-                }
-            }else if(rigid>0)for(auto &value:fixed)value*=available/rigid;
+            const auto widths=columns(cells,count,available);
             for(auto row:group){
-                int i=0;auto& widths=grid[row];
+                int i=0;auto& rowWidths=grid[row];
                 for(auto& cell:row->children)if(cell.tag=="td"||cell.tag=="th"){
                     Num total=0;
-                    for(int x=0;x<span(cell);++x)total+=fixed[i++];
-                    widths.push_back(total);
+                    for(int x=0;x<span(cell);++x)total+=widths[i++];
+                    rowWidths.push_back(total);
                 }
             }
         }
+    }
+    static Num offsetY(const Node& cell,Num extra){
+        auto align=cell.get("vertical-align");
+        if(align.isEmpty())align=cell.get("valign");
+        return align=="top"?0:align=="bottom"?extra:extra/2;
+    }
+    // Cells spanning rows share a single grid within their row group. Measure
+    // each cell once, then position its paint and hit rectangles together.
+    Num spanningRows(const Node& section,Num x,Num y,Num available){
+        std::vector<const Node*> rows;
+        collectRows(section,rows);
+        if(rows.size()<2)return -1;
+        bool spans=false;
+        for(auto row:rows)for(auto& c:row->children)if(c.tag=="td"||c.tag=="th"){
+            if(c.stacks())return -1;
+            if(c.get("rowspan").toInt()>1)spans=true;
+        }
+        if(!spans)return -1;
+        const int count=int(rows.size());
+        int cols=0;
+        std::vector<int> occupied(80);
+        std::vector<Cell> cells;
+        for(int r=0;r<count;r++){
+            int col=0;
+            for(auto& c:rows[r]->children)if(c.tag=="td"||c.tag=="th"){
+                while(col<80&&occupied[col]>r)++col;
+                int next=col+span(c);
+                if(next>80)return -1;
+                int end=r+qBound(1,c.get("rowspan").toInt(),count-r);
+                cells.push_back({&c,col,r,end});
+                for(;col<next;++col)occupied[col]=qMax(end,occupied[col]);
+            }
+            cols=qMax(cols,col);
+        }
+        auto xPos=columns(cells,cols,available);
+        xPos.insert(xPos.begin(),0.);
+        for(int i=0;i<cols;++i)xPos[i+1]+=xPos[i];
+        std::vector<Num> heights(count),sizes;
+        std::vector<size_t> starts;
+        for(auto c:cells){
+            starts.push_back(layers.size());
+            Num w=xPos[c.col+span(*c.box)]-xPos[c.col];
+            Num h=layout(*c.box,x+xPos[c.col],y,w,true);
+            sizes.push_back(h);
+            if(c.end==c.row+1)heights[c.row]=qMax(heights[c.row],h);
+        }
+        starts.push_back(layers.size());
+        // Prefix sums let each spanning cell constrain the end of its final
+        // row without walking every covered row, even for a long rowspan.
+        std::vector<Num> tops(count+1);
+        size_t at=0;
+        for(int r=0;r<count;r++){
+            tops[r+1]=qMax(tops[r+1],tops[r]+heights[r]);
+            for(;at<cells.size()&&cells[at].row==r;++at){
+                auto end=cells[at].end;
+                tops[end]=qMax(tops[end],tops[r]+sizes[at]);
+            }
+        }
+        for(size_t i=0;i<cells.size();++i){
+            const auto& c=cells[i];
+            auto delta=tops[c.row]+offsetY(*c.box,tops[c.end]-tops[c.row]-sizes[i]);
+            for(size_t j=starts[i];j<starts[i+1];++j)layers[j].rect.translate(0,delta);
+        }
+        return tops.back();
     }
     Num row(const Node &n,Num x,Num y,Num w){
         std::vector<const Node*> cells;
@@ -412,8 +563,13 @@ struct Page {
         std::vector<size_t> begin;
         std::vector<size_t> pending;
         Num minLine=0;
-        for (auto cell:cells)minLine+=readable(*cell,w);
-        const bool block=std::any_of(cells.begin(),cells.end(),[](const Node* cell){return cell->get("display")=="block";});
+        std::vector<Num> minimum;
+        for (auto cell:cells){
+            auto needed=readable(*cell,w);
+            minimum.push_back(qMax(1.,needed));
+            minLine+=needed;
+        }
+        const bool block=std::any_of(cells.begin(),cells.end(),[](const Node* cell){return cell->stacks();});
         auto planned=grid.find(&n);
         if(cells.size()>1&&(block||(planned==grid.end()&&cells.size()<4&&minLine>w+.5))){
             Num used=0;
@@ -426,16 +582,19 @@ struct Page {
         }
         if(planned!=grid.end())widths=planned->second;
         else{
-        Num free=w;
+        std::vector<bool> relative(cells.size(),false);
         for(size_t i=0;i<cells.size();i++){
             auto &cell=*cells[i];
             pref[i]=natural(cell,w);
             Num fixed=cell.wide(w,-1);
             if(fixed>=0){
                 widths[i]=qMin(w,fixed+(cell.sides("padding",w)+cell.edges()).x());
-                free-=widths[i];
+                relative[i]=cell.get("width").endsWith('%');
             }else pending.push_back(i);
         }
+        reserveColumns(widths,minimum,relative,w);
+        Num free=w;
+        for(auto value:widths)free-=value;
         if(free<0 || (!pending.empty()&&free<Num(pending.size()))){
             Num factor=qMax(0.,w-Num(pending.size()))/qMax(1.,w-free);
             free=w;
@@ -455,15 +614,14 @@ struct Page {
         Num height=0;
         for(size_t i=0;i<cells.size();i++){
             begin.push_back(layers.size());
-            heights[i]=layout(*cells[i],x,y,widths[i],true);
+            Num width=widths[i];
+            if(cells[i]->get("float")=="right")width=qMin(width,qMax(1.,natural(*cells[i],width)));
+            heights[i]=layout(*cells[i],x+widths[i]-width,y,width,true);
             height=qMax(height,heights[i]);x+=widths[i];
         }
         begin.push_back(layers.size());
         for(size_t i=0;i<cells.size();i++){
-            auto align=cells[i]->get("vertical-align");
-            if(align.isEmpty())align=cells[i]->get("valign");
-            auto extra=height-heights[i];
-            Num dy=align=="top"?0:align=="bottom"?extra:extra/2;
+            Num dy=offsetY(*cells[i],height-heights[i]);
             if(dy>0)for(auto j=begin[i];j<begin[i+1];++j)layers[j].rect.translate(0,dy);
         }
         return height;
@@ -490,7 +648,7 @@ struct Page {
             }
         };
     }
-    Num layout(const Node &n,Num x, Num y,Num cap,bool allocated,bool stacked=false){
+    Num layout(const Node &n,Num x, Num y,Num cap,bool allocated,bool stacked=false,Num heightBasis=-1){
         if(cap<=0)return 0;
         auto margin=n.sides("margin",cap);
         auto border=n.edges();
@@ -503,23 +661,24 @@ struct Page {
             return qMin(margin.t,margin.b);
         Num w=avail;
         if(!allocated){
-            w=n.tag=="img"?n.imageSize(avail).width():n.wide(avail,-1);
+            w=n.tag=="img"?n.imageSize(avail,heightBasis).width():n.wide(avail,-1);
             if(w<0) {
                 if(n.tag=="table"||n.get("display")=="inline-block")w=natural(n,avail);
                 else w=avail;
-            }
-            w=qBound(0.,qMax(w,n.length("min-width",avail)),avail);
+            }else if(n.tag=="div"&&n.get("box-sizing")!="border-box")w+=inside.x();
+            w=qBound(0.,qMax(qMax(w,n.minBox),n.length("min-width",avail)),avail);
         }
         if(w<.1)return 0;
         QString align=n.center()?"center":"left";
         if(n.tag=="img"||n.get("display")=="inline-block")align=n.face.alignment;
+        if(!allocated&&(n.get("float")=="right"||(n.get("margin-left")=="auto"&&n.get("margin-right")!="auto")))align="right";
         x+=margin.l+alignX(align,avail-w);
         y+=margin.t;
         Num radius=n.length("border-top-left-radius",w);
         if(n.tag=="img"){
             QImage image=n.bitmap();
-            if(image.isNull())return 0;
-            Num height=n.imageSize(avail).height();
+            Num height=n.imageSize(avail,heightBasis).height();
+            if(image.isNull())return height+margin.y();
             auto fit=n.get("object-fit");
             if(n.get("border-top-left-radius").endsWith('%'))radius=n.length("border-top-left-radius",qMin(w,height));
             layers.push_back({{x,y,w,height},[image,radius,fit](QPainter&p,QRectF r){
@@ -545,22 +704,31 @@ struct Page {
         bool background=bg.alpha()||border.x()||border.y();
         if(background)layers.push_back({{x,y,w,0},paintBox(n,border,bg,radius)});
         Num left=x+inside.l, top=y+inside.t, room=qMax(1.,w-inside.x()), used=0;
+        const Num specified=n.vertical("height",heightBasis,-1);
         if(n.tag=="table")planTable(n,room);
         Paragraph para;
         auto flush=[&](){
             if(para.text.isEmpty())return;
             used+=typeset(n,para,left,top+used,room);para=Paragraph{};
         };
-        for(auto &child:n.children){
+        const size_t firstChild=layers.size();
+        const bool section=n.tag=="tbody"||n.tag=="thead"||n.tag=="tfoot";
+        const Num group=section?spanningRows(n,left,top,room):-1;
+        if(group>=0)used=group;
+        else for(auto &child:n.children){
             if(child.inlineStyle)para.append(child);
             else {
                 flush();
-                used+=layout(child,left,top+used,room,false);
+                used+=layout(child,left,top+used,room,false,false,specified);
             }
             if(used>40000)throw std::runtime_error("height bound");
         }
         flush();
-        auto height=qMax(n.length("height",cap,0)+border.y(),used+inside.y());
+        auto height=qMax(qMax(0.,specified)+border.y(),used+inside.y());
+        if((n.tag=="td"||n.tag=="th")&&height>used+inside.y()){
+            Num dy=offsetY(n,height-used-inside.y());
+            for(size_t i=firstChild;i<layers.size();++i)layers[i].rect.translate(0,dy);
+        }
         if(background)layers[index].rect.setHeight(height);
         return height+margin.y();
     }

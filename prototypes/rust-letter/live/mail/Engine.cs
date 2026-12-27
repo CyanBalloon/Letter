@@ -19,7 +19,8 @@ internal sealed record StoredUpload(string Id, long Size, Upload File);
 internal sealed record Prefs(bool Dark = true, bool Compact = true, string Preferred = "", JsonObject? Options = null,
     Dictionary<string, string[]>? ImageSenders = null, Dictionary<string, string[]>? DirectImageSenders = null);
 internal sealed record Loaded(string Account, LetterBody Body, Dictionary<string, string> Pictures, string State,
-    string[]? Attempted = null, object? Tunnel = null, string Route = "vpn", bool HasRemote = false, bool Caution = false);
+    string[]? Attempted = null, object? Tunnel = null, string Route = "vpn", bool HasRemote = false, bool Caution = false,
+    bool RefreshDirect = false);
 
 internal sealed partial class MailEngine
 {
@@ -233,12 +234,14 @@ internal sealed partial class MailEngine
         bool viaVpn = loaded.Route == "vpn";
         var source = viaVpn ? images : direct!;
         var session = source.Connection;
-        var cached = viaVpn ? pictureMemory.Get(r.Account, r.Key, urls, session) :
+        var cached = viaVpn ? pictureMemory.Get(r.Account, r.Key, urls, session) : loaded.RefreshDirect ? new() :
             loaded.Pictures.Where(pair => urls.Contains(pair.Key)).ToDictionary();
         var missing = urls.Where(url => !cached.ContainsKey(url)).ToArray();
         if (cached.Count > 0 && missing.Length > 0)
         {
-            doc.Add(cached); deliver("progress", View(loaded with { Pictures = cached }, doc, "pending"));
+            var preview = loaded with { Pictures = cached, Tunnel = viaVpn ? session : null };
+            lock (gate) { ct.ThrowIfCancellationRequested(); current = preview; }
+            doc.Add(cached); deliver("progress", View(preview, doc, "pending"));
         }
         PictureBatch batch;
         try
@@ -248,6 +251,7 @@ internal sealed partial class MailEngine
                 ct.ThrowIfCancellationRequested();
                 if (session == null || !session.Equals(source.Connection)) return;
                 var shown = Images.Combine(cached, partial);
+                if (loaded.RefreshDirect) shown = Images.Combine(shown, loaded.Pictures);
                 var progressive = loaded with { Pictures = shown, Tunnel = viaVpn ? session : null };
                 lock (gate) { ct.ThrowIfCancellationRequested(); current = progressive; }
                 doc.Add(shown); deliver("progress", View(progressive, doc, "pending"));
@@ -270,9 +274,14 @@ internal sealed partial class MailEngine
             }
         }
         else batch = !viaVpn && cached.Count != 0 ? new(cached, "partial") : new([], batch.State);
+        // Keep the visible image if its explicitly requested replacement failed.
+        // These pixels stay in this view and never go back into the VPN cache.
+        if (loaded.RefreshDirect && batch.State != "ok")
+            batch = new(Images.Combine(batch.Images, loaded.Pictures), "retained");
         // Do not leave a partial delivery in the scene after a disconnect.
         doc.Add(batch.Images);
-        loaded = loaded with { Pictures = batch.Images, State = batch.State, Attempted = urls, Tunnel = viaVpn && batch.Images.Count > 0 ? session : null };
+        loaded = loaded with { Pictures = batch.Images, State = batch.State, Attempted = urls,
+            RefreshDirect = batch.State == "retained", Tunnel = viaVpn && batch.Images.Count > 0 ? session : null };
         lock (gate) { ct.ThrowIfCancellationRequested(); current = loaded; }
         deliver("pictures", View(loaded, doc, batch.State));
     }

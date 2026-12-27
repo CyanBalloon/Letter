@@ -41,12 +41,19 @@ internal sealed partial class MailEngine
     static bool SameView(Loaded? view, Request r) =>
         view != null && view.Account == r.Account && view.Body.Item.Id == r.Key && view.Body.Item.Folder == r.Folder;
 
+    void CancelImageFetch()
+    {
+        var pending = reader;
+        reader = null;
+        pending?.Cancel();
+    }
+
     void ResetImageAccess()
     {
-        reader?.Cancel();
+        CancelImageFetch();
         if (current != null) current = current with
         {
-            Route = "vpn", State = "pending", Pictures = new(), Attempted = null, Tunnel = null
+            Route = "vpn", State = "pending", Pictures = new(), Attempted = null, Tunnel = null, RefreshDirect = false
         };
     }
 
@@ -75,7 +82,7 @@ internal sealed partial class MailEngine
             if (current?.Account == r.Account && SenderForImages(current) == address)
             {
                 if (!allowed) ResetImageAccess();
-                else reader?.Cancel();
+                else CancelImageFetch();
             }
             return new { address, allowed, senders = updated, directSenders };
         }
@@ -86,7 +93,8 @@ internal sealed partial class MailEngine
         bool enabled = !Demo && r.Images && (bool?)settings.Options?["privatePictures"] != false;
         if (!enabled) return view with
         {
-            Pictures = new(), State = "disabled", Attempted = null, Tunnel = null, Route = "vpn", HasRemote = urls.Length != 0
+            Pictures = new(), State = "disabled", Attempted = null, Tunnel = null, Route = "vpn", HasRemote = urls.Length != 0,
+            RefreshDirect = false
         };
 
         var sender = SenderForImages(view);
@@ -97,11 +105,17 @@ internal sealed partial class MailEngine
         string route = granted ? "sender" : once ? "once" : "vpn";
         if (route != view.Route)
         {
+            // If every URL succeeded through the VPN, the user can still ask for
+            // a direct copy (e.g. a server returned a placeholder). A partial
+            // message needs only its missing URLs. Switching once to always
+            // must not download the same direct images a second time.
+            bool replace = view.Route == "vpn" && urls.Length > 0 && urls.All(view.Pictures.ContainsKey);
             // Retain already displayed pixels when the reader opts in. Never copy
             // a directly fetched image back into a protected view or VPN cache.
             view = view with
             {
                 Route = route, State = "pending", Pictures = route == "vpn" ? new() : view.Pictures,
+                RefreshDirect = route != "vpn" && (replace || view.RefreshDirect),
                 Attempted = null, Tunnel = null
             };
         }

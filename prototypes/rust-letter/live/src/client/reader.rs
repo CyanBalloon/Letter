@@ -27,6 +27,8 @@ impl Client {
         self.ui.set_link_hints(Default::default());
         self.ui.set_can_load_direct(false);
         self.ui.set_images_missing(false);
+        self.ui.set_images_pending(false);
+        self.ui.set_images_off(false);
         self.ui.set_addressee("".into());
     }
     pub(super) fn unselect(&mut self) {
@@ -164,6 +166,9 @@ impl Client {
         if !sender_warning.is_empty() || !reply_warning.is_empty() {
             privacy.push("Check sender details".to_owned());
         }
+        if s(v, "status") == "retained" {
+            privacy.push("Direct download failed. Previous images kept.".into());
+        }
         self.ui.set_privacy_summary(privacy.join("  ·  ").into());
         self.ui.set_sender_warning(sender_warning.into());
         self.ui.set_reply_warning(reply_warning.into());
@@ -201,17 +206,22 @@ impl Client {
         self.ui.set_image_sender(s(&v, "imageSender").into());
         self.ui.set_can_load_direct(can_load);
         self.ui.set_images_missing(missing);
+        self.ui.set_images_pending(state == "pending");
+        self.ui
+            .set_images_off(state == "disabled" && num(&v, "remote") > 0 && !self.ui.get_demo());
         let alert = match state {
             "offline" | "helper" => "Images paused".to_owned(),
+            "retained" => "Direct load failed".to_owned(),
             "none" | "disabled" | "pending" | "ok" => String::new(),
             _ if num(&v, "received") > 0 => format!(
                 "{} of {} images loaded",
                 num(&v, "received"),
                 num(&v, "remote")
             ),
+            _ if !via_vpn => "Direct images unavailable".to_owned(),
             _ => "Images unavailable".to_owned(),
         };
-        let show_alert = missing && can_load && !alert.is_empty();
+        let show_alert = can_load && !alert.is_empty();
         self.ui.set_image_alert(if show_alert {
             alert.into()
         } else {
@@ -244,7 +254,7 @@ impl Client {
             "This message was shortened for display.".into()
         } else if flag(&v, "missingFiles") {
             "Some attachments are unavailable.".into()
-        } else if show_alert {
+        } else if can_load || self.ui.get_images_off() {
             SharedString::new()
         } else {
             note.into()
@@ -308,9 +318,10 @@ impl Client {
     }
 
     pub(super) fn image_rule(&mut self, allow: bool) {
-        if self.ui.get_panel() != "privacy"
+        if !matches!(self.ui.get_panel().as_str(), "" | "privacy")
             || !self.ui.get_ready()
             || (allow && self.ui.get_caution())
+            || allow == (self.ui.get_image_route() == "sender")
             || !self.ui.get_can_load_direct()
             || self.ui.get_image_sender().is_empty()
             || self.ui.get_opening()

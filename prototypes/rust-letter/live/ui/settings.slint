@@ -102,11 +102,11 @@ export component Settings inherits PopupCard {
             x:0;y:0;width:body-panel.width;height:body-panel.height;content-height:310px + max(root.image-senders.length,1)*48px;
             Toggle{x:0;y:0;width:body-panel.width;text:"Allow external images";value:root.private-pictures;command:"pref:privatePictures";}
             Label{x:0;y:47px;width:body-panel.width;height:70px;wrap:word-wrap;font-size:13px;color:Theme.dim;
-                text:"Letter blocks suspected tracking pixels and uses the VPN by default. “Load directly” applies to one email. Turn this off to block all external images.";}
+                text:"Images use the VPN by default. “Load images” downloads directly for one email. Turn this setting off to block external images for all senders.";}
             Rule{x:0;y:134px;width:body-panel.width;}
             FieldTitle{x:0;y:149px;width:body-panel.width;text:"Saved senders";}
             Label{x:0;y:182px;width:body-panel.width;height:46px;wrap:word-wrap;font-size:13px;color:Theme.dim;
-                text:"Older permissions use the VPN. Choose direct access from a message’s shield. Remove a sender to restore VPN-only loading.";}
+                text:"Choose “Always load images from this sender” in an email to allow direct downloads. Remove a sender to restore VPN-only loading.";}
             AccountPicker{x:0;y:242px;width:body-panel.width;caption:root.caption;multiple:root.accounts.length>1;}
             if root.image-senders.length==0:Label{x:0;y:298px;width:body-panel.width;height:42px;text:"No saved senders";color:Theme.dim;font-size:13px;}
             for sender[i] in root.image-senders:Rectangle {

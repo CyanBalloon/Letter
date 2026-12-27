@@ -4,6 +4,9 @@ use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::ffi::{CString, c_char, c_void};
 use std::ptr::NonNull;
 
+#[cfg(test)]
+mod tests;
+
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
 pub struct Geometry {

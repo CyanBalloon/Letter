@@ -250,7 +250,11 @@ impl Client {
             "load-images" | "retry-images"
                 if self.ui.get_ready()
                     && self.ui.get_can_load_direct()
-                    && self.ui.get_images_missing()
+                    && (kind == "load-images" && self.ui.get_image_route() == "vpn"
+                        || kind == "retry-images"
+                            && !self.ui.get_images_pending()
+                            && (self.ui.get_images_missing()
+                                || !self.ui.get_image_alert().is_empty()))
                     && !self.ui.get_opening()
                     && matches!(panel.as_str(), "" | "privacy") =>
             {

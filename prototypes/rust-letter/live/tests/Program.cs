@@ -8,6 +8,7 @@ internal static class Program
         {
             if (args is ["--read-only"]) return await Probe.Run(false);
             if (args is ["--read-video"]) return await Probe.Run(true);
+            if (args is ["--attachment-limit"]) return await Checks.CheckAttachmentLimit();
             if (args.Length == 0) return await Checks.Run();
             return 2;
         }

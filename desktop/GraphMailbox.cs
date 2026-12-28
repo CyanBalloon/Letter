@@ -300,7 +300,8 @@ internal sealed partial class GraphMailbox(HttpClient http, string token, Cancel
         return (object)new { emailAddress = new { address = mail.Address } };
     }).ToArray();
 
-    public async Task Send(Outgoing outgoing)
+    // Keep immediate sends and upload-session drafts on the same Graph schema.
+    private static Dictionary<string, object> MessageFields(Outgoing outgoing)
     {
         var mode = outgoing.Mode;
         if (mode is not ("new" or "reply" or "replyAll" or "forward"))
@@ -308,9 +309,25 @@ internal sealed partial class GraphMailbox(HttpClient http, string token, Cancel
         if (mode is "new" or "forward" && outgoing.To.Length == 0)
             throw new LetterException("Add a recipient before sending.");
         var message = new Dictionary<string, object>();
-        if (mode is "new" or "forward") message["toRecipients"] = Addresses(outgoing.To);
+        if (mode is "new" or "forward" || outgoing.FormattedBody != null && outgoing.To.Length > 0)
+            message["toRecipients"] = Addresses(outgoing.To);
         if (outgoing.Cc.Length > 0) message["ccRecipients"] = Addresses(outgoing.Cc);
         if (outgoing.Bcc.Length > 0) message["bccRecipients"] = Addresses(outgoing.Bcc);
+        if (mode == "new") message["subject"] = outgoing.Subject;
+        if (outgoing.FormattedBody is string html) message["body"] = new { contentType = "HTML", content = html };
+        else if (mode == "new") message["body"] = new { contentType = "Text", content = outgoing.Text };
+        return message;
+    }
+
+    // Graph accepts either message.body or comment, never both. Let Graph
+    // resolve reply recipients and thread identity through its native actions.
+    private static object ResponsePayload(Outgoing outgoing, Dictionary<string, object> message) =>
+        outgoing.FormattedBody is null ? new { message, comment = outgoing.Text } : new { message };
+
+    public async Task Send(Outgoing outgoing)
+    {
+        var mode = outgoing.Mode;
+        var message = MessageFields(outgoing);
         if (outgoing.Files.Length > 0)
         {
             if (outgoing.Files.Sum(f => (long)f.Data.Length) > 3_500_000)
@@ -327,16 +344,13 @@ internal sealed partial class GraphMailbox(HttpClient http, string token, Cancel
         object payload;
         if (mode == "new")
         {
-            message["subject"] = outgoing.Subject;
-            message["body"] = new { contentType = "Text", content = outgoing.Text };
             url = "me/sendMail";
             payload = new { message, saveToSentItems = true };
         }
         else
         {
             url = $"me/messages/{Escape(outgoing.Original ?? "")}/{mode}";
-            // Let Outlook address replies, include the quoted thread and keep the conversation ID.
-            payload = new { message, comment = outgoing.Text };
+            payload = ResponsePayload(outgoing, message);
         }
         try
         {

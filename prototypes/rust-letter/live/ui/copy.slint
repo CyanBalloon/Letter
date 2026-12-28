@@ -1,0 +1,22 @@
+// Use the platform's normal context-menu interaction for read-only content.
+// Copy without an existing selection is explicit about copying the full field.
+export component CopyArea inherits Rectangle {
+    in property<bool> has-selection;
+    in property<bool> available:true;
+    callback copy-selection;
+    callback copy-all;
+    ContextMenuArea {
+        enabled:root.available;
+        Menu {
+            MenuItem {
+                title:"Copy  (Ctrl+C)";enabled:root.has-selection;
+                activated=>{root.copy-selection();}
+            }
+            MenuItem {
+                title:"Copy all text";
+                activated=>{root.copy-all();}
+            }
+        }
+        @children
+    }
+}

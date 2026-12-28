@@ -6,8 +6,7 @@ internal sealed partial class MailEngine
     // folder and query by MessageCursors. Refresh replays the loaded depth.
     async Task LoadPages(Request r, CancellationToken ct, Action<string, object> ok)
     {
-        string search = r.Query.Trim();
-        if (search.Length > 240) throw new LetterException("Use a shorter search.");
+        var search = MailQuery.From(r);
         var box = await Box(r.Account, ct);
         bool more = r.Op == "more", rebuild = false;
         int depth = Math.Max(1, r.Depth);
@@ -18,6 +17,7 @@ internal sealed partial class MailEngine
         {
             "Unread" => !item.Read,
             "Flagged" => item.Flagged,
+            "Files" => item.HasFiles,
             _ => true
         };
         int visited = 0; string next = r.Next;
@@ -27,7 +27,7 @@ internal sealed partial class MailEngine
         {
             ct.ThrowIfCancellationRequested();
             Page page;
-            try { page = await box.Messages(r.Folder, search, next); }
+            try { page = await box.Search(r.Folder, search, next); }
             catch (LetterException e) when (more && existing.Count > 0 && e.Code == "pageExpired" && !rebuild)
             {
                 rebuild = true; next = ""; visited = 0; unique.Clear(); items.Clear(); seen.Clear(); continue;
@@ -39,10 +39,11 @@ internal sealed partial class MailEngine
             int wanted = more ? (rebuild ? depth + 1 : 1) : depth;
             if (visited < wanted) continue;
             if (!more && visited == wanted && r.Anchor != "" && !r.AnchorPinned && !unique.Contains(r.Anchor)) continue;
-            if (!more || items.Any(i => !existing.Contains(i.Id) && Matches(i)) || visited >= wanted + 9) break;
+            if ((!more && (!search.Active || items.Any(Matches))) ||
+                items.Any(i => !existing.Contains(i.Id) && Matches(i)) || visited >= wanted + 9) break;
         }
         string? relocated = null;
-        if ((!more || rebuild) && r.Anchor != "" && !unique.Contains(r.Anchor))
+        if (!search.Active && (!more || rebuild) && r.Anchor != "" && !unique.Contains(r.Anchor))
         {
             // A displaced last row may still be in the folder. Check its
             // summary without touching the body or any of its pictures.
@@ -52,7 +53,8 @@ internal sealed partial class MailEngine
         }
         ok(r.Op, new
         {
-            items = items.Select(m => Preview(m, r.Key)).ToArray(),
+            items = items.Select(m => Preview(m, !search.Wide ? r.Key :
+                m.Folder == r.SentFolder ? "sentitems" : m.Folder == r.DraftFolder ? "drafts" : "")).ToArray(),
             next,
             r.Anchor,
             relocated,

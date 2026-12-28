@@ -50,7 +50,12 @@ internal sealed class MockPictures : IImageSource
 internal sealed class FakeGraph : HttpMessageHandler
 {
     internal int sends = 0, updates = 0, moves = 0, reads = 0;
-    internal bool injectStudioArrival;
+    internal bool injectStudioArrival, echoSend;
+    internal int reports;
+    internal bool reportDenied, reportLost;
+    internal string? lastReport;
+    readonly UploadGraph upload = new() { Mode="ui" };
+    readonly SettingsGraph synced = new();
     internal string? pictureBody;
     int studioVisits;
     internal string? lastAction, principal, lastSend;
@@ -95,25 +100,35 @@ internal sealed class FakeGraph : HttpMessageHandler
         int p = n % Names.Length;
         var id = prefix + "-" + n + (folder == "inbox" ? "" : "-" + folder);
         var state = states.GetValueOrDefault(id, (n % 3 != 1, n == 2));
+        // The compose fixture reopens the exact submitted body. This is a
+        // loopback transport, with no simulated server reformatting.
+        string? submitted = null;
+        if (echoSend && n == 0 && prefix == principal && folder == "sentitems" && lastSend != null)
+        {
+            var body = JsonSerializer.Deserialize<JsonElement>(lastSend).GetProperty("message").GetProperty("body");
+            if (body.GetProperty("contentType").GetString() != "HTML") throw new InvalidOperationException("Expected HTML");
+            submitted = body.GetProperty("content").GetString();
+        }
         string sender = prefix == "B" ? "Studio " + (n + 1) : Names[p];
-        var contact = ContactFor(sender, $"person{p}@example.invalid");
+        var contact = submitted != null ? ContactFor("Alex Reed", "alex@example.invalid") : ContactFor(sender, $"person{p}@example.invalid");
         bool warning = injectStudioArrival && prefix == "B" && n == 7;
         return new
         {
             id,
             parentFolderId = moved.GetValueOrDefault(id, folder),
-            subject = prefix == "B" ? "Studio brief " + n : Subjects[p],
+            subject = submitted != null ? "Re: " + Subjects[p] : prefix == "B" ? "Studio brief " + n : Subjects[p],
             from = contact,
             sender = contact,
             replyTo = warning ? new[] { ContactFor("Billing", "payments@outside.invalid") } : Array.Empty<object>(),
-            toRecipients = new[] { ContactFor("Alex", "alex@example.invalid") },
+            toRecipients = new[] { submitted != null ? ContactFor(sender, $"person{p}@example.invalid") : ContactFor("Alex", "alex@example.invalid") },
             receivedDateTime = DateTimeOffset.Now.AddHours(n == 13 ? 0 : -n * 3 - 1).ToString("O"),
             bodyPreview = "A message in your mailbox. Open to read the details.",
-            body = warning ? new { contentType = "html", content = """<p>View the statement at <a href="https://outside.invalid/billing">https://example.invalid</a>.</p><img src="https://outside.invalid/open.gif">""" } :
+            body = submitted != null ? new { contentType = "html", content = submitted } :
+                warning ? new { contentType = "html", content = """<p>View the statement at <a href="https://outside.invalid/billing">https://example.invalid</a>.</p><img src="https://outside.invalid/open.gif">""" } :
                 n % 2 == 0 ? new { contentType = "html", content = n == 6 ? WideReport : n == 2 ? Weekly : pictureBody ?? PageHtml } : new { contentType = "text", content = n == 3 ? "Review the photos<https://example.invalid/photos?item=123>\n\nOn Sunday Noah wrote:\nDid you see the album?" : "Hi Alex,\n\nAre you still free on Saturday? We could meet at the café near the park, then walk over to the exhibition.\n\nMaya" },
             isRead = state.Item1,
             flag = new { flagStatus = state.Item2 ? "flagged" : "notFlagged" },
-            hasAttachments = n == 1 || warning,
+            hasAttachments = n == 1 || warning || (injectStudioArrival && prefix == "A" && n == 4),
             isDraft = folder == "drafts",
             webLink = "https://outlook.live.com/mail/0/inbox/id/" + id,
             ccRecipients = n == 1 ? new[] { ContactFor("Bo", "bo@example.invalid") } : Array.Empty<object>(),
@@ -123,6 +138,8 @@ internal sealed class FakeGraph : HttpMessageHandler
     static object FolderFor(string role, string name, int kids = 0) => new { id = role, displayName = name, unreadItemCount = role == "inbox" ? 3 : 0, childFolderCount = kids };
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
+        if (UploadGraph.Handles(request)) return await upload.Respond(request,ct);
+        if (SettingsGraph.Handles(request)) return await synced.Respond(request,ct);
         if (Delay > 0) await Task.Delay(Delay, ct);
         var url = request.RequestUri!;
         if (url.Host != "graph.microsoft.com" || url.Scheme != "https") throw new InvalidOperationException();
@@ -150,6 +167,18 @@ internal sealed class FakeGraph : HttpMessageHandler
         }
         if (path == "me/mailFolders") return Json(new { value = new[] { FolderFor("inbox", "Inbox"), FolderFor("conversationhistory", "Conversation History"), FolderFor("travel", "Travel", 1), FolderFor("receipts", "Receipts") } });
         if (path.EndsWith("/childFolders")) return Json(new { value = new[] { FolderFor("summer", "Summer plans") } });
+        if (path == "me/messages" && request.Method == HttpMethod.Get)
+        {
+            var query = Uri.UnescapeDataString(url.Query);
+            if (query.Contains("brief")) return Json(new { value = new[] { Message(0, prefix, "travel") } });
+            if (query.Contains("skiptoken"))
+                return Json(new { value = new[] { Message(1, prefix, "travel"), Message(1, prefix, "sentitems") } });
+            return Json(new Dictionary<string, object?>
+            {
+                ["value"] = new[] { Message(0, prefix, "inbox"), Message(1, prefix, "archive"), Message(1, prefix, "travel") },
+                ["@odata.nextLink"] = url.GetLeftPart(UriPartial.Path) + "?$skiptoken=wide"
+            });
+        }
         if (path.StartsWith("me/mailFolders/") && path.EndsWith("/messages"))
         {
             if (url.Query.Contains("singleValueExtendedProperties")) return Json(new { value = outlookPin ? new[] { Message(10, prefix, parts[2]) } : Array.Empty<object>() });
@@ -165,6 +194,16 @@ internal sealed class FakeGraph : HttpMessageHandler
                 ["@odata.nextLink"] = later || num < 8 ? null : url.GetLeftPart(UriPartial.Path) + "?$skiptoken=next"
             });
         }
+        if (injectStudioArrival && path == "me/messages/A-4/attachments")
+        {
+            string[] names = ["Winter lookbook.pdf", "Studio notes.txt", "Print sizes.pdf", "Order sheet.pdf"];
+            return Json(new { value = names.Select((name, i) => new Dictionary<string, object>
+            {
+                ["id"] = "file" + i, ["name"] = name, ["size"] = 4,
+                ["contentType"] = i == 1 ? "text/plain" : "application/pdf", ["isInline"] = false,
+                ["@odata.type"] = "#microsoft.graph.fileAttachment"
+            }) });
+        }
         if (path.EndsWith("/attachments")) return Json(new
         {
             value = new[]{new Dictionary<string,object>{
@@ -178,6 +217,21 @@ internal sealed class FakeGraph : HttpMessageHandler
             reads++;
             var keys = parts[2].Split('-', 3);
             return Json(Message(int.Parse(keys[1]), prefix, keys.Length == 3 ? keys[2] : "inbox"));
+        }
+        if (request.Method == HttpMethod.Post && parts is ["me", "messages", var messageId, "reportMessage"])
+        {
+            if (!messageId.StartsWith(prefix + "-", StringComparison.Ordinal)) throw new InvalidOperationException("Wrong reporting account");
+            var payload = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            string action = payload.GetProperty("ReportAction").GetString()!;
+            bool move = payload.GetProperty("IsMessageMoveRequested").GetBoolean();
+            if (payload.EnumerateObject().Count() != 2 || action is not ("junk" or "notJunk"))
+                throw new InvalidOperationException("Invalid junk submission");
+            reports++;
+            lastReport = action;
+            if (reportDenied) return new(HttpStatusCode.Forbidden) { Content = new StringContent("{}") };
+            if (move) moved[messageId] = action == "junk" ? "junkemail" : "inbox";
+            if (reportLost) throw new HttpRequestException("Lost report confirmation");
+            return Json(new { id = messageId, parentFolderId = moved.GetValueOrDefault(messageId, "inbox") });
         }
         if (request.Method == HttpMethod.Patch)
         {

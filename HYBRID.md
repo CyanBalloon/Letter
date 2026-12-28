@@ -4,11 +4,21 @@ The `hybrid` branch contains the Windows x64 client. Start in [prototypes/rust-l
 
 ## Install and update
 
-For a fresh install, download [Letter Hybrid 0.3.6 for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.6/Letter-Hybrid-Windows-x64.zip). Install the .NET 10 x64 runtime in its standard location. Extract the entire ZIP into a separate writable folder and run `Letter-Hybrid.exe`. Keep the original Letter and the separate VPN image helper outside this folder.
+For a fresh install, download [Letter Hybrid 0.3.10 for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.10/Letter-Hybrid-Windows-x64.zip). Install the .NET 10 x64 runtime in its standard location. Extract the entire ZIP into a separate writable folder and run `Letter-Hybrid.exe`. Keep the original Letter and the separate VPN image helper outside this folder.
 
 Open **Settings → Updates** to check the `hybrid` branch. Select **Download update** and then **Restart and update**. Your accounts and settings stay in your Windows profile. A signed Hybrid release appears here once its publisher updates the branch's [release notice](updates/Letter-Hybrid.latest.json). Source commits alone do not trigger an install.
 
-**Upgrading from a build before 0.3.5** · Save [Letter-Hybrid.update](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.6/Letter-Hybrid.update) next to `Letter-Hybrid.exe` once. Click **Check for updates** and then **Restart and update**. Older builds without a verification key need the full ZIP instead.
+**Upgrading from a build before 0.3.5** · Save [Letter-Hybrid.update](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.10/Letter-Hybrid.update) next to `Letter-Hybrid.exe` once. Click **Check for updates** and then **Restart and update**. Older builds without a verification key need the full ZIP instead.
+
+## What’s new in Letter Hybrid 0.3.10
+
+- **Compose and reply** with bold, italic, underline, strikethrough, lists and links. Drafts retain formatting, and outgoing messages preserve paragraph breaks and multiline signatures. Click **To** in a reply to add a recipient.
+- **Find mail** by sender, subject, date range or attachments. Search across accounts keeps the results separate. Press **Ctrl+Z** to undo a recent move, archive or deletion.
+- **Read and organize** with a compact header, collapsible attachments, selectable message text, button tooltips, junk reporting and an image menu.
+- **Send larger attachments** with up to 150 MB in total, subject to mailbox limits. Drafts stay local while you write. For large files, pressing **Send** starts a temporary Outlook draft for the upload.
+- **Personalize Letter** with ten new color themes in light, dark or Windows mode. Optional **Device sync** shares pins, favorites and selected preferences across PCs.
+
+See the [Hybrid user guide](prototypes/rust-letter/live/README.md) and [Microsoft Entra setup instructions](ENTRA.md).
 
 ## Get the source
 
@@ -37,12 +47,12 @@ The first build restores locked Cargo and NuGet dependencies. Quit Hybrid with *
 
 ## Accounts and pictures
 
-Sample mailboxes work offline. For real mail, open **Settings → Accounts**, add the account and sign in with Microsoft. If prompted, use your existing public application (client) ID from [the Microsoft registration](README.md#connect-hotmail-and-microsoft-365). An existing Letter profile on that PC can be imported automatically. Mail syncs from Microsoft after sign-in. Git leaves sign-ins, local drafts, preferences, Windows-protected data and signing keys on the original PC.
+Sample mailboxes work offline. For real mail, open **Settings → Accounts**, add the account and sign in with Microsoft. If prompted, use your existing public application (client) ID from [the Microsoft registration](ENTRA.md). An existing Letter profile on that PC can be imported automatically. Mail syncs from Microsoft after sign-in. Git leaves sign-ins, local drafts, preferences, Windows-protected data and signing keys on the original PC. To copy selected preferences and pins between Hybrid installations, enable **Settings → Device sync** separately for each account on each PC.
 
 External images use the VPN by default. Without the verified helper and a supported ExpressVPN connection, automatic loading pauses. Text and embedded images work independently.
 
 - The shield beside the sender opens **Message privacy**. It shows suspected trackers blocked before any image request, image loading status and any items that need a closer look.
-- **Load images** below the sender requests pictures directly for the open email. Opening another email resets the choice, even for the same sender.
+- In the toolbar’s picture menu, **Load images directly this time** requests pictures directly for the open email. Opening another email resets the choice, even for the same sender.
 - **Always load images from this sender** remembers the exact address for this account. Click **Use VPN for this sender** to undo it. Messages with warnings pause automatic direct access. Existing 0.3.1 permissions stay listed as **VPN only** until explicitly enabled again.
 - Both choices use a physical network adapter for direct downloads, which can reveal your IP address. If your VPN blocks direct traffic, Letter reports a failed download and keeps any pictures already displayed.
 - Remove saved permissions or block all remote images under **Settings → Images**. These choices stay local to this PC. See the [Hybrid reader guide](prototypes/rust-letter/live/README.md) for details.

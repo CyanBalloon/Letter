@@ -1,6 +1,8 @@
 //! Compiled only for a fixture build. It selects the in-memory Graph
 //! implementation at startup, and refuses any non-fixture identity.
 use super::*;
+#[path = "qa_format.rs"]
+mod formatting;
 use slint::{Model, Timer, TimerMode};
 use std::{cell::Cell, fs, path::PathBuf};
 
@@ -58,6 +60,24 @@ fn tap(ui: &LetterWindow, x: f32, y: f32) {
         .dispatch_event(PointerPressed { position, button });
     ui.window()
         .dispatch_event(PointerReleased { position, button });
+}
+fn context_menu(ui:&LetterWindow,x:f32,y:f32){
+    use slint::platform::{PointerEventButton,WindowEvent::*};
+    let button=PointerEventButton::Right;
+    let position=slint::LogicalPosition::new(x,y);
+    hover(ui,x,y);
+    ui.window().dispatch_event(PointerPressed{position,button});
+    ui.window().dispatch_event(PointerReleased{position,button});
+}
+
+fn drag(ui: &LetterWindow, x:f32, y:f32, to_x:f32, to_y:f32) {
+    use slint::platform::{PointerEventButton, WindowEvent::*};
+    let button = PointerEventButton::Left;
+    hover(ui,x,y);
+    ui.window().dispatch_event(PointerPressed{position:slint::LogicalPosition::new(x,y),button});
+    hover(ui,(x+to_x)/2.,(y+to_y)/2.);
+    hover(ui,to_x,to_y);
+    ui.window().dispatch_event(PointerReleased{position:slint::LogicalPosition::new(to_x,to_y),button});
 }
 fn readonly() -> Timer {
     let timer = Timer::default();
@@ -131,6 +151,14 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
         .parse::<f32>()
         .unwrap();
     ui.window().set_size(slint::LogicalSize::new(width, height));
+    let selection_test=std::env::var_os("LETTER_SELECTION_CHECK").is_some();
+    let hint_before=RefCell::new(Vec::<u8>::new());
+    let clipboard=Rc::new(RefCell::new(slint::SharedString::default()));
+    if selection_test {
+        // Intercept fixture copies without reading or changing the Windows clipboard.
+        let captured=clipboard.clone();
+        ui.on_copy_fragment(move |text| *captured.borrow_mut()=text);
+    }
     let step = Cell::new(0);
     let clock = std::time::Instant::now();
     timer.start(TimerMode::Repeated,Duration::from_millis(136),move||{
@@ -159,7 +187,11 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
             let editing=panel=="compose"&&idle;
             let closed=panel.is_empty()&&idle;
             let rail=if width>=1320.{242.}else if width>=1100.{224.}else if width>=940.{208.}else{0.};
-            let image_right=width-42f32.max((width-rail-940.)/2.);
+            let pane=rail+if ui.get_split(){ui.get_list_pixels() as f32+9.}else{0.};
+            let span=if width-pane<490.{29.}else{34.};
+            let tools=pane+if width-pane<490.{7.}else if width-pane<600.{9.}else{20.}+if ui.get_split(){0.}else{40.};
+            let images=tools+span*7.+29.;
+            let paper=pane+((width-pane-ui.get_reader_width() as f32)/2.).max(0.);
             let chosen=|label:&str|ui.get_folders().iter().find(|f|f.title==label).unwrap();
             let loc=|kind:&str,f:BoxEntry|format!("{kind}:{}:{}",f.owner,f.idx);
             match i{
@@ -169,6 +201,24 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     fs::write(out.join("click"),"ready").unwrap();
                 }
                 1 if rendered&&!ui.get_images_pending()&&ui.get_image_note().is_empty()&&ui.get_links().row_count()>=2=>{
+                    if selection_test {step.set(190);return;}
+                    if std::env::var_os("LETTER_FORMAT_CHECK").is_some(){
+                        app.action("settings");app.action("tab:signatures");app.action("sig-new");
+                        ui.set_signature_title("Personal".into());
+                        ui.set_signature_text("Alex Reed\nField Notes & Photography".into());
+                        app.action("sig-save");app.action("cancel");
+                        app.action("quick");step.set(240);return;
+                    }
+                    if std::env::var_os("LETTER_READER_CHECK").is_some(){
+                        app.action("layout-set:side");
+                        if width==1080.{ui.invoke_resize_list(width);}
+                        app.action("open:4");
+                        step.set(170);return;
+                    }
+                    if std::env::var_os("LETTER_FEATURE_CHECK").is_some(){
+                        app.action("unselect");app.action("layout-set:side");app.action("filters");app.action("search-options");
+                        step.set(149);return;
+                    }
                     assert_eq!(ui.get_position(),1);
                     assert!(!ui.get_caution()&&ui.get_sender_warning().is_empty()&&ui.get_reply_warning().is_empty());
                     assert!(ui.get_privacy_summary().contains("1 suspected tracker blocked"));
@@ -184,7 +234,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 4 if ui.get_panel()=="compose"=>{
                     assert!(ui.get_reply());assert_eq!(ui.get_recipient(),"person1@example.invalid");
-                    ui.set_prose("Hi Maya,\n\nSaturday works for me. See you then!\n\nAlex".into());
+                    ui.invoke_load_editor("Hi Maya,\n\nSaturday works for me. See you then!\n\nAlex".into(),"".into());
                     app.action("typed");app.action("copies");
                     ui.set_cc("operations-and-projects@example.invalid,editor@example.invalid".into());app.attach_fixture();
                 }
@@ -199,7 +249,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     assert!(!ui.get_reply());assert!(ui.get_prose().is_empty());assert_eq!(ui.get_uploads().row_count(),0);
                     app.action("send");assert!(!ui.get_error().is_empty());
                     ui.set_recipient("maya@example.invalid".into());
-                    ui.set_prose("Hi Maya,\n\nCould we meet on the 14th to plan our next trip?\n\nAlex".into());
+                    ui.invoke_load_editor("Hi Maya,\n\nCould we meet on the 14th to plan our next trip?\n\nAlex".into(),"".into());
                     app.action("typed");app.action("send");
                     assert_eq!(ui.get_overlay(),"confirm");assert_eq!(ui.get_confirm_mode(),"subject");
                     app.action("cancel-overlay");ui.set_subject("A few dates for January".into());app.action("typed");
@@ -264,7 +314,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 33 if rendered&&ui.get_mail().idx==1=>{assert_eq!(ui.get_files().row_count(),1);app.action("forward");}
                 34 if editing=>{
                     assert!(ui.get_forward());
-                    ui.set_recipient("group@example.invalid".into());ui.set_prose("For review".into());app.action("typed");app.action("send");
+                    ui.set_recipient("group@example.invalid".into());ui.invoke_load_editor("For review".into(),"".into());app.action("typed");app.action("send");
                 }
                 35 if closed=>{
                     assert!(ui.get_notice().contains("accepted"));app.action("dismiss");app.action("move-to");
@@ -275,7 +325,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 37 if idle&&rows.row_count()==1=>{
                     assert!(ui.get_can_undo());
-                    assert_eq!(ui.get_position(),0);shot("undo");app.action("undo");
+                    assert_eq!(ui.get_position(),0);shot("undo");press(&ui,"z",true,false);
                 }
                 38 if idle&&rows.row_count()==2=>{app.action("dismiss");app.action("privacy");}
                 39 if panel=="privacy"=>{shot("privacy");app.action("cancel");app.action("accounts");app.action("account:0");}
@@ -313,7 +363,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 49 if rendered=>{app.action("quick");}
                 50 if closed&&ui.get_quick()=>{
                     assert_eq!(ui.get_signature_name(),"Work");
-                    ui.set_prose("Sounds good.".into());app.action("typed");
+                    ui.invoke_load_editor("Sounds good.".into(),"".into());app.action("typed");
                 }
                 51 if ui.get_quick()&&ui.get_saved_draft()=>{shot("quick");app.action("expand-editor");}
                 52 if editing=>{assert_eq!(ui.get_prose(),"Sounds good.");app.action("choose-signature");}
@@ -323,7 +373,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 55 if editing=>{
                     assert!(ui.get_reply_all());assert!(ui.get_recipient().contains("bo@example.invalid"));
-                    ui.set_prose("Thanks, everyone.".into());app.action("typed");app.action("send-archive");
+                    ui.invoke_load_editor("Thanks, everyone.".into(),"".into());app.action("typed");app.action("send-archive");
                 }
                 56 if closed&&rows.row_count()==7&&ui.get_can_undo()=>{assert!(ui.get_notice().contains("accepted"));app.action("undo");}
                 57 if closed&&rows.row_count()==8=>{
@@ -428,7 +478,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     app.action("quick");
                 }
                 91 if closed&&ui.get_quick()=>{
-                    ui.set_prose("Keep this with the current message.".into());
+                    ui.invoke_load_editor("Keep this with the current message.".into(),"".into());
                     app.action("typed");app.action("archive:1");
                 }
                 92 if idle&&rows.row_count()==8=>{
@@ -498,7 +548,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     ui.invoke_end_input();press(&ui,"n",true,false);
                 }
                 108 if editing=>{
-                    ui.set_recipient("reader@example.invalid".into());ui.set_prose("Save with Ctrl+S".into());
+                    ui.set_recipient("reader@example.invalid".into());ui.invoke_load_editor("Save with Ctrl+S".into(),"".into());
                     app.action("typed");press(&ui,"s",true,false);
                 }
                 109 if closed&&ui.get_draft_count()==1=>{
@@ -513,7 +563,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 112 if editing=>{
                     ui.set_recipient("team@example.invalid".into());ui.set_subject("Keep the draft".into());
-                    ui.set_prose("Account editing test".into());app.action("typed");
+                    ui.invoke_load_editor("Account editing test".into(),"".into());app.action("typed");
                     app.action("choose-from");assert_eq!(ui.get_overlay(),"from");
                     press(&ui,slint::platform::Key::Return,true,false);
                     assert!(!ui.get_sending());
@@ -572,10 +622,10 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 125 if rendered&&ui.get_image_alert()=="Images paused"=>{
                     assert_eq!(ui.get_image_route(),"vpn");
                     assert_eq!(ui.get_image_sender(),"person0@example.invalid");
-                    assert!(!ui.get_tunnel());shot("images-paused");tap(&ui,image_right-490.,269.);
+                    assert!(!ui.get_tunnel());shot("images-paused");tap(&ui,images,25.);
                 }
-                126 if panel=="privacy"=>{
-                    shot("image-options");app.action("cancel");tap(&ui,image_right-330.,269.);
+                126 if panel=="image-menu"=>{
+                    shot("image-options");app.action("load-images");
                 }
                 127 if rendered&&ui.get_image_route()=="once"&&!ui.get_images_missing()=>{
                     assert!(!ui.get_tunnel());assert!(ui.get_image_alert().is_empty());
@@ -590,7 +640,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     app.action("more-actions");app.action("privacy");
                 }
                 130 if panel=="privacy"=>{
-                    app.action("cancel");tap(&ui,image_right-134.,269.);
+                    app.action("allow-images");
                 }
                 131 if closed&&rendered&&ui.get_image_route()=="sender"&&!ui.get_images_missing()=>{
                     assert!(!ui.get_tunnel());app.action("open:1");
@@ -643,13 +693,13 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 144 if rendered&&!ui.get_split()&&!ui.get_images_pending()&&!ui.get_images_missing()=>{
                     assert_eq!(ui.get_image_route(),"vpn");assert!(ui.get_can_load_direct());
-                    shot("images-vpn");tap(&ui,image_right-330.,269.);
+                    shot("images-vpn");app.action("image-menu");app.action("load-images");
                 }
                 145 if rendered&&ui.get_image_route()=="once"&&!ui.get_images_pending()=>{
-                    assert!(ui.get_tunnel());shot("images-direct");tap(&ui,image_right-130.,269.);
+                    assert!(ui.get_tunnel());shot("images-direct");app.action("image-menu");app.action("allow-images");
                 }
                 146 if rendered&&ui.get_image_route()=="sender"&&!ui.get_images_pending()=>{
-                    shot("images-remembered");tap(&ui,image_right-90.,269.);
+                    shot("images-remembered");app.action("image-menu");app.action("forget-images");
                 }
                 147 if rendered&&ui.get_image_route()=="vpn"&&!ui.get_images_pending()=>{
                     assert!(!ui.get_images_missing());app.action("images");
@@ -658,6 +708,293 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     fs::write(out.join("passed"),"149 mailbox UI checkpoints, simulated Graph only").unwrap();
                     let _=slint::quit_event_loop();
                 }
+                149 if panel=="search-options"=>{
+                    ui.set_search_since("2026-02-30".into());app.action("apply-search");assert!(!ui.get_error().is_empty());
+                    ui.set_search_since("".into());ui.set_search_sender("person1@example.invalid".into());app.action("search-scope:2");app.action("search-files");app.action("apply-search");
+                    app.action("search-options");
+                    shot("options");app.action("cancel");
+                }
+                150 if closed&&ui.get_search_active()&&rows.row_count()==2=>{
+                    assert!(rows.iter().all(|m|m.attached&&!m.folder_title.is_empty()));
+                    assert!(rows.iter().any(|m|m.archived));shot("cross-folder");
+                    app.action("search-accounts");
+                }
+                151 if panel=="search-accounts"&&ui.get_search_results().iter().all(|r|r.description!="…")=>{
+                    assert_eq!(ui.get_search_results().row_count(),2);
+                    shot("search-accounts");app.action("search-tab:1");
+                }
+                152 if closed&&ui.get_user()=="Studio"&&rows.row_count()==2=>{
+                    assert!(rows.iter().all(|m|m.sender.starts_with("Studio")));
+                    let m=rows.iter().find(|m|m.archived).unwrap();
+                    app.action(&format!("open:{}",m.idx));
+                }
+                153 if rendered&&ui.get_mail().archived=>{
+                    assert!(ui.get_mail().folder_title!="");
+                    app.action("move-to");
+                    assert!(ui.get_destinations().iter().all(|f|f.title!="Archive"));
+                    app.action("cancel");app.action("archive");
+                }
+                154 if closed&&ui.get_can_undo()=>{
+                    assert!(ui.get_notice().contains("Inbox"));
+                    ui.invoke_begin_search();press(&ui,"x",false,false);press(&ui,"z",true,false);
+                    assert!(ui.get_query().is_empty() && ui.get_can_undo());
+                    ui.invoke_end_input();press(&ui,"z",true,false);
+                }
+                155 if closed&&ui.get_notice().contains("undone")=>{
+                    assert!(rows.iter().any(|m|m.archived));
+                    app.action("more");
+                }
+                156 if closed&&rows.row_count()==3=>{
+                    app.action("clear-search");
+                }
+                157 if closed&&!ui.get_search_active()&&!ui.get_search_files()&&ui.get_applied_scope()==0=>{
+                    app.action("compose");
+                }
+                158 if editing=>{
+                    ui.set_recipient("friend@example.invalid".into());ui.set_subject("Field notes".into());
+                    ui.invoke_load_editor("An attachment for your review.".into(),"".into());app.action("typed");
+                    let file=out.join("Field notes.pdf");
+                    fs::write(&file,vec![b'a';5_000_001]).unwrap();
+                    app.attach_large_fixture(file.to_string_lossy().into_owned());
+                }
+                159 if editing&&ui.get_large_attachments()&&ui.get_saved_draft()=>{
+                    shot("large-local");app.action("send");
+                }
+                160 if ui.get_can_stop_upload()&&ui.get_upload_fraction()>0.5=>{
+                    assert!(ui.get_upload_fraction()<1.);shot("large-progress");
+                    app.action("stop-upload");
+                }
+                161 if editing&&ui.get_error().contains("stopped")=>{
+                    assert!(ui.get_large_attachments()&&ui.get_uploads().row_count()==1);
+                    shot("large-cancelled");app.action("save");
+                }
+                162 if closed&&ui.get_draft_count()==1=>{
+                    app.action("compose");
+                }
+                163 if editing&&ui.get_large_attachments()=>{
+                    assert_eq!(ui.get_uploads().row_count(),1);
+                    app.action("discard");app.action("confirm");
+                }
+                164 if closed&&ui.get_draft_count()==0=>{
+                    app.action("settings");app.action("tab:device-sync");
+                }
+                165 if panel=="device-sync"=>{
+                    assert!(!ui.get_sync_enabled());shot("sync-off");app.action("toggle-sync");
+                }
+                166 if ui.get_sync_enabled()&&!ui.get_sync_working()&&ui.get_sync_feedback().contains("Last synced")=>{
+                    assert!(ui.get_sync_appearance());shot("sync-on");app.action("prev-account");
+                }
+                167 if panel=="device-sync"&&ui.get_manage_index()==0=>{
+                    assert!(!ui.get_sync_enabled());
+                    app.action("toggle-sync");
+                }
+                168 if ui.get_sync_enabled()&&!ui.get_sync_working()&&ui.get_sync_feedback().contains("Last synced")=>{
+                    assert!(!ui.get_sync_appearance());app.action("toggle-sync-appearance");
+                }
+                169 if ui.get_sync_appearance()&&!ui.get_sync_working()=>{
+                    app.action("next-account");assert!(!ui.get_sync_appearance());
+                    app.action("toggle-sync");assert!(!ui.get_sync_enabled());app.action("cancel");
+                    fs::write(out.join("passed"),"Search, account isolation, keyboard undo, large attachments and preference sync passed, simulated Graph only").unwrap();
+                    let _=slint::quit_event_loop();
+                }
+                170 if rendered && !ui.get_images_pending() && ui.get_files().row_count()==4 => {
+                    assert!(!ui.get_files_expanded() && !ui.get_file_warning());
+                    assert!(ui.get_file_summary().starts_with("4 attachments"));
+                    assert!(ui.get_message_top()<=224 && ui.get_mail().can_report);
+                    shot("compact");
+                    tap(&ui,paper+60.,ui.get_message_top() as f32-33.);
+                }
+                171 if ui.get_files_expanded() => {
+                    assert!(ui.get_message_top()>270);
+                    shot("files");tap(&ui,images,25.);
+                }
+                172 if panel=="image-menu" => {
+                    assert_eq!(ui.get_image_route(),"vpn");
+                    shot("images");tap(&ui,(images-34.).min(width-356.)+90.,147.);
+                }
+                173 if closed && rendered && ui.get_image_route()=="once" && !ui.get_images_pending() => {
+                    assert!(ui.get_files_expanded());
+                    shot("direct");tap(&ui,paper+60.,ui.get_message_top() as f32-33.-4.*34.);
+                }
+                174 if !ui.get_files_expanded() => {
+                    assert!(ui.get_message_top()<=224);
+                    tap(&ui,paper+60.,ui.get_message_top() as f32-33.);
+                    assert!(ui.get_files_expanded());
+                    app.action("quick");step.set(185);return;
+                }
+                175 if rendered && ui.get_files().row_count()==1 && closed => {
+                    assert!(!ui.get_files_expanded() && ui.get_file_summary().starts_with("1 attachment "));
+                    assert!(ui.get_message_top()<=198);shot("single");
+                    tap(&ui,tools+span*2.5,25.);
+                }
+                176 if closed && ui.get_can_undo() && rows.row_count()==7 => {
+                    assert!(ui.get_notice().contains("Reported as junk"));
+                    if ui.get_split(){assert_eq!(ui.get_mail().idx,1);}
+                    shot("reported");press(&ui,"z",true,false);
+                }
+                177 if closed && rows.row_count()==8 && ui.get_notice().contains("Report corrected") => {
+                    app.action("dismiss");app.action("unselect");app.action("dark");app.action("open:4");
+                }
+                178 if closed && rendered && !ui.get_images_pending() && ui.get_files().row_count()==4 => {
+                    assert!(!ui.get_files_expanded());
+                    shot("alternate-theme");app.action("unselect");app.action(&loc("go",chosen("Junk Email")));
+                }
+                179 if closed && ui.get_folder_role()=="junkemail" && rows.row_count()>0 => {
+                    app.action("open:0");
+                }
+                180 if closed && rendered && !ui.get_images_pending() => {
+                    assert!(ui.get_mail().junk && ui.get_mail().can_report);
+                    shot("junk");tap(&ui,tools+span*2.5,25.);
+                }
+                181 if closed && ui.get_can_undo() && ui.get_notice().contains("Reported as not junk") => {
+                    press(&ui,"z",true,false);
+                }
+                182 if closed && rows.row_count()==2 && ui.get_notice().contains("Report corrected") => {
+                    app.action("dismiss");app.action("unselect");app.action(&loc("go",chosen("Sent Items")));
+                }
+                183 if closed && ui.get_folder_role()=="sentitems" && rows.row_count()>0 => {
+                    app.action("open:0");
+                }
+                184 if closed && rendered => {
+                    assert!(!ui.get_mail().can_report);
+                    app.action("report-junk");assert!(!ui.get_changing());
+                    fs::write(out.join("passed"),"Reader, attachment disclosure, image menu, junk reports and keyboard corrections passed using synthetic mail").unwrap();
+                    let _=slint::quit_event_loop();
+                }
+                185 if ui.get_quick() && closed => {
+                    ui.invoke_load_editor("Keep writing".into(),"".into());app.action("typed");
+                    tap(&ui,images,25.);
+                }
+                186 if panel=="image-menu" && ui.get_quick() => {
+                    press(&ui,slint::platform::Key::Escape,false,false);
+                }
+                187 if closed => {
+                    assert!(ui.get_quick() && ui.get_prose()=="Keep writing");
+                    app.action("discard");app.action("confirm");
+                }
+                188 if !ui.get_quick() && closed => {
+                    app.action("open:1");step.set(175);return;
+                }
+                190 if closed && rendered => {
+                    shot("ready");
+                    drag(&ui,paper+2.,75.,paper+165.,75.);
+                    assert!(ui.get_header_selected()&&!ui.get_has_body_selection());
+                    shot("subject");
+                    press(&ui,"a",true,false);
+                    assert!(ui.get_header_selected()&&!ui.get_has_body_selection());
+                    press(&ui,slint::platform::Key::Escape,false,false);
+                    assert!(!ui.get_header_selected() && ui.get_position()==1);
+                    let top=ui.get_message_top() as f32;
+                    drag(&ui,paper+1.,top+8.,paper+208.,top+8.);
+                    assert!(ui.get_has_body_selection()&&ui.get_highlights().row_count()==1);
+                    press(&ui,"c",true,false);
+                    assert!(clipboard.borrow().starts_with("FIELD NOTES"),"Unexpected selection {:?}",clipboard.borrow());
+                    *clipboard.borrow_mut()=Default::default();
+                    fs::write(out.join("menu"),"copy").unwrap();
+                    context_menu(&ui,paper+29.,top+8.);
+                }
+                191 if rendered => {
+                    assert!(ui.get_has_body_selection());
+                    assert!(clipboard.borrow().starts_with("FIELD NOTES")&&!clipboard.borrow().contains("valley"),"Context copy failed {:?}",clipboard.borrow());
+                    fs::write(out.join("menu"),"all").unwrap();
+                    context_menu(&ui,paper+29.,ui.get_message_top() as f32+8.);
+                }
+                192 if rendered => {
+                    assert!(clipboard.borrow().contains("Read the field notes"));
+                    assert!(ui.get_has_body_selection() && ui.get_highlights().row_count()==1);
+                    fs::write(out.join("menu"),"done").unwrap();
+                }
+                193 if closed && rendered => {
+                    assert!(!ui.get_header_selected());
+                    press(&ui,"a",true,false);
+                    press(&ui,"c",true,false);
+                    let selected=clipboard.borrow().clone();
+                    assert!(selected.contains("A quiet evening in the valley"));
+                    assert!(selected.contains("the mountains. We spent the evening following the river"));
+                    assert!(selected.contains("Read the field notes")&&!selected.contains("not visible"));
+                    shot("all");
+                    press(&ui,slint::platform::Key::Escape,false,false);
+                    assert!(!ui.get_has_body_selection() && ui.get_position()==1);
+                    let top=ui.get_message_top() as f32;
+                    tap(&ui,paper+11.,top+8.);
+                    tap(&ui,paper+11.,top+8.);
+                    press(&ui,"c",true,false);
+                    assert_eq!(clipboard.borrow().as_str(),"FIELD");
+                    let l=ui.get_links().iter().min_by(|a,b|a.h.total_cmp(&b.h)).unwrap();
+                    let y=ui.get_message_top() as f32+l.top+l.h/2.;
+                    drag(&ui,paper+l.left+1.,y,paper+l.left+l.w-1.,y);
+                    press(&ui,"c",true,false);
+                }
+                194 if rendered => {
+                    assert!(panel.is_empty(),"Dragging a link opened a panel");
+                    assert_eq!(clipboard.borrow().as_str(),"Read the field notes");
+                    shot("link-selection");
+                    let l=ui.get_links().iter().min_by(|a,b|a.h.total_cmp(&b.h)).unwrap();
+                    tap(&ui,paper+l.left+l.w/2.,ui.get_message_top() as f32+l.top+l.h/2.);
+                }
+                195 if panel=="link" => {
+                    assert_eq!(ui.get_link_host(),"example.invalid");
+                    shot("preview");app.action("cancel");
+                }
+                196 if closed && rendered => {
+                    drag(&ui,paper+49.,128.,paper+178.,128.);
+                    assert!(ui.get_header_selected()&&!ui.get_has_body_selection());
+                    shot("address");
+                    tap(&ui,paper+12.,111.);
+                }
+                197 if panel=="details" => {
+                    shot("details");app.action("cancel");app.action("open:1");
+                }
+                198 if rendered && closed && ui.get_files().row_count()==1 => {
+                    assert!(!ui.get_has_body_selection()&&!ui.get_header_selected());
+                    tap(&ui,paper+60.,ui.get_message_top() as f32-33.);
+                }
+                199 if rendered && closed && ui.get_files_expanded() => {
+                    let y=ui.get_message_top() as f32-35.;
+                    drag(&ui,paper+34.,y,paper+98.,y);
+                    shot("filename");
+                    let top=ui.get_message_top() as f32;
+                    drag(&ui,paper+1.,top+8.,paper+250.,top+8.);
+                    assert!(ui.get_has_body_selection());
+                    press(&ui,"c",true,false);
+                    assert!(!clipboard.borrow().is_empty()&&!clipboard.borrow().contains("field notes"));
+                    shot("plain");
+                    app.action("settings");
+                }
+                200 if panel=="settings" => {
+                    shot("settings");
+                }
+                201..=228 if panel=="settings" => {
+                    // Compare pixels after hover starts, and again once the
+                    // tooltip delay has elapsed. A hover tint alone must fail.
+                    let w=(width-38.).min(810.);
+                    let left=(width-w)/2.;
+                    let right=left+w;
+                    let top=(height-(height-32.).min(644.))/2.;
+                    let (name,x,y)=[
+                        ("save-hint",right-58.,top+166.),
+                        ("toggle-hint",right-47.,top+378.),
+                        ("menu-hint",left+65.,top+108.),
+                        ("close-hint",right-34.,top+35.),
+                    ][(i-201)/7];
+                    match (i-201)%7 {
+                        0=>hover(&ui,x,y),
+                        1=>*hint_before.borrow_mut()=ui.window().take_snapshot().unwrap().as_bytes().to_vec(),
+                        6=>{
+                            let frame=ui.window().take_snapshot().unwrap();
+                            let before=hint_before.borrow();
+                            let changed=frame.as_bytes().chunks_exact(4).zip(before.chunks_exact(4)).filter(|(a,b)|a!=b).count();
+                            shot(name);
+                            assert!(changed>180,"Missing {name}, only {changed} changed pixels");
+                        }
+                        _=>{}
+                    }
+                }
+                229 if panel=="settings"=>{
+                    fs::write(out.join("passed"),"Tooltips, subject, sender, formatted and plain mail selections, Ctrl+A/C, context menu, Esc, link preview and details passed with fixture mail").unwrap();
+                    let _=slint::quit_event_loop();
+                }
+                240..=255 => {if !formatting::run(i,app,&out,width,height){return;}}
                 _=>return,
             }
             eprintln!("Step {i} ok, elapsed {} ms",clock.elapsed().as_millis());

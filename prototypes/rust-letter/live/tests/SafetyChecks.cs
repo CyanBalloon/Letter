@@ -85,6 +85,20 @@ internal static partial class Checks
         Verify(File.ReadLines(target + ":Zone.Identifier").Any(line => line is "ZoneId=3" or "ZoneId=4"));
 
         var other = Path.Combine(folder, "other.txt");
+        foreach (long expected in new[] {data.LongLength-1,data.LongLength+1,AttachmentSafety.Limit+1L})
+        {
+            using var input = new MemoryStream(data);
+            try { await AttachmentSafety.Save(other,input,expected,default,_=>Verify(false)); Verify(false); }
+            catch (LetterException) { Verify(!File.Exists(other) && !Directory.EnumerateDirectories(folder).Any()); }
+        }
+        string bigSource=Path.Combine(folder,"source.bin");
+        await using (var big=File.Open(bigSource, FileMode.CreateNew, FileAccess.ReadWrite))
+        {
+            big.SetLength(34_000_000);
+            string bigCopy=Path.Combine(folder,"big-copy.bin");
+            await AttachmentSafety.Save(bigCopy,big,big.Length,default,p=>Verify(new FileInfo(p).Length==big.Length));
+            Verify(new FileInfo(bigCopy).Length==big.Length && File.Exists(bigCopy));
+        }
         async Task Denied(Action<string> inspect)
         {
             try

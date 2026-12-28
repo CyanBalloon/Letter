@@ -12,10 +12,10 @@ internal record Request(long N, string Op, string Account = "", string Folder = 
     Draft? Draft = null, string[]? Files = null, int Index = -1, string Path = "", bool? Compact = null,
     JsonObject? Options = null, string Mode = "new", int Depth = 1, string Filter = "All", string[]? Ids = null, bool Discover = true,
     bool Images = true, string Display = "formatted", int Size = 18, bool Serif = false, bool Quotes = false, bool Archive = false, string Source = "", string Anchor = "", bool AnchorPinned = false,
-    string ImageAction = "");
+    string ImageAction = "", SearchOptions? Criteria = null, string SentFolder = "", string DraftFolder = "");
 
-internal sealed record Draft(string Mode, string Original, string To, string Cc, string Bcc, string Subject, string Text, string ReplyAddress = "", StoredUpload[]? Attachments = null, string Signature = "", bool HadFiles = false, string Folder = "");
-internal sealed record StoredUpload(string Id, long Size, Upload File);
+internal sealed record Draft(string Mode, string Original, string To, string Cc, string Bcc, string Subject, string Text, string ReplyAddress = "", StoredUpload[]? Attachments = null, string Signature = "", bool HadFiles = false, string Folder = "", StoredUpload[]? ProtectedFiles = null, ComposeFormat? Formatting = null, string ExtraTo = "");
+internal sealed record StoredUpload(string Id, long Size, Upload File, bool Local = false);
 internal sealed record Prefs(bool Dark = true, bool Compact = true, string Preferred = "", JsonObject? Options = null,
     Dictionary<string, string[]>? ImageSenders = null, Dictionary<string, string[]>? DirectImageSenders = null);
 internal sealed record Loaded(string Account, LetterBody Body, Dictionary<string, string> Pictures, string State,
@@ -34,6 +34,8 @@ internal sealed partial class MailEngine
     readonly CancellationTokenSource lifetime = new();
     readonly object gate = new();
     CancellationTokenSource? reader, listing;
+    readonly Dictionary<string,CancellationTokenSource> previews = new();
+    readonly Dictionary<string,CancellationTokenSource> preferenceSync = new();
     Loaded? current;
     HybridUpdates? releases;
     Prefs settings;
@@ -66,6 +68,7 @@ internal sealed partial class MailEngine
             }
         }
         if (Demo) SampleMailbox.Prepare(settings.Options!);
+        foreach (var account in Group.Accounts) new DraftShelf(vault,account.Id).Sweep();
     }
     internal static MailEngine Create()
     {
@@ -300,7 +303,7 @@ internal sealed partial class MailEngine
     Draft FromEditor(Request request)
     {
         var draft = request.Draft ?? throw new LetterException("No draft to save.");
-        return draft with { Attachments = SelectedFiles(request) };
+        return draft with { Attachments = SelectedFiles(request), ProtectedFiles = null };
     }
     void ForgetFiles(string account)
     {
@@ -315,7 +318,11 @@ internal sealed partial class MailEngine
             var key = draft ?? r.Draft;
             new DraftShelf(vault, r.Account).Store(key?.Mode ?? r.Mode, key?.Original ?? r.Key, draft);
             saved = r.N;
-            if (draft == null) ForgetFiles(r.Account);
+            if (draft == null)
+            {
+                new DraftShelf(vault,r.Account).Release(staged.Values.Where(e=>e.Owner==r.Account).Select(e=>e.Item));
+                ForgetFiles(r.Account);
+            }
         }
     }
     static string[] Addresses(string s)
@@ -342,14 +349,20 @@ internal sealed partial class MailEngine
         var name = Path.GetFileName(path);
         if (name != Field(name, 255) || name.Length == 0) throw new LetterException("Rename the file before attaching it.");
         using var stream = File.OpenRead(path);
-        long budget = 5 * 1024 * 1024 / 2 - selected.Sum(f => f.Size);
-        if (stream.Length <= 0 || stream.Length > budget) throw new LetterException("Use nonempty attachments totaling at most 2.5 MiB.");
-        byte[] bytes = new byte[stream.Length];
-        await stream.ReadExactlyAsync(bytes, ct);
-        var item = new StoredUpload(Guid.NewGuid().ToString("N"), bytes.Length, new Upload(name, "application/octet-stream", Convert.ToBase64String(bytes)));
+        long budget = (Demo ? LocalAttachments.DirectLimit : LocalAttachments.Limit) - selected.Sum(f => f.Size);
+        if (stream.Length <= 0 || stream.Length > budget) throw new LetterException(Demo ?
+            "Sample mail allows up to 2.5 MiB. Connect Microsoft mail for larger files." :
+            "Choose nonempty attachments totaling up to 150 MB.");
+        var shelf = new DraftShelf(vault,r.Account);
+        var item = await shelf.Payloads.Capture(stream,name,ct);
         lock (gate)
         {
-            if (r.N < editing) throw new LetterException("The editor has changed.");
+            if (r.N < editing || ct.IsCancellationRequested)
+            {
+                shelf.Payloads.Remove(item);
+                throw new LetterException("The editor has changed.");
+            }
+            shelf.Release(staged.Values.Where(e => e.Owner == r.Account && !selected.Any(f => f.Id == e.Item.Id)).Select(e=>e.Item));
             ForgetFiles(r.Account);
             foreach (var file in selected.Append(item)) staged[file.Id] = (r.Account, file);
         }
@@ -365,9 +378,7 @@ internal sealed partial class MailEngine
         if (!file.CanSave || file.Size is < 0 or > AttachmentSafety.Limit) throw new LetterException("This attachment cannot be saved here.");
         LocalFile(r.Path);
         var box = await Box(r.Account, ct);
-        byte[] data = await box.Download(r.Key, file.Id);
-        if (data.Length != file.Size) throw new LetterException("That download was incomplete.");
-        await AttachmentSafety.Save(r.Path, data, ct);
+        await box.SaveFile(r.Key,file,r.Path,ct);
     }
     async Task Dispatch(Request r, CancellationToken ct, Action<string, object> ok)
     {
@@ -399,6 +410,21 @@ internal sealed partial class MailEngine
             case "imageRule":
                 ok(r.Op, ChangeImageRule(r));
                 return;
+            case "syncSettings":
+                {
+                    if (Demo) throw new LetterException("Sample mail stays offline.","sync");
+                    JsonObject snapshot;
+                    lock (gate)
+                    {
+                        if (!DeviceSync.Enabled(settings.Options,r.Account)) throw new LetterException("Sync is off.","sync");
+                        snapshot = (JsonObject)settings.Options!.DeepClone();
+                    }
+                    var box = (GraphMailbox)await Box(r.Account,ct);
+                    var merged = await DeviceSync.Exchange(box,r.Account,snapshot,ct);
+                    ct.ThrowIfCancellationRequested();
+                    ok(r.Op,new { options=merged,time=DateTime.Now.ToString("t") });
+                    return;
+                }
             case "prefs":
                 if (!string.IsNullOrEmpty(r.Account)) Known(r.Account);
                 lock (gate)
@@ -409,6 +435,8 @@ internal sealed partial class MailEngine
                         pictureMemory.Clear();
                         if (current != null) ResetImageAccess();
                     }
+                    foreach (var (owner, operation) in preferenceSync)
+                        if (!DeviceSync.Enabled(settings.Options,owner)) operation.Cancel();
                     vault.Save("preferences", settings);
                 }
                 return;
@@ -443,6 +471,7 @@ internal sealed partial class MailEngine
                     Known(r.Account);
                     if (Volatile.Read(ref sending) != 0 || Volatile.Read(ref connecting) != 0)
                         throw new LetterException("Finish signing in or sending before disconnecting.");
+                    lock (gate) preferenceSync.GetValueOrDefault(r.Account)?.Cancel();
                     await auth.Disconnect(r.Account, ct);
                     cursors.Forget(r.Account); pictureMemory.Clear(r.Account);
                     lock (gate)
@@ -473,6 +502,14 @@ internal sealed partial class MailEngine
                     ok(r.Op, new { folders = folders.Select(f => f with { Name = Field(f.Name, 250) }).ToArray(), vpn = images.Available });
                     return;
                 }
+            case "searchPreview":
+                {
+                    var query = MailQuery.From(r);
+                    if (!query.Wide || query.Scope != "all") throw new LetterException("Enter a search first.");
+                    var page = await (await Box(r.Account, ct)).Search(r.Folder, query, null);
+                    ok(r.Op, new { count = page.Items.Length, more = !string.IsNullOrEmpty(page.Next) });
+                    return;
+                }
             case "list":
             case "more":
             case "poll":
@@ -490,6 +527,16 @@ internal sealed partial class MailEngine
                     var box = await Box(r.Account, ct);
                     await box.Update(r.Key, r.Read, r.Flag);
                     ok(r.Op, new { r.Key, r.Read, r.Flag }); return;
+                }
+            case "report":
+                {
+                    if (string.IsNullOrEmpty(r.Source) || string.IsNullOrEmpty(r.Destination) || r.Source == r.Destination ||
+                        r.Mode is not ("junk" or "notJunk" or "restore"))
+                        throw new LetterException("Choose a message and a valid junk action.");
+                    var box = await Box(r.Account, ct);
+                    var result = await box.Report(r.Key, r.Source, r.Destination, r.Mode);
+                    ok(r.Op, new { r.Key, destination = result.Folder, id = result.Id });
+                    return;
                 }
             case "move":
                 {
@@ -529,6 +576,8 @@ internal sealed partial class MailEngine
                         if (r.N > editing)
                         {
                             editing = r.N;
+                            foreach (var group in staged.Values.GroupBy(e=>e.Owner))
+                                new DraftShelf(vault,group.Key).Release(group.Select(e=>e.Item));
                             staged.Clear();
                             foreach (var file in files) staged[file.Id] = (r.Account, file);
                         }
@@ -543,6 +592,7 @@ internal sealed partial class MailEngine
                     Persist(r, r.Op == "discard" ? null : FromEditor(r));
                     ok(r.Op, new { }); return;
                 }
+            case "cancelUpload": CancelTransfer(r); return;
             case "send":
                 {
                     Known(r.Account);
@@ -562,12 +612,17 @@ internal sealed partial class MailEngine
                         if (replying && (string.IsNullOrWhiteSpace(d.ReplyAddress) || d.To.Trim() != d.ReplyAddress))
                             throw new LetterException("Select the original reply address.");
                         Persist(r, d);
-                        var upload = (d.Attachments ?? []).Select(file => file.File).ToArray();
                         var sign = Workspace.Signature(settings.Options!, r.Account, d.Signature);
                         var text = sign.Length == 0 ? d.Text : string.Join("\n\n", new[] { d.Text.TrimEnd(), sign }.Where(v => v.Length > 0));
-                        var outgoing = new Outgoing(d.Mode, d.Original, d.Subject, text, replying ? [] : Addresses(d.To), Addresses(d.Cc), Addresses(d.Bcc), upload);
-                        var box = await Box(r.Account, ct);
-                        await box.Send(outgoing);
+                        // Keep Graph's default reply addressing unless the user explicitly
+                        // adds a recipient. Never replace the original reply-to address.
+                        var recipients = replying && Addresses(d.ExtraTo).Length == 0
+                            ? [] : Addresses(replying ? d.To + ", " + d.ExtraTo : d.To);
+                        var outgoing = new Outgoing(d.Mode, d.Original, d.Subject, text, recipients, Addresses(d.Cc), Addresses(d.Bcc), [])
+                        {
+                            FormattedBody = ComposeHtml.Build(d.Text, d.Formatting, sign)
+                        };
+                        var box = await Submit(r,d,outgoing,ct,ok);
                         bool cleared = true;
                         try { Persist(r, null); } catch { cleared = false; }
                         // A successful submission is final even if filing the original then fails.
@@ -598,7 +653,13 @@ internal sealed partial class MailEngine
     internal Task Post(Request r, Action<string> send)
     {
         var cts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        cts.CancelAfter(r.Op == "connect" ? TimeSpan.FromMinutes(6) : TimeSpan.FromSeconds(r.Op == "stageUpdate" ? 200 : 105));
+        cts.CancelAfter(r.Op switch
+        {
+            "send" or "download" => TimeSpan.FromMinutes(30),
+            "connect" => TimeSpan.FromMinutes(6),
+            "stageUpdate" => TimeSpan.FromSeconds(200),
+            _ => TimeSpan.FromSeconds(105)
+        });
         var ct = cts.Token;
         lock (gate)
         {
@@ -610,9 +671,25 @@ internal sealed partial class MailEngine
             if (r.Op is "list" or "poll" or "more")
             {
                 listing?.Cancel(); listing = cts;
+                if (r.Op == "list")
+                {
+                    foreach (var active in previews.Values) active.Cancel();
+                    previews.Clear();
+                }
+            }
+            if (r.Op == "syncSettings")
+            {
+                preferenceSync.GetValueOrDefault(r.Account)?.Cancel();
+                preferenceSync[r.Account] = cts;
+            }
+            if (r.Op == "searchPreview")
+            {
+                if (previews.TryGetValue(r.Account, out var prior)) prior.Cancel();
+                previews[r.Account] = cts;
             }
         }
-        bool Valid() => (r.Op is not ("read" or "resetReader") || reader == cts) && (r.Op is not ("list" or "poll" or "more") || listing == cts) && !lifetime.IsCancellationRequested;
+        bool Valid() => (r.Op != "searchPreview" || previews.GetValueOrDefault(r.Account) == cts) &&
+            (r.Op is not ("read" or "resetReader") || reader == cts) && (r.Op is not ("list" or "poll" or "more") || listing == cts) && !lifetime.IsCancellationRequested;
         void Ok(string op, object value)
         {
             if (ct.IsCancellationRequested && r.Op is "read" or "list") return;
@@ -633,12 +710,14 @@ internal sealed partial class MailEngine
                 {
                     if (reader == cts) reader = null;
                     if (listing == cts) listing = null;
+                    if (r.Op == "searchPreview" && previews.GetValueOrDefault(r.Account) == cts) previews.Remove(r.Account);
+                    if (r.Op == "syncSettings" && preferenceSync.GetValueOrDefault(r.Account) == cts) preferenceSync.Remove(r.Account);
                     cts.Dispose();
                 }
             }
         }
         // Cheap persistence tasks keep their order even when the UI exits.
-        if (r.Op is "prefs" or "imageRule" or "draft" or "saveDraft" or "discard" or "resetReader" or "cancelLogin") return Execute();
+        if (r.Op is "prefs" or "imageRule" or "draft" or "saveDraft" or "discard" or "resetReader" or "cancelLogin" or "cancelUpload") return Execute();
         return Task.Run(Execute);
     }
     internal void Stop()

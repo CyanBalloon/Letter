@@ -1,4 +1,5 @@
 use super::*;
+use slint::Model;
 
 impl Client {
     pub(super) fn connect(&mut self, id: &str) {
@@ -47,6 +48,7 @@ impl Client {
         let id = self.managed();
         self.popup(panel);
         self.ui.set_manage_index(self.desk.managed as i32);
+        self.show_sync();
         self.set_image_senders();
         self.ui.set_account_caption(if id.is_empty() {
             "No account connected".into()
@@ -178,7 +180,8 @@ impl Client {
                 let i=self.accounts.iter().position(|a|s(a,"id")==self.writing.sender).unwrap_or(0);
                 self.settings(if kind=="sender-settings"{"settings"}else{"signatures"},i);
             }
-            "settings"|"signatures"|"appearance"|"favorites"|"shortcuts"|"updates"|"images"=>self.settings(kind,self.active_index()),
+            "settings"|"signatures"|"appearance"|"favorites"|"shortcuts"|"updates"|"images"|"device-sync"=>self.settings(kind,self.active_index()),
+            "toggle-sync"|"toggle-sync-appearance"|"sync-now"=>self.sync_command(kind),
             "remove-image-sender" if tab=="images" && !account.is_empty()=>{
                 if let Some(address) = self.accounts.get(self.desk.managed)
                     .and_then(|a|a["imageSenders"].get(index(arg))).and_then(Value::as_str) {
@@ -197,6 +200,7 @@ impl Client {
             }
             "pref" if matches!(arg,"addresses"|"showCounts"|"markRead"|"serif"|"privatePictures")=>self.preference(arg,json!(!self.opt(arg))),
             "theme" if matches!(arg,"light"|"dark"|"system")=>self.preference("theme",json!(arg)),
+            "palette" if self.ui.global::<Theme>().get_schemes().iter().any(|s|s.key.as_str()==arg)=>self.preference("palette",json!(arg)),
             "density"=>self.preference("singleLine",json!(arg=="compact")),
             "compact"=>self.preference("singleLine",json!(!self.ui.get_compact())),
             "dark"=>self.preference("theme",json!(if self.ui.global::<Theme>().get_night(){"light"}else{"dark"})),

@@ -88,7 +88,7 @@ impl Client {
                 s(&mailto, "to")
             };
             let signature = s(self.options(&self.writing.sender), "defaultSignature");
-            d = json!({"mode":mode,"original":id,"subject":subject,"text":"","signature":signature,"to":to,"replyAddress":if reply{to}else{""},"cc":"","bcc":"","folder":if mode=="new"{""}else{&self.folder}});
+            d = json!({"mode":mode,"original":id,"subject":subject,"text":"","signature":signature,"to":to,"replyAddress":if reply{to}else{""},"cc":"","bcc":"","folder":if mode=="new"{""}else{self.active_folder()}});
         }
         self.writing.folder = s(&d, "folder").to_owned();
         let mut changed = !self.writing.previous.is_empty();
@@ -120,12 +120,13 @@ impl Client {
         self.ui.set_reply_all(mode == "replyAll");
         self.ui.set_forward(mode == "forward");
         self.ui.set_recipient(s(&d, "to").into());
+        self.ui.set_extra_recipient(s(&d, "extraTo").into());
         self.ui.set_cc(s(&d, "cc").into());
         self.ui.set_bcc(s(&d, "bcc").into());
         self.ui
             .set_copies(!s(&d, "cc").is_empty() || !s(&d, "bcc").is_empty());
         self.ui.set_subject(s(&d, "subject").into());
-        self.ui.set_prose(s(&d, "text").into());
+        self.ui.invoke_load_editor(s(&d, "text").into(), d["formatting"].to_string().into());
         self.ui
             .set_had_files(flag(&d, "hadFiles") && self.uploads.is_empty());
         self.set_uploads();
@@ -183,8 +184,9 @@ impl Client {
     }
     pub(super) fn writing(&self) -> Value {
         json!({"mode":self.writing.mode,"original":self.writing.subject_id,"folder":self.writing.folder,
-            "to":self.ui.get_recipient().as_str(),"replyAddress":self.reply_to,"cc":self.ui.get_cc().as_str(),
+            "to":self.ui.get_recipient().as_str(),"extraTo":self.ui.get_extra_recipient().as_str(),"replyAddress":self.reply_to,"cc":self.ui.get_cc().as_str(),
             "bcc":self.ui.get_bcc().as_str(),"subject":self.ui.get_subject().as_str(),"text":self.ui.get_prose().as_str(),
+            "formatting":serde_json::from_str::<Value>(self.ui.get_formatting().as_str()).unwrap_or(Value::Null),
             "signature":self.writing.signature,"hadFiles":self.ui.get_had_files()})
     }
     pub(super) fn drafts(&mut self, mut v: Value) {
@@ -256,7 +258,39 @@ impl Client {
             _ => {}
         }
     }
+    pub(super) fn reset_upload(&mut self) {
+        self.writing.stopping = false;
+        self.ui.set_upload_status("".into());
+        self.ui.set_upload_fraction(0.);
+        self.ui.set_can_stop_upload(false);
+    }
+    pub(super) fn transfer_progress(&self, v: &Value) {
+        if !self.ui.get_sending() {
+            return;
+        }
+        let total = num(v, "total").max(1);
+        let sent = num(v, "bytes").min(total);
+        self.ui.set_upload_fraction(sent as f32 / total as f32);
+        let can_stop = flag(v, "canCancel");
+        if self.writing.stopping && can_stop {
+            return;
+        }
+        self.ui.set_can_stop_upload(can_stop);
+        self.ui.set_upload_status(if can_stop {
+            format!(
+                "Uploading   {}%   ·   {} of {}",
+                sent * 100 / total,
+                size(sent),
+                size(total)
+            )
+            .into()
+        } else {
+            "Upload complete. Sending…".into()
+        });
+    }
     pub(super) fn set_uploads(&self) {
+        let total: u64 = self.uploads.iter().map(|f| num(f, "size")).sum();
+        self.ui.set_large_attachments(total > 2_621_440);
         self.ui
             .set_uploads(model(self.uploads.iter().map(|file| FileRow {
                 name: s(file, "name").into(),
@@ -302,10 +336,11 @@ impl Client {
         self.set_uploads();
         self.draft = Value::Null;
         self.ui.set_recipient("".into());
+        self.ui.set_extra_recipient("".into());
         self.ui.set_cc("".into());
         self.ui.set_bcc("".into());
         self.ui.set_subject("".into());
-        self.ui.set_prose("".into());
+        self.ui.invoke_load_editor("".into(), "".into());
         self.ui.set_copies(false);
         self.ui.set_reply(false);
         self.ui.set_reply_all(false);
@@ -363,6 +398,7 @@ impl Client {
         }
         self.autosave.stop();
         self.ui.set_error("".into());
+        self.reset_upload();
         self.local_save = op != "send" && op != "draft";
         self.ui.set_filing(self.local_save);
         self.ui.set_sending(op != "draft");
@@ -461,6 +497,7 @@ impl Client {
         self.local_save = false;
         self.ui.set_filing(false);
         self.ui.set_sending(false);
+        self.reset_upload();
         self.ui.set_sending_archive(false);
         if op == "draft" {
             if !self.autosave.running() {
@@ -493,7 +530,7 @@ impl Client {
             if self.id == self.writing.sender
                 && flag(v, "archive")
                 && moved.is_object()
-                && self.folder == source
+                && self.item_folder(id) == source
                 && let Some(item) = self.items.iter().find(|m| s(m, "id") == id)
             {
                 let state = json!({"item":item,"pinned":self.pinned(id)});

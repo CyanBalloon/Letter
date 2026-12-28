@@ -370,6 +370,7 @@ struct Layer {
     bool content=false;
     int link=-1;
     bool cellFrame=false;
+    std::shared_ptr<QTextLayout> text;
 };
 static Num alignX(QString align,Num space){
     if(align=="center")return space/2;
@@ -734,7 +735,7 @@ struct Page {
             used+=h;
         }
         lines->endLayout();
-        layers.push_back({{x,y,w,used},[lines](QPainter&p,QRectF at){lines->draw(&p,at.topLeft());}});
+        layers.push_back({{x,y,w,used},[lines](QPainter&p,QRectF at){lines->draw(&p,at.topLeft());},false,-1,false,lines});
         return used;
     }
     static Num naturalText(const Node &n){

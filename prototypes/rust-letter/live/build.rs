@@ -14,6 +14,7 @@ fn main() {
     add_icon();
     println!("cargo:rerun-if-env-changed=QMAKE");
     println!("cargo:rerun-if-changed=src/document.cpp");
+    println!("cargo:rerun-if-changed=src/editor.cpp");
     println!("cargo:rerun-if-changed=../windows_icon.rs");
     println!("cargo:rerun-if-env-changed=DOTNET_NATIVE_HEADERS");
     let runtime =
@@ -46,6 +47,7 @@ fn main() {
         .include(runtime)
         .file("src/host.cpp")
         .file("src/document.cpp")
+        .file("src/editor.cpp")
         .compile("letter_document");
     println!(
         "cargo:rustc-link-search=native={}",

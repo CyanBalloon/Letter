@@ -505,6 +505,15 @@ fn large_reading_font(renderer: &mut Renderer) {
     job.strip = Strip::around(page.size.logical_height - 600, 600);
     let bottom = renderer.draw(&job).unwrap();
     let end = link(&bottom, 1);
+    assert!(Arc::ptr_eq(&page.text, &bottom.text));
+    let mut selection = Selection::default();
+    selection.show(page.text, page.strip);
+    selection.gesture("all", 0., 0., false);
+    selection.show(bottom.text, bottom.strip);
+    assert!(selection.selected().ends_with("Transcript\nLast page"));
+    let boxes = selection.highlights();
+    assert!(boxes.iter().all(|b| b.top + b.h >= bottom.strip.top as f32));
+    assert!(boxes.last().is_some_and(|b| b.top > 65536.));
     assert!(end.y >= 65536. && end.y + end.h <= bottom.size.logical_height as f32);
     assert!(
         bottom
@@ -533,12 +542,63 @@ fn adaptive_raster() {
     }
 }
 
+fn select_text(renderer: &mut Renderer) {
+    let sentence = "A long line of text that must wrap onto several lines in this narrow view.";
+    let root = json!({"t":"body","c":[
+        {"t":"div","c":[linked(12,json!("Café"))," 👋 e\u{301}",{"t":"br"},sentence]},
+        {"t":"div","c":["Second paragraph"]},
+    ]});
+    let page = draw(renderer, 185, root.clone(), false);
+    let area = link(&page, 12);
+    let mut selection = Selection::default();
+    selection.show(page.text.clone(), page.strip);
+    let y = area.y + area.h / 2.;
+    selection.gesture("start", area.x + area.w, y, false);
+    selection.gesture("drag", area.x, y, false);
+    assert_eq!(selection.selected(), "Café");
+    let boxes = selection.highlights();
+    assert_eq!(boxes.len(), 1);
+    assert!((boxes[0].w - area.w).abs() < 1.);
+    selection.gesture("start", area.x, y, false);
+    selection.gesture("drag", 900., y, false);
+    assert_eq!(selection.selected().trim_end(), "Café 👋 e\u{301}");
+    assert!(!selection.all_text().ends_with(' '));
+    selection.gesture("word", area.x + 4., y, false);
+    assert_eq!(selection.selected(), "Café");
+    selection.gesture("all", 0., 0., false);
+    let text = format!("Café 👋 e\u{301}\n{sentence}\nSecond paragraph");
+    assert_eq!(selection.selected(), text);
+    assert!(selection.highlights().len() >= 5);
+    let wide = draw(renderer, 780, root, false);
+    selection.show(wide.text, wide.strip);
+    assert_eq!(selection.selected(), text);
+    let table = json!({"t":"table","c":[{"t":"tr","c":[
+        {"t":"td","c":["Code"]},{"t":"td","c":[linked(8,json!("ABC-123"))]}
+    ]}]});
+    let cells = draw(renderer, 450, table, false);
+    let cell = link(&cells, 8);
+    let mut strip = cells.strip;
+    strip.left = 17;
+    selection.show(cells.text, strip);
+    assert!(!selection.active());
+    selection.gesture("all", 0., 0., false);
+    assert_eq!(selection.selected(), "Code\tABC-123");
+    selection.gesture("start", cell.x - 17., cell.y + cell.h / 2., false);
+    selection.gesture("start", cell.x + cell.w - 17., cell.y + cell.h / 2., true);
+    assert_eq!(selection.selected(), "ABC-123");
+    assert_eq!(selection.all_text(), "Code\tABC-123");
+    assert_eq!(selection.selected(), "ABC-123");
+    selection.gesture("clear", 0., 0., false);
+    assert!(selection.highlights().is_empty());
+}
+
 // Qt owns one application per process. Run all cases on its creating thread.
 #[test]
 fn headless_mail_layout() {
     let assets = CString::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets")).unwrap();
     let _qt = Application::create(&assets, false).unwrap();
     let mut renderer = Renderer::new(assets, false);
+    select_text(&mut renderer);
     profiles(&mut renderer);
     spanning_cells(&mut renderer);
     cell_alignment(&mut renderer);

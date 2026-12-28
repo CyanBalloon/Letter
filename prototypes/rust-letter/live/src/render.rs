@@ -1,9 +1,9 @@
 use super::{HitBox, LetterWindow, model};
-use crate::document::{Job, Output, Renderer, Strip};
-use slint::{ComponentHandle, Image};
+use crate::document::{Job, Output, Renderer, Selection, Strip};
+use slint::{ComponentHandle, Image, Model};
 use std::cell::Cell;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
     mpsc,
 };
@@ -22,6 +22,7 @@ pub struct Queue {
     last: Cell<Option<(Key, Strip)>>,
     layout: Cell<u64>,
     source: RefCell<Arc<str>>,
+    selection: Arc<Mutex<Selection>>,
 }
 impl Queue {
     pub fn new(
@@ -32,6 +33,38 @@ impl Queue {
         let (sender, receiver) = mpsc::channel::<Option<Job>>();
         let generation = Arc::new(AtomicU64::new(0));
         let current = generation.clone();
+        // Only GUI callbacks touch the selection. The worker passes a handle
+        // through the event loop alongside the corresponding finished frame.
+        let selection = Arc::new(Mutex::new(Selection::default()));
+        let snapshot = selection.clone();
+        let weak = ui.as_weak();
+        ui.on_text_gesture(move |action, x, y, shift| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut state = snapshot.lock().unwrap();
+            if matches!(action.as_str(), "copy" | "copy-all") {
+                let selected = if action == "copy-all" {
+                    state.all_text()
+                } else {
+                    state.selected()
+                };
+                drop(state);
+                if !selected.is_empty() {
+                    ui.invoke_copy_fragment(selected.into());
+                }
+                return;
+            }
+            state.gesture(&action, x, y, shift);
+            Self::update_selection(&ui, &state);
+        });
+        let weak = ui.as_weak();
+        ui.on_link_at(move |x, y| {
+            let Some(ui) = weak.upgrade() else { return -1 };
+            ui.get_links()
+                .iter()
+                .find(|a| x >= a.left && x < a.left + a.w && y >= a.top && y < a.top + a.h)
+                .map_or(-1, |a| a.id)
+        });
+        let shared = selection.clone();
         let weak = ui.as_weak();
         let worker = thread::spawn(move || {
             let mut renderer = Renderer::new(root, system);
@@ -47,9 +80,10 @@ impl Queue {
                 }
                 let result = renderer.draw(&job);
                 let check = current.clone();
+                let snapshot = shared.clone();
                 let _ = weak.upgrade_in_event_loop(move |ui| {
                     if check.load(Ordering::Acquire) == version {
-                        Self::present(&ui, result);
+                        Self::present(&ui, result, &snapshot);
                     }
                 });
             }
@@ -61,19 +95,37 @@ impl Queue {
                 last: Cell::new(None),
                 layout: Cell::new(0),
                 source: Default::default(),
+                selection,
             }),
             worker,
         )
     }
 
-    fn present(ui: &LetterWindow, result: Option<Output>) {
+    fn update_selection(ui: &LetterWindow, state: &Selection) {
+        ui.set_has_body_selection(state.active());
+        ui.set_highlights(model(state.highlights().into_iter()));
+    }
+
+    fn reset_selection(ui: &LetterWindow, selection: &Mutex<Selection>) {
+        *selection.lock().unwrap() = Selection::default();
+        ui.set_has_body_selection(false);
+        ui.set_highlights(Default::default());
+    }
+
+    fn present(ui: &LetterWindow, result: Option<Output>, selection: &Mutex<Selection>) {
         if let Some(Output {
             pixels,
             size,
             strip,
             links,
+            text,
         }) = result
         {
+            {
+                let mut state = selection.lock().unwrap();
+                state.show(text, strip);
+                Self::update_selection(ui, &state);
+            }
             ui.set_document(Image::from_rgba8_premultiplied(pixels));
             ui.set_document_height(size.logical_height);
             ui.set_document_width(size.logical_width);
@@ -88,6 +140,7 @@ impl Queue {
             })));
             ui.set_failed(false);
         } else {
+            Self::reset_selection(ui, selection);
             ui.set_failed(true);
             ui.set_document_height(0);
             ui.set_links(Default::default());
@@ -96,6 +149,7 @@ impl Queue {
         ui.window().request_redraw();
     }
     pub fn clear(&self, ui: &LetterWindow) {
+        Self::reset_selection(ui, &self.selection);
         self.last.set(None);
         *self.source.borrow_mut() = Arc::from("");
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
@@ -155,7 +209,7 @@ impl Queue {
             body: self.source.borrow().clone(),
         };
         if self.sender.send(Some(next)).is_err() {
-            Self::present(ui, None);
+            Self::present(ui, None, &self.selection);
         }
     }
     pub fn stop(&self) {

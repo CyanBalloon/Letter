@@ -5,6 +5,9 @@ impl Client {
         self.renderer.clear(&self.ui);
         self.view = Value::Null;
         self.ui.set_files(Default::default());
+        self.ui.set_files_expanded(false);
+        self.ui.set_file_summary("".into());
+        self.ui.set_file_warning(false);
         self.ui.set_ready(false);
         self.ui.set_draft_mail(false);
         self.ui.set_has_outlook(false);
@@ -53,7 +56,7 @@ impl Client {
         self.ui.set_hide_list(false);
         if matches!(
             self.ui.get_panel().as_str(),
-            "link" | "details" | "copy" | "move" | "more-actions" | "privacy"
+            "link" | "details" | "copy" | "move" | "more-actions" | "privacy" | "image-menu"
         ) {
             self.popup("");
         }
@@ -147,6 +150,25 @@ impl Client {
             .flatten()
             .filter(|f| !s(f, "warning").is_empty())
             .count();
+        let files = list(&v["files"]);
+        self.ui.set_file_warning(file_alerts > 0);
+        self.ui.set_file_summary(if files.is_empty() {
+            SharedString::new()
+        } else {
+            let count = files.len();
+            let total = files
+                .iter()
+                .map(|f| num(f, "size"))
+                .fold(0u64, u64::saturating_add);
+            let mut line = format!("{count} attachment{}", if count == 1 { "" } else { "s" });
+            if total > 0 {
+                line.push_str(&format!("  ·  {}", size(total)));
+            }
+            if file_alerts > 0 {
+                line.push_str(&format!("  ·  {file_alerts} to check"));
+            }
+            line.into()
+        });
         if link_alerts > 0 {
             privacy.push(if link_alerts == 1 {
                 "1 link to check".into()
@@ -284,12 +306,11 @@ impl Client {
         };
         self.ui.set_addressee(
             format!(
-                "To          {}{}\n\nReply to     {}\n\nDate         {}\n\nSubject       {}",
+                "To          {}{}\n\nReply to     {}\n\nDate         {}",
                 s(&v, "recipients"),
                 cc,
                 s(&v, "reply"),
-                s(&v["item"], "fullDate"),
-                s(&v["item"], "subject")
+                s(&v["item"], "fullDate")
             )
             .into(),
         );
@@ -318,7 +339,7 @@ impl Client {
     }
 
     pub(super) fn image_rule(&mut self, allow: bool) {
-        if !matches!(self.ui.get_panel().as_str(), "" | "privacy")
+        if !matches!(self.ui.get_panel().as_str(), "" | "privacy" | "image-menu")
             || !self.ui.get_ready()
             || (allow && self.ui.get_caution())
             || allow == (self.ui.get_image_route() == "sender")
@@ -343,7 +364,7 @@ impl Client {
             && self.ui.get_ready()
             && self.ui.get_image_sender() == s(&value, "address")
         {
-            if self.ui.get_panel() == "privacy" {
+            if matches!(self.ui.get_panel().as_str(), "privacy" | "image-menu") {
                 self.popup("");
             }
             self.load(true);

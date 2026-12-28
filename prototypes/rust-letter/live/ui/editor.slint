@@ -1,0 +1,213 @@
+import { Theme, Label, Selectable, Tool, Button, Rule, ScrollRail, PopupCard } from "common.slint";
+
+// Both composer sizes share the same cursor, formatting, selection and undo
+// history. Only the active viewport paints the document.
+export global ComposeTools {
+    in property<image> page;
+    in property<float> caret-x;
+    in property<float> caret-y;
+    in property<float> caret-height;
+    in property<float> extent;
+    in property<float> offset;
+    in property<bool> bold;
+    in property<bool> italic;
+    in property<bool> underline;
+    in property<bool> strike;
+    in property<bool> linked;
+    in property<string> list-kind;
+    in property<bool> has-selection;
+    in property<bool> can-undo;
+    in property<bool> can-redo;
+    in-out property<string> caption;
+    in-out property<string> href;
+    in property<bool> existing;
+    in-out property<string> link-error;
+    callback command(string,string,float,float,bool) -> bool;
+    public function change(op:string,value:string,extend:bool) {
+        if (command(op,value,0,0,extend)) { Theme.action("typed"); }
+    }
+    public function act(op:string) { change(op,"",false); }
+}
+
+component FormatTool inherits Tool {
+    in property<string> operation;
+    in property<length> step;
+    in property<int> slot;
+    in property<int> group;
+    callback invoke(string);
+    x:root.slot * root.step + root.group * 11px;
+    y:1px;
+    height:30px;width:root.step;size:16px;
+    clicked=>{root.invoke(root.operation);}
+}
+export component FormatBar inherits Rectangle {
+    in property<bool> locked;
+    callback focus-body;
+    private property<length> step:min(33px,(self.width - 33px)/10);
+    public function invoke(op:string) {
+        if(!root.locked){root.focus-body();ComposeTools.act(op);}
+    }
+    height:32px;
+    FormatTool {slot:0;step:root.step;glyph:"bold";operation:"bold";hint:"Bold (Ctrl+B)";active:ComposeTools.bold;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:1;step:root.step;glyph:"italic";operation:"italic";hint:"Italic (Ctrl+I)";active:ComposeTools.italic;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:2;step:root.step;glyph:"underline";operation:"underline";hint:"Underline (Ctrl+U)";active:ComposeTools.underline;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:3;step:root.step;glyph:"strike";operation:"strike";hint:"Strikethrough (Ctrl+Shift+X)";active:ComposeTools.strike;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    Rectangle {x:4 * root.step + 5px;y:8px;width:1px;height:16px;background:Theme.line;}
+    FormatTool {slot:4;step:root.step;group:1;glyph:"bullets";operation:"ul";hint:"Bulleted list (Ctrl+Shift+8)";active:ComposeTools.list-kind=="ul";enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:5;step:root.step;group:1;glyph:"numbers";operation:"ol";hint:"Numbered list (Ctrl+Shift+7)";active:ComposeTools.list-kind=="ol";enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    Rectangle {x:6 * root.step + 16px;y:8px;width:1px;height:16px;background:Theme.line;}
+    FormatTool {slot:6;step:root.step;group:2;glyph:"hyperlink";operation:"link-dialog";hint:ComposeTools.linked?"Edit link (Ctrl+K)":"Insert link (Ctrl+K)";active:ComposeTools.linked;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:7;step:root.step;group:2;glyph:"unformat";operation:"clear";hint:"Clear formatting (Ctrl+\\)";enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    Rectangle {x:8 * root.step + 27px;y:8px;width:1px;height:16px;background:Theme.line;}
+    FormatTool {slot:8;step:root.step;group:3;glyph:"undo";operation:"undo";hint:"Undo (Ctrl+Z)";enabled:!root.locked && ComposeTools.can-undo;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:9;step:root.step;group:3;glyph:"redo";operation:"redo";hint:"Redo (Ctrl+Y)";enabled:!root.locked && ComposeTools.can-redo;invoke(op)=>{root.invoke(op);}}
+}
+
+export component RichInput inherits Rectangle {
+    in property<bool> locked;
+    in property<bool> active;
+    in property<string> body;
+    out property<bool> has-focus:input.has-focus && root.active;
+    private property<bool> blink:true;
+    private property<length> rail;
+    private property<length> view-y: -ComposeTools.offset * 1px;
+    changed view-y=>{root.rail=root.view-y;}
+    forward-focus:input;
+    clip:true;
+    accessible-role:text-input;accessible-label:"Message";accessible-value:root.body;
+    changed has-focus=>{root.blink=true;}
+    changed rail=>{
+        if(root.active && abs(root.rail/1px + ComposeTools.offset)>0.5){
+            ComposeTools.command("scroll","",0,-root.rail/1px,false);
+        }
+    }
+    public function run(op:string,extend:bool) {
+        root.blink=true;
+        ComposeTools.change(op,"",extend);
+    }
+    // Keep native keyboard layout, dead keys and IME input. Qt owns document
+    // edits, cursor movement and selection, including all undoable formatting.
+    input:=TextInput {
+        accessible-role:none;
+        x:max(0px,ComposeTools.caret-x * 1px);y:max(0px,ComposeTools.caret-y * 1px);
+        width:1px;height:19px;single-line:false;font-size:15px;
+        color:transparent; text-cursor-width:0px;
+        read-only:root.locked || !root.active;
+        edited=>{
+            if(self.text!="" && root.active && !root.locked){
+                root.blink=true;
+                ComposeTools.change("insert",self.text,false);
+                self.text="";
+            }
+        }
+        key-pressed(e)=>{
+            if(!root.active || root.locked || e.modifiers.alt || e.modifiers.meta){return reject;}
+            if(e.modifiers.control){
+                if(e.text==Key.Return){if(!e.repeat){Theme.action(e.modifiers.shift?"send-archive":"send");}return accept;}
+                if(e.text=="b" || e.text=="B"){root.run("bold",false);return accept;}
+                if(e.text=="i" || e.text=="I"){root.run("italic",false);return accept;}
+                if(e.text=="u" || e.text=="U"){root.run("underline",false);return accept;}
+                if(e.text=="k" || e.text=="K"){root.run("link-dialog",false);return accept;}
+                if(e.text=="\\"){root.run("clear",false);return accept;}
+                if(e.modifiers.shift && (e.text=="x" || e.text=="X")){root.run("strike",false);return accept;}
+                if(e.modifiers.shift && (e.text=="7" || e.text=="&")){root.run("ol",false);return accept;}
+                if(e.modifiers.shift && (e.text=="8" || e.text=="*")){root.run("ul",false);return accept;}
+                if(e.text=="z" || e.text=="Z"){root.run(e.modifiers.shift?"redo":"undo",false);return accept;}
+                if(e.text=="y"){root.run("redo",false);return accept;}
+                if(e.text=="a"){root.run("all",false);return accept;}
+                if(e.text=="c" || e.text==Key.Insert){root.run("copy",false);return accept;}
+                if(e.text=="v" || e.text=="V"){root.run(e.modifiers.shift?"paste-plain":"paste",false);return accept;}
+                if(e.text=="x"){root.run("cut",false);return accept;}
+            }
+            if(e.text==Key.Return){root.run("return",false);return accept;}
+            if(e.text==Key.Insert && e.modifiers.shift){root.run("paste",false);return accept;}
+            if(e.text==Key.Backspace){root.run(e.modifiers.control?"back-word":"backspace",false);return accept;}
+            if(e.text==Key.Delete){root.run(e.modifiers.control?"delete-word":e.modifiers.shift?"cut":"delete",false);return accept;}
+            if(e.text==Key.LeftArrow){root.run(e.modifiers.control?"word-left":"left",e.modifiers.shift);return accept;}
+            if(e.text==Key.RightArrow){root.run(e.modifiers.control?"word-right":"right",e.modifiers.shift);return accept;}
+            if(e.text==Key.UpArrow){root.run(e.modifiers.control?"prev-block":"up",e.modifiers.shift);return accept;}
+            if(e.text==Key.DownArrow){root.run(e.modifiers.control?"next-block":"down",e.modifiers.shift);return accept;}
+            if(e.text==Key.Home){root.run(e.modifiers.control?"start":"home",e.modifiers.shift);return accept;}
+            if(e.text==Key.End){root.run(e.modifiers.control?"finish":"end",e.modifiers.shift);return accept;}
+            if(e.text==Key.PageDown){root.run("page-down",e.modifiers.shift);return accept;}
+            if(e.text==Key.PageUp){root.run("page-up",e.modifiers.shift);return accept;}
+            return reject;
+        }
+    }
+    Image {
+        x:0;y:0;width:parent.width - 10px;height:parent.height;source:ComposeTools.page;
+        image-fit:fill;
+    }
+    Timer {interval:540ms;running:root.has-focus && !root.locked && !ComposeTools.has-selection;triggered=>{root.blink=!root.blink;}}
+    if root.has-focus && root.blink && !root.locked && !ComposeTools.has-selection:Rectangle {
+        x:round(ComposeTools.caret-x) * 1px;y:ComposeTools.caret-y * 1px;
+        width:1.25px;height:ComposeTools.caret-height * 1px;background:Theme.ink;
+    }
+    ContextMenuArea {
+        x:0;y:0;width:parent.width - 10px;height:parent.height;
+        Menu {
+            MenuItem {title:"Undo  (Ctrl+Z)";enabled:ComposeTools.can-undo && !root.locked;activated=>{root.run("undo",false);}}
+            MenuItem {title:"Redo  (Ctrl+Y)";enabled:ComposeTools.can-redo && !root.locked;activated=>{root.run("redo",false);}}
+            MenuItem {title:"Cut  (Ctrl+X)";enabled:ComposeTools.has-selection && !root.locked;activated=>{root.run("cut",false);}}
+            MenuItem {title:"Copy  (Ctrl+C)";enabled:ComposeTools.has-selection;activated=>{root.run("copy",false);}}
+            MenuItem {title:"Paste  (Ctrl+V)";enabled:!root.locked;activated=>{root.run("paste",false);}}
+            MenuItem {title:"Paste plain text  (Ctrl+Shift+V)";enabled:!root.locked;activated=>{root.run("paste-plain",false);}}
+            MenuItem {title:"Select all  (Ctrl+A)";activated=>{root.run("all",false);}}
+            MenuItem {title:ComposeTools.linked?"Edit link  (Ctrl+K)":"Insert link  (Ctrl+K)";enabled:!root.locked;activated=>{root.run("link-dialog",false);}}
+            MenuItem {title:"Clear formatting  (Ctrl+\\)";enabled:!root.locked;activated=>{root.run("clear",false);}}
+        }
+        pointer:=TouchArea {
+            mouse-cursor:text;
+            property<bool> selecting;
+            pointer-event(e)=>{
+                if(e.kind==PointerEventKind.down && e.button==PointerEventButton.left){
+                    input.focus();root.blink=true;
+                    self.selecting=true;
+                    ComposeTools.command("click","",self.mouse-x/1px,self.mouse-y/1px,e.modifiers.shift);
+                }else if(e.kind==PointerEventKind.up || e.kind==PointerEventKind.cancel){self.selecting=false;}
+            }
+            double-clicked=>{ComposeTools.command("word","",self.mouse-x/1px,self.mouse-y/1px,false);}
+            moved=>{if(self.selecting && self.pressed){ComposeTools.command("drag","",self.mouse-x/1px,self.mouse-y/1px,true);}}
+            scroll-event(e)=>{
+                if(ComposeTools.extent * 1px<=root.height || e.delta-y==0px){return reject;}
+                ComposeTools.command("wheel","",0,e.delta-y/1px,false);
+                return accept;
+            }
+        }
+        Timer {
+            interval:45ms;
+            running:pointer.pressed && pointer.selecting && (pointer.mouse-y<0px || pointer.mouse-y>root.height);
+            triggered=>{ComposeTools.command("drag","",pointer.mouse-x/1px,pointer.mouse-y/1px,true);}
+        }
+    }
+    ScrollRail{x:parent.width - 9px;y:0;height:parent.height;extent:ComposeTools.extent * 1px;offset<=>root.rail;}
+}
+
+export component LinkDialog inherits PopupCard {
+    init=>{url.focus();url.select-all();}
+    height:252px;
+    Label{x:22px;y:14px;width:parent.width - 80px;height:37px;font-size:23px;font-family:"Letter Serif";text:ComposeTools.existing?"Edit link":"Insert link";}
+    Tool{x:parent.width - 50px;y:15px;glyph:"close";hint:"Cancel (Esc)";command:"cancel-overlay";}
+    Label{x:22px;y:62px;width:79px;height:33px;font-size:13px;color:Theme.dim;text:"Text";}
+    title:=TextInput{x:102px;y:62px;width:parent.width - 126px;height:33px;single-line:true;color:Theme.ink;font-size:14px;
+        text<=>ComposeTools.caption;vertical-alignment:center;accepted=>{url.focus();}}
+    Rule{x:22px;y:97px;width:parent.width - 44px;background:title.has-focus?Theme.accent:Theme.line;}
+    Label{x:22px;y:106px;width:79px;height:33px;font-size:13px;color:Theme.dim;text:"Address";}
+    if ComposeTools.href=="":Label{x:104px;y:106px;width:parent.width - 128px;height:33px;font-size:14px;color:Theme.faint;text:"https://example.com";}
+    url:=TextInput{x:102px;y:106px;width:parent.width - 126px;height:33px;single-line:true;color:Theme.ink;font-size:14px;
+        text<=>ComposeTools.href;vertical-alignment:center;edited=>{ComposeTools.link-error="";}accepted=>{ComposeTools.change("link",self.text,false);}}
+    Rule{x:22px;y:141px;width:parent.width - 44px;background:url.has-focus?Theme.accent:Theme.line;}
+    Selectable{x:22px;y:149px;width:parent.width - 44px;height:32px;lines:0;ink:Theme.warn;font-size:12px;text:ComposeTools.link-error;}
+    if ComposeTools.existing:Rectangle{
+        x:16px;y:194px;width:109px;height:37px;border-radius:6px;background:remove.has-hover?Theme.hover:transparent;
+        Label{width:parent.width;height:parent.height;text:"Remove link";horizontal-alignment:center;color:Theme.warn;font-size:13px;}
+        remove:=TouchArea{mouse-cursor:pointer;clicked=>{ComposeTools.act("unlink");}Tooltip{text:Theme.tip("Keep the text and remove its link");}}
+    }
+    Button{x:parent.width - 215px;y:194px;width:86px;text:"Cancel";quiet:true;command:"cancel-overlay";hint:"Cancel (Esc)";}
+    Rectangle{
+        x:parent.width - 120px;y:194px;width:98px;height:38px;border-radius:8px;background:apply.has-hover?Theme.primary-hot:Theme.primary;
+        accessible-role:button;accessible-label:"Apply link";accessible-action-default=>{apply.clicked();}
+        Label{width:parent.width;height:parent.height;color:white;horizontal-alignment:center;font-size:13px;font-family:"Letter Medium";text:ComposeTools.existing?"Apply":"Insert";}
+        apply:=TouchArea{mouse-cursor:pointer;clicked=>{ComposeTools.change("link",ComposeTools.href,false);}Tooltip{text:Theme.tip("Apply link (Enter)");}}
+    }
+}

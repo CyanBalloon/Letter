@@ -19,6 +19,9 @@ impl Client {
             pin_retry: prior,
             ..Default::default()
         };
+        self.latest.retain(|k, _| !k.starts_with("preview-"));
+        self.criteria_ui();
+        self.ui.set_search_results(Default::default());
         self.ui.set_filter("All".into());
         self.ui.set_focus_index(-1);
         self.ui.set_can_undo(false);
@@ -40,6 +43,7 @@ impl Client {
         self.unselect();
         self.reset_page();
         self.folder = id;
+        self.restore_search();
         self.folders();
         let last = json!({"account":self.id,"folder":self.folder});
         if self.desk.options["last"] != last {
@@ -75,7 +79,7 @@ impl Client {
             match op {
                 "more" => "Loading more…",
                 "poll" => "Checking for mail…",
-                _ if !self.query.is_empty() => "Searching…",
+                _ if self.searching() => "Searching…",
                 _ => "Syncing…",
             }
             .into(),
@@ -90,26 +94,10 @@ impl Client {
         } else {
             vec![]
         };
-        self.request(json!({"op":op,"key":self.role,"anchor":self.selected,"anchorPinned":self.pinned(&self.selected),"query":self.query,"filter":self.browse.filter,"ids":ids,"depth":self.browse.depth,"next":if op=="more"{&self.cursor}else{""}}));
-    }
-    pub(super) fn find(&mut self) {
-        self.search.stop();
-        let next = self.ui.get_query().trim().to_string();
-        if self.query == next {
-            return;
+        self.request(json!({"op":op,"key":self.role,"anchor":self.selected,"anchorPinned":self.pinned(&self.selected),"query":self.query,"criteria":self.browse.criteria.wire(),"sentFolder":self.destination("sentitems"),"draftFolder":self.destination("drafts"),"filter":self.browse.filter,"ids":ids,"depth":self.browse.depth,"next":if op=="more"{&self.cursor}else{""}}));
+        if op == "list" {
+            self.preview_accounts();
         }
-        self.query = next;
-        self.unselect();
-        self.items.clear();
-        self.cursor.clear();
-        self.browse.depth = 1;
-        self.browse.seen.clear();
-        self.browse.queued = false;
-        self.browse.retry.clear();
-        self.latest.remove("pins");
-        self.rows();
-        self.ui.invoke_reset_list();
-        self.page("list");
     }
     pub(super) fn ready_page(&mut self, op: &str, mut value: Value) {
         self.last_check = std::time::Instant::now();
@@ -135,7 +123,7 @@ impl Client {
             seen.extend(self.items.iter().map(|v| s(v, "id").to_owned()));
         }
         incoming.retain(|m| {
-            s(m, "folder") == self.folder
+            (s(m, "folder") == self.folder || self.wide_search() && !s(m, "folder").is_empty())
                 && !s(m, "id").is_empty()
                 && !self.browse.hidden.contains(s(m, "id"))
                 && seen.insert(s(m, "id").to_owned())
@@ -155,7 +143,7 @@ impl Client {
             .map(|m| num(m, "sort"))
             .max()
             .unwrap_or_default();
-        let arrived = if op == "poll" && self.query.is_empty() {
+        let arrived = if op == "poll" && !self.searching() {
             incoming
                 .iter()
                 .filter(|m| {
@@ -166,7 +154,7 @@ impl Client {
             0
         };
         let arrived = if op == "poll"
-            && self.query.is_empty()
+            && !self.searching()
             && arrived == 0
             && incoming.len() > self.items.len()
         {
@@ -183,11 +171,19 @@ impl Client {
         if moved {
             self.moved_elsewhere(s(&value, "relocated"));
         }
+        if !append
+            && self.wide_search()
+            && !self.selected.is_empty()
+            && let Some(found) = incoming.iter().find(|m| s(m, "id") == self.selected)
+            && s(found, "folder") != self.active_folder()
+        {
+            self.moved_elsewhere(s(found, "folder"));
+        }
         if append {
             self.items.extend(incoming);
         } else {
             // Leave any visible saved pins anchored while membership is verified.
-            if self.query.is_empty() {
+            if !self.searching() {
                 for old in &self.items {
                     if self.pinned(s(old, "id")) && seen.insert(s(old, "id").to_string()) {
                         let mut extra = old.clone();
@@ -207,7 +203,7 @@ impl Client {
             .into(),
         );
         self.rows();
-        if !append && self.query.is_empty() && !self.ui.get_demo() {
+        if !append && !self.searching() && !self.ui.get_demo() {
             self.check_pins();
         }
         if append && self.visible.len() == old_count && !self.cursor.is_empty() {
@@ -269,10 +265,16 @@ impl Client {
         }
     }
     pub(super) fn local_pin(&self, id: &str) -> Option<bool> {
-        self.options(&self.id)["messagePins"][key(&self.folder)][key(id)].as_bool()
+        self.options(&self.id)["messagePins"][key(self.item_folder(id))][key(id)].as_bool()
     }
     pub(super) fn pinned(&self, id: &str) -> bool {
         self.local_pin(id)
+            .unwrap_or_else(|| self.browse.pins.contains(id))
+    }
+    fn item_pinned(&self, item: &Value) -> bool {
+        let id = s(item, "id");
+        self.options(&self.id)["messagePins"][key(s(item, "folder"))][key(id)]
+            .as_bool()
             .unwrap_or_else(|| self.browse.pins.contains(id))
     }
     pub(super) fn check_pins(&mut self) {
@@ -300,8 +302,12 @@ impl Client {
         }
     }
     pub(super) fn pin_set(&mut self, id: &str, value: Option<bool>) {
+        let source = self.item_folder(id).to_owned();
+        self.pin_in(&source, id, value);
+    }
+    fn pin_in(&mut self, source: &str, id: &str, value: Option<bool>) {
         let account = self.id.clone();
-        let folder = key(&self.folder);
+        let folder = key(source);
         let pins = &mut self.options_mut(&account)["messagePins"][folder];
         if let Some(pin) = value {
             pins[key(id)] = json!(pin);
@@ -310,7 +316,7 @@ impl Client {
         }
     }
     pub(super) fn pin_results(&mut self, v: Value) {
-        if !self.query.is_empty() {
+        if self.searching() {
             return;
         }
         if v["outlook"].is_array() {
@@ -383,7 +389,7 @@ impl Client {
             "Unread" => "unread",
             "Flagged" => "flagged",
             "Pinned" => "pinned",
-            _ if !self.query.is_empty() => {
+            _ if self.searching() => {
                 if n == 1 {
                     "result"
                 } else {
@@ -413,15 +419,19 @@ impl Client {
                 }
             )
             .into()
-        } else if !self.query.is_empty() {
-            "No results in this folder".into()
+        } else if self.searching() {
+            if self.wide_search() {
+                "No results in this account".into()
+            } else {
+                "No results in this folder".into()
+            }
         } else {
             "No messages".into()
         });
     }
     pub(super) fn group(&self, idx: usize) -> &str {
         let item = &self.items[idx];
-        if self.pinned(s(item, "id")) {
+        if self.item_pinned(item) {
             "Pinned"
         } else {
             s(item, "group")
@@ -437,7 +447,7 @@ impl Client {
                         && id == self.selected)
             }
             "Flagged" => flag(item, "flagged"),
-            "Pinned" => self.pinned(id),
+            "Pinned" => self.item_pinned(item),
             _ => true,
         }
     }
@@ -451,7 +461,7 @@ impl Client {
             .collect();
         order.sort_by_key(|&i| {
             (
-                !self.pinned(s(&self.items[i], "id")),
+                !self.item_pinned(&self.items[i]),
                 std::cmp::Reverse(num(&self.items[i], "sort")),
             )
         });
@@ -465,7 +475,8 @@ impl Client {
                 idx,
                 if group == heading { "" } else { group },
             );
-            m.pinned = self.pinned(s(&self.items[idx], "id"));
+            m.pinned = self.item_pinned(&self.items[idx]);
+            self.locate(&mut m, &self.items[idx]);
             entries.push(m);
             heading = group;
         }
@@ -473,6 +484,9 @@ impl Client {
         self.ui
             .set_focus_index(self.focused().map_or(-1, |v| v as i32));
         self.status();
+        if self.browse.criteria.scope == 2 {
+            self.result_accounts();
+        }
         if !self.selected.is_empty() && !self.selection(false) {
             self.unselect();
         }
@@ -493,7 +507,7 @@ impl Client {
         if self.visible.is_empty() && !self.cursor.is_empty() && filter != "Pinned" {
             self.page("more");
         }
-        if filter == "Pinned" && self.query.is_empty() && !self.ui.get_demo() {
+        if filter == "Pinned" && !self.searching() && !self.ui.get_demo() {
             self.check_pins();
         }
     }
@@ -555,6 +569,10 @@ impl Client {
         }
     }
     #[cfg(feature = "qa")]
+    pub fn attach_large_fixture(&mut self, path: String) {
+        self.stage_file(path);
+    }
+    #[cfg(feature = "qa")]
     pub fn attach_fixture(&mut self) {
         let dir = std::env::current_exe().unwrap();
         self.stage_file(
@@ -589,6 +607,16 @@ impl Client {
         selected.unread = !flag(item, "read");
         selected.starred = flag(item, "flagged");
         selected.pinned = self.pinned(&self.selected);
+        self.locate(&mut selected, item);
+        let folder = s(item, "folder");
+        selected.junk = !folder.is_empty() && folder == self.destination("junkemail");
+        selected.can_report = !folder.is_empty()
+            && !selected.draft
+            && folder != self.destination("sentitems")
+            && folder != self.destination("drafts")
+            && !self
+                .destination(if selected.junk { "inbox" } else { "junkemail" })
+                .is_empty();
         self.ui.set_mail(selected);
         if reveal {
             self.reveal(idx);
@@ -612,23 +640,34 @@ impl Client {
         let item = &self.items[idx];
         let id = s(item, "id");
         let job = match kind {
+            "report" => {
+                if id != self.selected || !self.ui.get_mail().can_report || !self.ui.get_ready() {
+                    return;
+                }
+                let in_junk = s(item, "folder") == self.destination("junkemail");
+                let dest = self.destination(if in_junk { "inbox" } else { "junkemail" });
+                let mode = if in_junk { "notJunk" } else { "junk" };
+                json!({"op":"report","key":id,"source":s(item,"folder"),"destination":dest,"mode":mode})
+            }
             "star" => json!({"op":"update","key":id,"flag":!flag(item,"flagged")}),
             "read" | "auto" => json!({"op":"update","key":id,"read":!flag(item,"read")}),
             _ => {
                 let dest = match kind {
                     "move" => destination,
                     "trash" => self.destination("deleteditems"),
-                    _ if self.role == "archive" => self.destination("inbox"),
+                    _ if s(item, "folder") == self.destination("archive") => {
+                        self.destination("inbox")
+                    }
                     _ => self.destination("archive"),
                 };
-                if dest.is_empty() || dest == self.folder {
+                if dest.is_empty() || dest == s(item, "folder") {
                     self.notice("No matching destination folder.");
                     return;
                 }
-                json!({"op":"move","key":id,"destination":dest})
+                json!({"op":"move","key":id,"source":s(item,"folder"),"destination":dest})
             }
         };
-        self.browse.change = json!({"kind":kind,"item":item,"pinned":self.pinned(id),"destination":job["destination"]});
+        self.browse.change = json!({"kind":kind,"item":item,"pinned":self.pinned(id),"destination":job["destination"],"report":job["mode"]});
         if kind == "auto" {
             self.browse.auto_read = id.to_owned();
         }
@@ -660,7 +699,7 @@ impl Client {
             self.browse.hidden.remove(&new_id);
             item["id"] = json!(new_id);
             if let Some(pin) = change["localPin"].as_bool() {
-                self.pin_set(&new_id, Some(pin));
+                self.pin_in(s(&item, "folder"), &new_id, Some(pin));
                 self.prefs();
             } else if flag(&change, "pinned") {
                 self.browse.pins.insert(new_id.clone());
@@ -668,11 +707,22 @@ impl Client {
             if !new_id.is_empty() && !self.items.iter().any(|v| s(v, "id") == new_id) {
                 self.items.push(item);
             }
-            self.notice("Move undone.");
+            self.notice(if s(&change, "report").is_empty() {
+                "Move undone."
+            } else if self.ui.get_demo() {
+                "Sample message restored."
+            } else {
+                "Report corrected and message restored."
+            });
             self.rows();
             self.page("list");
-        } else if op == "move" {
-            self.removed(change, id, s(&v, "id"), s(&v, "destination"), "");
+        } else if matches!(op, "move" | "report") {
+            let prefix = match (s(&change, "report"), self.ui.get_demo()) {
+                ("junk", false) => "Reported as junk. ",
+                ("notJunk", false) => "Reported as not junk. ",
+                _ => "",
+            };
+            self.removed(change, id, s(&v, "id"), s(&v, "destination"), prefix);
         } else if let Some(idx) = self.items.iter().position(|m| s(m, "id") == id) {
             if let Some(value) = v["read"].as_bool() {
                 self.items[idx]["read"] = json!(value);
@@ -706,7 +756,9 @@ impl Client {
             && self.ui.get_split()
             && !self.drafting()
             && self.ui.get_panel().is_empty()
-            && (dest == self.destination("archive") || dest == self.destination("deleteditems"));
+            && (dest == self.destination("archive")
+                || dest == self.destination("deleteditems")
+                || !s(&saved, "report").is_empty());
         let pos = self
             .visible
             .iter()
@@ -735,12 +787,12 @@ impl Client {
         if active {
             self.unselect();
         }
-        self.items.retain(|m| s(m, "id") != id);
-        self.browse.hidden.insert(id.to_owned());
-        if self.local_pin(id).is_some() {
-            self.pin_set(id, None);
+        if saved["localPin"].is_boolean() {
+            self.pin_in(s(&saved["item"], "folder"), id, None);
             self.prefs();
         }
+        self.items.retain(|m| s(m, "id") != id);
+        self.browse.hidden.insert(id.to_owned());
         self.browse.pins.remove(id);
         self.rows();
         let title = self
@@ -803,7 +855,17 @@ impl Client {
         }
         if let Some(saved) = self.browse.undo.clone() {
             self.browse.advance = None;
-            let job = json!({"op":"move","key":saved["key"],"source":saved["destination"],"destination":self.folder});
+            let mut job = json!({"op":"move","key":saved["key"],"source":saved["destination"],"destination":saved["item"]["folder"]});
+            let correction = match s(&saved, "report") {
+                "junk" if s(&saved["item"], "folder") == self.destination("inbox") => "notJunk",
+                "junk" => "restore",
+                "notJunk" => "junk",
+                _ => "",
+            };
+            if !correction.is_empty() {
+                job["op"] = json!("report");
+                job["mode"] = json!(correction);
+            }
             self.browse.change = saved;
             self.browse.change["kind"] = json!("undo");
             self.ui.set_changing(true);

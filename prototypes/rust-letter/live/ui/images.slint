@@ -1,57 +1,73 @@
-import {Theme, Label, Icon, Tool, Button, Rule, Toggle, PopupCard, Hint} from "common.slint";
+import {Theme, Label, Selectable, Icon, Tool, Button, Rule, Toggle, PopupCard, MenuItem} from "common.slint";
 
-export component ImageBar inherits Rectangle {
-    in property<string> alert;
+// A stable toolbar position keeps the controls out of the message layout even
+// when a slow image changes the route or the number of missing pictures.
+export component ImageOptions inherits Rectangle {
+    in property<string> status;
+    in property<bool> available;
+    in property<bool> attention;
+    in property<bool> direct;
+    in property<bool> active;
+    width:43px;height:34px;border-radius:7px;
+    accessible-role:button;accessible-enabled:available;accessible-label:root.status + " · Image options";
+    accessible-action-default=>{if(root.available){Theme.action("image-menu");}}
+    background:(tap.has-hover && available) || focus.has-focus ? Theme.hover : active ? Theme.tint : transparent;
+    opacity:root.available?1:0.33;
+    focus := FocusScope {
+        enabled:root.available;width:0px;
+        key-pressed(event)=>{
+            if(event.text==Key.Return || event.text==Key.Space){
+                if(!event.repeat){Theme.action("image-menu");}
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Icon{x:7px;y:8px;width:18px;glyph:"picture";colorize:root.attention?Theme.warn:root.direct?Theme.unread:Theme.dim;}
+    Icon{x:27px;y:12px;width:11px;glyph:"down";colorize:Theme.dim;}
+    if root.attention || root.direct: Rectangle{
+        x:19px;y:5px;width:8px;height:8px;border-radius:4px;background:root.attention?Theme.warn:Theme.unread;
+        border-width:1px;border-color:Theme.paper;
+    }
+    tap:=TouchArea{enabled:root.available;mouse-cursor:pointer;clicked=>{Theme.action("image-menu");}}
+    Tooltip { text:Theme.tip(root.available?root.status + "  ·  Image options":"No external images"); }
+}
+
+export component ImageMenu inherits PopupCard {
+    in property<string> status;
     in property<string> route;
     in property<string> sender;
     in property<bool> busy;
-    in property<bool> pending;
+    in property<bool> missing;
     in property<bool> caution;
     in property<bool> off;
     private property<bool> vpn:route=="vpn";
     private property<bool> saved:route=="sender";
     private property<bool> can-save:!off && !caution && sender!="";
-    private property<bool> show-load:!off && (vpn || alert!="");
-    private property<length> load-width:112px;
-    private property<length> choice-width:258px;
-    private property<length> sender-width:!can-save?0px:saved?180px:choice-width;
-    private property<length> controls:off?138px:sender-width + (show-load?load-width:0px) + (show-load && can-save?6px:0px);
-    private property<bool> stacked:self.width - controls<220px;
-    private property<string> title:off?"External images off":alert!=""?alert:
-        pending?(vpn?"Loading via VPN…":"Loading directly…"):
-        vpn?"Images via VPN":saved?"Direct for this sender":"Direct for this email";
-    private property<string> detail:off?"Disabled in Settings":alert=="Direct load failed"?"Kept the previous images":
-        caution?"Direct for this email only":vpn?(can-save?"Both options load directly":"Direct for this email only"):
-        saved?"Applies to this account":"Resets on the next email";
-
-    height:stacked?76px:58px;border-radius:9px;background:Theme.side;
-    status:=Rectangle {
-        x:14px;y:root.stacked?5px:9px;
-        width:root.stacked?parent.width - 28px:actions.x - self.x - 8px;height:root.stacked?24px:40px;
-        Label{x:0;y:0;width:root.stacked?parent.width/2 - 4px:parent.width;height:root.stacked?24px:20px;font-size:13px;
-            font-family:"Letter Medium";text:root.title;color:root.caution?Theme.warn:Theme.ink;}
-        Label{x:root.stacked?parent.width/2 + 4px:0px;y:root.stacked?0px:20px;width:parent.width - self.x;height:root.stacked?24px:20px;
-            horizontal-alignment:root.stacked?right:left;font-size:12px;color:Theme.dim;
-            text:root.detail;}
-        TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("privacy");}
-            Tooltip{Hint{caption:"Message privacy";}}}
-    }
+    width:342px;height:privacy.y + 43px;
+    Icon{x:17px;y:15px;width:16px;glyph:root.caution?"caution":"shield";colorize:root.caution?Theme.warn:Theme.dim;}
+    Selectable{x:41px;y:10px;height:25px;width:parent.width - 59px;font-family:"Letter Medium";text:root.status;}
+    detail:=Selectable{x:17px;y:38px;height:self.preferred-height;width:parent.width - 34px;font-size:12px;lines:0;ink:Theme.dim;
+        text:root.off ? "External images are turned off in Settings." :
+            root.caution ? "Check this message before loading images. Direct downloads can reveal your IP address." :
+            root.saved ? "This sender can load images directly, even when the VPN is off." :
+            root.vpn ? "Loading directly can reveal your IP address to the sender." :
+            "Direct access lasts until you leave this email.";}
+    Rule{x:15px;y:detail.y + detail.height + 11px;width:parent.width - 30px;}
     actions:=Rectangle{
-        // Keep the permanent action clear of a second click on Load images.
-        private property<length> group-width:root.load-width + 6px + root.choice-width;
-        x:parent.width - self.width - (root.stacked?round((parent.width - group-width)/2px)*1px:10px);
-        y:root.stacked?33px:12px;width:root.controls;height:34px;
-        if root.off: Button{x:0;y:0;width:parent.width;height:parent.height;text:"Image settings";command:"images";}
-        if root.show-load: Button{x:0;y:0;width:root.load-width;height:parent.height;
-            text:root.vpn?"Load images":"Retry images";enabled:!root.busy;primary:root.alert!="" && !root.caution;
-            command:root.vpn?"load-images":"retry-images";
-            Tooltip{Hint{caption:root.vpn?"Load directly for this email only. This can reveal your IP address.":"Retry the direct download.";}}}
-        if root.can-save: Button{x:parent.width - self.width;y:0;width:root.sender-width;height:parent.height;
+        x:7px;y:detail.y + detail.height + 17px;width:parent.width - 14px;
+        height:(root.vpn || root.missing || root.off ? 36px : 0px) + (root.vpn && root.missing && !root.off ? 36px : 0px) + (root.can-save ? 36px : 0px);
+        if root.off:MenuItem{x:0;y:0;width:parent.width;glyph:"settings";text:"Image settings";command:"images";}
+        if !root.off && (root.vpn || root.missing):MenuItem{x:0;y:0;width:parent.width;glyph:"picture";enabled:!root.busy;
+            hint:"Download images without the VPN for this email only";
+            text:root.vpn?"Load images directly this time":"Retry direct download";command:root.vpn?"load-images":"retry-images";}
+        if root.vpn && root.missing && !root.off:MenuItem{x:0;y:36px;width:parent.width;glyph:"refresh";text:"Retry via VPN";command:"retry-images";enabled:!root.busy;}
+        if root.can-save:MenuItem{x:0;y:parent.height - 36px;width:parent.width;glyph:root.saved?"shield":"user";enabled:!root.busy;
             text:root.saved?"Use VPN for this sender":"Always load images from this sender";
-            command:root.saved?"forget-images":"allow-images";enabled:!root.busy;
-            Tooltip{Hint{caption:root.saved?"Remove direct access for " + root.sender:
-                "Allow direct downloads for " + root.sender + " in this account, even when the VPN is off.";}}}
+            command:root.saved?"forget-images":"allow-images";
+            hint:root.saved?"Remove direct access for " + root.sender:"Allow direct downloads for " + root.sender + " in this account.";}
     }
+    privacy:=MenuItem{x:7px;y:actions.y + actions.height;width:parent.width - 14px;glyph:"shield";text:"Message privacy";command:"privacy";}
 }
 
 export component ImagePrivacy inherits PopupCard {
@@ -75,17 +91,17 @@ export component ImagePrivacy inherits PopupCard {
     height:footer.y + 64px;
     border-radius:14px;
     Label{x:26px;y:17px;height:44px;width:parent.width - 94px;font-family:"Letter Serif";font-size:27px;text:root.selected?"Message privacy":"External images";}
-    Tool{x:parent.width - 52px;y:19px;glyph:"close";hint:"Close";command:"cancel";}
+    Tool{x:parent.width - 52px;y:19px;glyph:"close";hint:"Close (Esc)";command:"cancel";}
     Icon{x:26px;y:77px;width:18px;glyph:root.caution?"caution":"shield";colorize:root.caution?Theme.warn:root.vpn && root.tunnel && root.enabled ? Theme.accent:Theme.dim;}
-    Label{x:54px;y:71px;width:root.inner - 28px;height:30px;font-family:"Letter Medium";
+    Selectable{x:54px;y:71px;width:root.inner - 28px;height:30px;font-family:"Letter Medium";
         text:root.demo?"Sample inbox":!root.enabled?"External images are off":root.no-images?"No external images to load":root.saved?"Direct loading for this sender":
             !root.vpn?"Direct loading for this email":root.tunnel?"External images via VPN":"External images paused"; }
-    report:=Label{x:26px;y:104px;width:root.inner;height:root.summary==""?0px:self.preferred-height + 10px;
-        wrap:word-wrap;color:root.caution?Theme.warn:Theme.ink;font-size:13px;text:root.summary;}
-    note:=Label{x:26px;y:report.y + report.height + 3px;width:root.inner;height:self.preferred-height;wrap:word-wrap;color:Theme.dim;
+    report:=Selectable{x:26px;y:104px;width:root.inner;height:root.summary==""?0px:self.preferred-height + 10px;
+        lines:0;ink:root.caution?Theme.warn:Theme.ink;font-size:13px;text:root.summary;}
+    note:=Selectable{x:26px;y:report.y + report.height + 3px;width:root.inner;height:self.preferred-height;lines:0;ink:Theme.dim;
         text:root.demo?"External images stay off in sample mail.":
             !root.enabled?"To load external images, turn them on in Settings → Images.":
-            root.no-images?(root.caution?"Hover over links and attachments to check them. Select the sender to see reply addresses.":"Letter checks for tracking pixels before requesting any images."):
+            root.no-images?(root.caution?"Hover over links and attachments to check them. Open message details beside the sender address to check reply addresses.":"Letter checks for tracking pixels before requesting any images."):
             (!root.vpn && !root.saved?"Direct access ends when you leave this email.":
             root.caution?"Automatic direct loading is paused for this message.":
             root.saved?"This address can load images directly, even with the VPN off.":
@@ -97,21 +113,22 @@ export component ImagePrivacy inherits PopupCard {
         visible:root.show-sender;
         Rule{x:0;y:0;width:parent.width;}
         Toggle{x:0;y:8px;width:parent.width;text:"Always load images from this sender";value:root.saved;
-            command:root.saved?"forget-images":"allow-images";}
-        address:=Label{x:0;y:50px;width:parent.width;height:self.preferred-height;wrap:char-wrap;text:root.sender;color:Theme.dim;font-size:13px;}
-        Label{x:0;y:address.y + address.height + 3px;width:parent.width;height:20px;
-            text:"Loads directly for this address in this account, even with the VPN off.";color:Theme.dim;font-size:12px;}
+            command:root.saved?"forget-images":"allow-images";
+            hint:root.saved?"Remove direct access for " + root.sender:"Always download images directly from " + root.sender;}
+        address:=Selectable{x:0;y:50px;width:parent.width;height:self.preferred-height;lines:0;text:root.sender;ink:Theme.dim;font-size:13px;}
+        Selectable{x:0;y:address.y + address.height + 3px;width:parent.width;height:20px;
+            text:"Loads directly for this address in this account, even with the VPN off.";ink:Theme.dim;font-size:12px;}
         Rule{x:0;y:parent.height - 1px;width:parent.width;}
     }
-    message:=Label{x:26px;y:rule-box.y + rule-box.height;width:root.inner;height:root.error==""?0px:40px;
-        font-size:12px;wrap:word-wrap;color:Theme.warn;text:root.error;}
+    message:=Selectable{x:26px;y:rule-box.y + rule-box.height;width:root.inner;height:root.error==""?0px:40px;
+        font-size:12px;lines:0;ink:Theme.warn;text:root.error;}
     footer:=Rectangle{
         x:26px;y:message.y + message.height + (root.show-sender?20px:4px);width:root.inner;height:38px;
-        Button{x:0;y:0;text:"Settings";command:"images";quiet:true;}
-        if root.available && root.missing && root.vpn: Button{x:parent.width - self.width - 135px;y:0;text:"Retry VPN";command:"retry-images";primary:true;}
+        Button{x:0;y:0;text:"Settings";command:"images";hint:"Manage external image permissions";quiet:true;}
+        if root.available && root.missing && root.vpn: Button{x:parent.width - self.width - 135px;y:0;text:"Retry VPN";command:"retry-images";hint:"Try downloading images through the VPN again";primary:true;}
         if root.available && (root.missing || root.vpn): Button{x:parent.width - self.width;y:0;width:125px;
             text:root.vpn?"Load images":"Retry images";command:root.vpn?"load-images":"retry-images";primary:!root.vpn;
-            Tooltip{Hint{caption:"Load directly for this email only";}}}
-        if !root.available || (!root.missing && !root.vpn): Button{x:parent.width - self.width;y:0;text:"Done";command:"cancel";primary:true;}
+            hint:"Load directly for this email only";}
+        if !root.available || (!root.missing && !root.vpn): Button{x:parent.width - self.width;y:0;text:"Done";command:"cancel";primary:true;hint:"Close image options (Esc)";}
     }
 }

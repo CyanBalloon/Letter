@@ -6,18 +6,37 @@ namespace Letter;
 internal interface IMailbox
 {
     Task<Folder[]> Folders();
-    Task<Page> Messages(string folder, string search, string? next);
+    Task<Page> Search(string folder, MailQuery query, string? next);
     Task<PinPage> MessagePins(string folder, string[] saved, bool discover);
     Task<LetterBody> Read(string id);
     Task<Item?> FindItem(string id);
     Task Update(string id, bool? read, bool? flagged);
     Task<Moved> Move(string id, string source, string destination);
+    Task<Moved> Report(string id, string source, string destination, string mode);
     Task<byte[]> Download(string id, string attachment);
+    async Task SaveFile(string id, Attachment file, string destination, CancellationToken ct)
+    {
+        var bytes = await Download(id,file.Id);
+        if (bytes.Length!=file.Size) throw new LetterException("That download was incomplete.");
+        await AttachmentSafety.Save(destination,bytes,ct);
+    }
     Task Send(Outgoing outgoing);
 }
 
 internal sealed partial class GraphMailbox : IMailbox
 {
+    async Task IMailbox.SaveFile(string id, Attachment file, string destination, CancellationToken cancel)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            Endpoint($"me/messages/{Escape(id)}/attachments/{Escape(file.Id)}/$value"));
+        request.Headers.Authorization = new("Bearer",token);
+        using var response = await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancel);
+        if (!response.IsSuccessStatusCode) throw Error((int)response.StatusCode,"");
+        if (response.Content.Headers.ContentLength is long actual && actual!=file.Size)
+            throw new LetterException("The attachment size changed. Refresh the message and try again.");
+        await using var stream = await response.Content.ReadAsStreamAsync(cancel);
+        await AttachmentSafety.Save(destination,stream,file.Size,cancel);
+    }
     async Task<Item?> IMailbox.FindItem(string id)
     {
         try
@@ -134,12 +153,11 @@ internal sealed class SampleMailbox : IMailbox
     {
         lock (sync) return Task.FromResult(tree.Select(f => f with { Unread = mail.Count(m => m.Item.Folder == f.Id && !m.Item.Read) }).ToArray());
     }
-    public Task<Page> Messages(string folder, string search, string? next)
+    public Task<Page> Search(string folder, MailQuery query, string? next)
     {
-        bool Match(string value) => value.Contains(search, StringComparison.OrdinalIgnoreCase);
         lock (sync)
         {
-            var rows = mail.Where(m => m.Item.Folder == folder && (Match(m.Text) || Match(m.Item.Subject) || Match(m.Item.From.Name) || Match(m.Item.From.Address) || m.Item.To.Any(c => Match(c.Address))))
+            var rows = mail.Where(m => (query.Wide || m.Item.Folder == folder) && query.MatchSample(m))
                 .Select(m => m.Item).OrderByDescending(m => m.Date).ToArray();
             return Task.FromResult(new Page(rows, null));
         }
@@ -163,6 +181,10 @@ internal sealed class SampleMailbox : IMailbox
             Save(); return Task.CompletedTask;
         }
     }
+    // Keep reports inside the sample store. There is no Microsoft account here.
+    public Task<Moved> Report(string id, string source, string destination, string mode) =>
+        Move(id, source, destination);
+
     public Task<Moved> Move(string id, string source, string destination)
     {
         lock (sync)
@@ -191,7 +213,7 @@ internal sealed class SampleMailbox : IMailbox
                 if (!System.Net.Mail.MailAddress.TryCreate(address, out var m)) throw new LetterException("Check the recipient addresses.");
                 return new Contact(m.DisplayName, m.Address);
             }).ToArray();
-            var to = d.Mode is "reply" or "replyAll" ? new[] { parent!.Item.From } : Contacts(d.To);
+            var to = d.To.Length == 0 && d.Mode is ("reply" or "replyAll") ? new[] { parent!.Item.From } : Contacts(d.To);
             if (to.Length == 0) throw new LetterException("Add a recipient.");
             var cc = Contacts(d.Cc);
             if (d.Mode == "replyAll") cc = cc.Concat(parent!.Cc).Distinct().ToArray();
@@ -203,7 +225,10 @@ internal sealed class SampleMailbox : IMailbox
             }).ToArray();
             string text = d.Text + (parent == null ? "" : "\n\n-----Original Message-----\n" + parent.Text);
             var item = new Item(Guid.NewGuid().ToString("N"), "sentitems", d.Subject, Self, to, DateTimeOffset.Now.ToString("O"), MailDocument.Clean(text, 420), true, false, attached.Length > 0, false);
-            mail.Insert(0, new(item, text, cc, [], attached, "", null, [], false));
+            string? html = d.FormattedBody;
+            if (html != null && parent != null)
+                html += "<hr><div>-----Original Message-----</div>" + ComposeHtml.Build(parent.Text, null, "");
+            mail.Insert(0, new(item, text, cc, [], attached, "", html, [], false));
             Save(); return Task.CompletedTask;
         }
     }

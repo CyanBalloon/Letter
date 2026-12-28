@@ -1,0 +1,43 @@
+// A palette has a light and a dark variant. The Windows setting switches
+// between the two without changing the selected palette.
+export struct Paints {
+    side: color, middle: color, paper: color, ink: color, dim: color, faint: color, line: color, accent: color, tint: color, chosen: color, hover: color, unread: color
+}
+export struct Scheme { key: string, title: string, button: color, light: Paints, dark: Paints }
+export global Palettes {
+    out property<[Scheme]> all: [
+        {key:"letter", title:"Letter", button:#28533d,
+            light:{side:#f5f5ef, middle:#fcfbf8, paper:#fffefa, ink:#222720, dim:#68716a, faint:#6d766d, line:#e3e5dd, accent:#25553c, tint:#e5eee2, chosen:#eaf0e6, hover:#edefe9, unread:#1b5e85},
+            dark:{side:#191d1a, middle:#1d211f, paper:#202421, ink:#f2efe7, dim:#afb8ae, faint:#8e9b90, line:#353e36, accent:#b4d6ae, tint:#334838, chosen:#303d33, hover:#292f2a, unread:#a3cff2}},
+        {key:"harbor", title:"Harbor", button:#265b97,
+            light:{side:#eaf1fa, middle:#f5f8fd, paper:#fbfdff, ink:#152a44, dim:#506681, faint:#5c708b, line:#d5e0f0, accent:#1f5595, tint:#d6e7fd, chosen:#e4effd, hover:#e0eaf7, unread:#195c82},
+            dark:{side:#101b2b, middle:#132032, paper:#18273b, ink:#e6f0ff, dim:#adbed6, faint:#91a7c3, line:#2a405b, accent:#9ecbff, tint:#27486f, chosen:#243d5c, hover:#20344d, unread:#81d7df}},
+        {key:"iris", title:"Iris", button:#6547a0,
+            light:{side:#f0ecfb, middle:#f9f7ff, paper:#fdfbff, ink:#2b2144, dim:#625778, faint:#706689, line:#e2daef, accent:#614295, tint:#e5dbfc, chosen:#f0e8fe, hover:#eae5f6, unread:#514699},
+            dark:{side:#1d1930, middle:#221e38, paper:#28243e, ink:#f2edff, dim:#c6bcdf, faint:#a99cc8, line:#423958, accent:#cdb3ff, tint:#513b72, chosen:#42365e, hover:#352e4b, unread:#afc6ff}},
+        {key:"lagoon", title:"Lagoon", button:#096962,
+            light:{side:#e3f4f2, middle:#f2fbf9, paper:#fbfffe, ink:#143331, dim:#436561, faint:#517471, line:#cce6e1, accent:#09645b, tint:#c8ebe5, chosen:#dcf4f0, hover:#d8eeeb, unread:#17607b},
+            dark:{side:#0e2325, middle:#122a2c, paper:#172f30, ink:#dafbf6, dim:#a5cdca, faint:#8aacaa, line:#2b4b4b, accent:#75dfcd, tint:#1a514e, chosen:#1e4545, hover:#1a3b3e, unread:#94cfff}},
+        {key:"rose", title:"Rose", button:#a13e60,
+            light:{side:#fbecf2, middle:#fff7f9, paper:#fffbfc, ink:#422230, dim:#785465, faint:#885f71, line:#eed8e0, accent:#983556, tint:#fbd8e4, chosen:#fce7ed, hover:#f6e0e7, unread:#973859},
+            dark:{side:#2c1923, middle:#321e29, paper:#39252e, ink:#fdeaf2, dim:#dcb7c5, faint:#c59aae, line:#553847, accent:#ffa9c6, tint:#683548, chosen:#543140, hover:#472b38, unread:#ffbc9e}},
+        {key:"ember", title:"Ember", button:#a14122,
+            light:{side:#fbeee6, middle:#fff8f4, paper:#fffcf9, ink:#422b21, dim:#745849, faint:#815f51, line:#efdccf, accent:#96391b, tint:#ffdcca, chosen:#fde9df, hover:#f8e4da, unread:#964314},
+            dark:{side:#291b16, middle:#30211a, paper:#38271e, ink:#ffeee3, dim:#dfbfae, faint:#c59d8b, line:#543e34, accent:#ffa880, tint:#653b2b, chosen:#543327, hover:#472d22, unread:#ffd28c}},
+        {key:"dune", title:"Dune", button:#885717,
+            light:{side:#f5ecd9, middle:#fcf8ed, paper:#fffcf4, ink:#3f311e, dim:#705e43, faint:#796647, line:#e8dcc0, accent:#82510f, tint:#f6e1b3, chosen:#f8edd3, hover:#efe5ce, unread:#884920},
+            dark:{side:#272115, middle:#2e271b, paper:#352e22, ink:#fbf0d5, dim:#d8c6a3, faint:#b7a581, line:#524735, accent:#f1c475, tint:#594323, chosen:#4e3d25, hover:#403625, unread:#f1ab8a}},
+        {key:"olive", title:"Olive", button:#506122,
+            light:{side:#eef1df, middle:#f7f9ef, paper:#fdfff8, ink:#2b3517, dim:#596448, faint:#677453, line:#dce3c5, accent:#4b5b1b, tint:#e0ebbc, chosen:#ecf2d8, hover:#e8edd6, unread:#506726},
+            dark:{side:#1e2317, middle:#242a1b, paper:#293021, ink:#f2f6dd, dim:#c2cfa9, faint:#9fac8b, line:#424d33, accent:#c3de85, tint:#475a2b, chosen:#3a4928, hover:#343f27, unread:#e2c985}},
+        {key:"glacier", title:"Glacier", button:#136783,
+            light:{side:#e4f3f9, middle:#f3fafe, paper:#fafeff, ink:#163343, dim:#456776, faint:#537382, line:#cce3ed, accent:#0a617c, tint:#c9eafb, chosen:#dcf2fc, hover:#d6ebf4, unread:#0b6078},
+            dark:{side:#0f222b, middle:#122933, paper:#162e39, ink:#e1f5ff, dim:#a5c7d8, faint:#87adbf, line:#2c4a5a, accent:#88d9fc, tint:#20546b, chosen:#1e465a, hover:#1e3c4b, unread:#91e6dc}},
+        {key:"berry", title:"Berry", button:#8a367c,
+            light:{side:#f8ebf6, middle:#fdf6fc, paper:#fffbff, ink:#3f2140, dim:#755273, faint:#835e7f, line:#ecd7eb, accent:#843177, tint:#f3d5f0, chosen:#fae5f8, hover:#f2dff0, unread:#823873},
+            dark:{side:#29172c, middle:#311d33, paper:#37233a, ink:#ffeafb, dim:#d6b6d5, faint:#b798b5, line:#553558, accent:#f3a7e2, tint:#633566, chosen:#543058, hover:#45284a, unread:#b9b6ff}},
+        {key:"slate", title:"Slate", button:#414854,
+            light:{side:#edeef0, middle:#f8f9fa, paper:#ffffff, ink:#1e2228, dim:#555d68, faint:#68707c, line:#dcdfe4, accent:#383f4a, tint:#d7dee8, chosen:#e6eaf1, hover:#e4e7eb, unread:#36557e},
+            dark:{side:#141517, middle:#191b1e, paper:#202225, ink:#f4f5f6, dim:#bdc0c7, faint:#9da3ac, line:#373b40, accent:#e1e6ed, tint:#424750, chosen:#343840, hover:#2b2e34, unread:#a7d0ff}}
+    ];
+}

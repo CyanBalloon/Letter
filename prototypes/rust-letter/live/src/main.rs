@@ -7,6 +7,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 slint::include_modules!();
 mod client;
 mod document;
+mod editor;
 #[cfg(feature = "qa")]
 mod qa;
 mod render;
@@ -29,6 +30,36 @@ fn with_client(f: impl FnOnce(&mut client::Client) + 'static) {
     });
 }
 
+// Bound sender-supplied subjects, URLs and signatures inside a tooltip.
+// Use plain text so punctuation and markup in mail stay literal.
+fn tooltip(caption: slint::SharedString) -> slint::StyledText {
+    let mut text = String::new();
+    let (mut column, mut lines) = (0, 1);
+    'wrap: for line in caption.lines() {
+        for (index, word) in line.split_whitespace().enumerate() {
+            let newline = index == 0 || column + 1 + word.chars().take(52).count() > 52;
+            if column > 0 && !newline {
+                text.push(' ');
+                column += 1;
+            }
+            for (i, c) in word.chars().enumerate() {
+                if column == 52 || (i == 0 && newline && column > 0) {
+                    if lines == 5 {
+                        text.push('…');
+                        break 'wrap;
+                    }
+                    text.push('\n');
+                    column = 0;
+                    lines += 1;
+                }
+                text.push(c);
+                column += 1;
+            }
+        }
+    }
+    slint::StyledText::from_plain_text(&text)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !transport::primary() {
         return Ok(());
@@ -43,8 +74,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .renderer_name("software".into())
         .select()?;
     let ui = LetterWindow::new()?;
+    editor::connect(&ui)?;
     ui.window().set_size(transport::size());
     let cache = RefCell::new(HashMap::<String, Image>::new());
+    ui.global::<Theme>().on_tip(tooltip);
     ui.global::<Theme>().on_asset(move |name| {
         if !name.starts_with("icons/")
             || !name.ends_with(".svg")

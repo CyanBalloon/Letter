@@ -13,7 +13,7 @@ public static class TestHost
         var path = Path.Combine(Path.GetDirectoryName(typeof(TestHost).Assembly.Location)!, "test-store", Guid.NewGuid().ToString("N"));
         string paused = Path.Combine(Environment.GetEnvironmentVariable("LETTER_TEST_DIR")!, "pause-vpn");
         var vpn = new MockPictures { connected = () => !File.Exists(paused) };
-        return new MailEngine(Local.MailHttp(new FakeGraph { injectStudioArrival = true }), new MockUsers(), new Vault(path), vpn, direct: new MockPictures());
+        return new MailEngine(Local.MailHttp(new FakeGraph { injectStudioArrival = true, echoSend = Environment.GetEnvironmentVariable("LETTER_FORMAT_CHECK")=="1" }), new MockUsers(), new Vault(path), vpn, direct: new MockPictures());
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int Post(nint pointer, int length, nint output) => MailHost.Bridge(pointer, length, output, ref engine, Mock);
@@ -28,6 +28,7 @@ internal static partial class Checks
     }
     internal static async Task<int> Run()
     {
+        CheckFormatting();
         try { await Suites(); Console.WriteLine($"Passed {total} assertions. All mailbox writes ran in memory."); return 0; }
         catch (Exception e) { Console.Error.WriteLine(e.GetType().Name + " " + e.Message + " " + e.StackTrace?.Split('\n').FirstOrDefault()); return 1; }
     }
@@ -72,6 +73,36 @@ internal static partial class Checks
             await Run(new(++n, "more", a, "inbox", "inbox", Query: "terms", Next: next), false);
             var filtered = await Run(new(++n, "list", a, "inbox", "inbox", Query: "field notes"));
             Verify(filtered.GetProperty("items").GetArrayLength() == 1);
+            var wide = new Request(++n, "list", a, "inbox", "inbox", Query: "winter", Criteria: new("account", Sender: "Maya Chen", HasFiles:true), SentFolder:"sentitems");
+            var hits = await Run(wide);
+            Verify(hits.GetProperty("items").GetArrayLength() == 2);
+            Verify(hits.GetProperty("items")[0].GetProperty("folder").GetString() == "archive");
+            var handle = hits.GetProperty("next").GetString()!;
+            var nextHits = wide with { N=++n, Op="more", Next=handle };
+            var nextPage = await Run(nextHits);
+            Verify(nextPage.GetProperty("items")[1].GetProperty("sender").GetString() == "Alex");
+            await Run(nextHits with { N=++n, Account=b },false);
+            await Run(nextHits with { N=++n, Criteria=new("folder") },false);
+            await Run(nextHits with { N=++n, Criteria=new("account", Sender:"Other", HasFiles:true) },false);
+            await Run(nextHits with { N=++n, Criteria=new("account", Sender:"Maya Chen", HasFiles:false) },false);
+            await Run(wide with { N=++n, Criteria=new("all",Since:"2026-02-29") },false);
+            await Run(wide with { N=++n, Criteria=new("account",Since:"2026-03-12",Until:"2026-03-01") },false);
+            await Run(wide with { N=++n, Criteria=new("invalid") },false);
+            var future = await Run(wide with { N=++n, Criteria=new("account",Since:"2090-01-01") });
+            Verify(future.GetProperty("items").GetArrayLength()==0 && future.GetProperty("next").GetString()=="");
+            var all = wide with { N=++n, Op="searchPreview", Account=b, Folder="", Criteria=new("all", HasFiles:true) };
+            var preview = await Run(all);
+            Verify(preview.GetProperty("count").GetInt32()==2 && !preview.TryGetProperty("items",out _));
+            await Run(all with { N=++n, Criteria=new("account", HasFiles:true) },false);
+            await Run(all with { N=++n, Query="", Criteria=new("all") },false);
+            string q = Uri.UnescapeDataString(MailQuery.From(wide).Parameters());
+            Verify(q.Contains("from:\\\"Maya Chen\\\"") && q.Contains(" AND hasAttachments:true"));
+            var when = new DateOnly(2026, 4, 15);
+            var range = new MailQuery("", "folder", "", "", when, when, true);
+            Verify(range.Parameters().Contains("$filter=") && !range.Parameters().Contains("$search"));
+            Item InDay(int offset) => new("x","archive","subject",new("A","a@example.invalid"),[],
+                when.AddDays(offset).ToDateTime(new(23,59,59),DateTimeKind.Local).ToString("O"),"",true,false,true,false);
+            Verify(!range.Accept(InDay(-1)) && range.Accept(InDay(0)) && !range.Accept(InDay(1)));
             Verify(pics.count == 0 && graph.reads == 0);
             var open = new Request(++n, "read", a, "inbox", "A-0");
             var d = await Run(open);
@@ -147,7 +178,8 @@ internal static partial class Checks
             await Run(open with { N = ++n, Account = b, Key = "B-1" });
             await old;
             Verify(!sent.Any(m => m.GetProperty("n").GetInt64() == cancelled && m.GetProperty("op").GetString() == "pictures"));
-            var outgoing = new Draft("new", "", "person@example.invalid", "editor@example.invalid", "private@example.invalid", "Test note", "Local sample text");
+            var outgoing = new Draft("new", "", "person@example.invalid", "editor@example.invalid", "private@example.invalid", "Test note", "Local sample text",
+                Formatting: new([new(0, 5, 1)], null));
             await Run(new(++n, "saveDraft", a, Draft: outgoing));
             Verify((await Run(new(++n, "loadDraft", b))).GetProperty("draft").ValueKind == JsonValueKind.Null);
             Verify((await Run(new(++n, "loadDraft", a))).GetProperty("draft").GetProperty("text").GetString() == outgoing.Text);
@@ -157,8 +189,8 @@ internal static partial class Checks
             File.WriteAllBytes(limit, new byte[5 * 1024 * 1024 / 2]);
             var exact = await Run(new(++n, "attach", a, Path: limit));
             Verify(exact.GetProperty("size").GetInt32() == 2621440);
-            await Run(new(++n, "attach", a, Path: target, Files: [exact.GetProperty("id").GetString()!]), false);
-            using (var tooBig = File.OpenWrite(limit)) tooBig.SetLength(2621441);
+            await Run(new(++n, "attach", a, Path: target, Files: [exact.GetProperty("id").GetString()!]));
+            using (var tooBig = File.OpenWrite(limit)) tooBig.SetLength(LocalAttachments.Limit+1);
             await Run(new(++n, "attach", a, Path: limit), false);
             var selected = await Run(new(++n, "attach", a, Path: target));
             string key = selected.GetProperty("id").GetString()!;
@@ -168,12 +200,14 @@ internal static partial class Checks
             File.WriteAllText(target, "different data after selection");
             var restored = await Run(new(++n, "loadDraft", a));
             Verify(restored.GetProperty("files")[0].GetProperty("id").GetString() == key);
+            Verify(restored.GetProperty("draft").GetProperty("formatting").GetProperty("runs")[0].GetProperty("style").GetInt32() == 1);
             Verify(!restored.ToString().Contains("ZGVtbw=="));
             var post = new Request(++n, "send", a, Draft: outgoing);
             await Run(post with { Files = [key] });
             Verify(graph.sends == 1 && graph.principal == "A" && graph.lastAction == "me/sendMail");
             var mail = JsonSerializer.Deserialize<JsonElement>(graph.lastSend!);
             var msg = mail.GetProperty("message");
+            Verify(SentHtml(mail).Contains("<strong>Local</strong> sample text"));
             Verify(msg.GetProperty("subject").GetString() == "Test note" && mail.GetProperty("saveToSentItems").GetBoolean());
             Verify(msg.GetProperty("attachments")[0].GetProperty("name").GetString() == "notes.txt");
             Verify(msg.GetProperty("attachments")[0].GetProperty("contentBytes").GetString() == "ZGVtbw==");
@@ -185,18 +219,30 @@ internal static partial class Checks
             await Run(post with { N = ++n, Draft = outgoing with { To = "" } }, false);
             await Run(post with { N = ++n, Account = "invalid" }, false);
             Verify(graph.sends == 1);
-            var reply = outgoing with { Mode = "reply", Original = "B-1", ReplyAddress = outgoing.To };
+            var reply = outgoing with { Mode = "reply", Original = "B-1", ReplyAddress = outgoing.To,
+                Text = "Hi there,\r\n\r\nA & B\n\nThanks,\nName\nCompany", Formatting = new([new(0, 9, 2)], null) };
             await Run(post with { N = ++n, Account = b, Draft = reply });
             Verify(graph.principal == "B" && graph.lastAction == "me/messages/B-1/reply");
-            Verify(!graph.lastSend!.Contains("toRecipients") && graph.lastSend.Contains("\"comment\""));
+            Verify(!graph.lastSend!.Contains("toRecipients"));
+            Verify(SentHtml(JsonSerializer.Deserialize<JsonElement>(graph.lastSend!))
+                .Contains("<em>Hi there,</em><br><br>A &amp; B<br><br>Thanks,<br>Name<br>Company"));
             await Run(post with { N = ++n, Account = b, Draft = outgoing with { Mode = "forward", Original = "B-1" } });
             Verify(graph.lastAction == "me/messages/B-1/forward" && graph.lastSend!.Contains("toRecipients"));
+            Verify(SentHtml(JsonSerializer.Deserialize<JsonElement>(graph.lastSend!)).Contains("<strong>Local</strong>"));
+            await Run(post with { N = ++n, Account = b, Draft = reply with { ExtraTo = ", alex@example.invalid" } });
+            var recipients = JsonSerializer.Deserialize<JsonElement>(graph.lastSend!).GetProperty("message").GetProperty("toRecipients");
+            Verify(recipients.GetArrayLength() == 2 && recipients[0].GetProperty("emailAddress").GetProperty("address").GetString() == reply.To);
+            Verify(recipients[1].GetProperty("emailAddress").GetProperty("address").GetString() == "alex@example.invalid");
+            await Run(post with { N = ++n, Account = b, Draft = reply with { ExtraTo = "invalid" } }, false);
+            Verify((await Run(new(++n, "loadDraft", b, Mode: "reply", Key: reply.Original)))
+                .GetProperty("draft").GetProperty("extraTo").GetString() == "invalid");
+            await Run(new(++n, "discard", b, Mode: "reply", Key: reply.Original));
             graph.fail = true;
             await Run(post with { N = ++n }, false);
             Verify((await Run(new(++n, "loadDraft", a))).GetProperty("draft").GetProperty("subject").GetString() == "Test note");
             graph.fail = false; graph.lost = true;
             Verify((await Run(post with { N = ++n }, false)).GetProperty("code").GetString() == "uncertain");
-            Verify(graph.sends == 5);
+            Verify(graph.sends == 6);
             graph.lost = false;
             await Run(new(++n, "discard", a));
             Verify((await Run(new(++n, "loadDraft", a))).GetProperty("draft").ValueKind == JsonValueKind.Null);
@@ -229,6 +275,31 @@ internal static partial class Checks
             graph.outlookPin = false;
             var pinCheck = await Run(new(++n, "pins", b, "inbox", "inbox", Ids: ["A-9"], Discover: false));
             Verify(pinCheck.GetProperty("saved").GetArrayLength() == 0 && pinCheck.GetProperty("outlook").ValueKind == JsonValueKind.Null);
+
+            // The report API posts only feedback and the filing instruction.
+            // Failed, stale, and cross-account requests must never replay it.
+            var report = new Request(++n, "report", a, "inbox", "A-2", "junkemail", Mode: "junk", Source: "inbox");
+            Verify((await Run(report)).GetProperty("destination").GetString() == "junkemail");
+            Verify(graph.reports == 1 && graph.lastReport == "junk");
+            await Run(report with { N = ++n }, false);
+            await Run(report with { N = ++n, Account = b }, false);
+            await Run(report with { N = ++n, Key = "A-1-drafts", Source = "drafts" }, false);
+            await Run(report with { N = ++n, Mode = "invalid" }, false);
+            Verify(graph.reports == 1);
+            var correction = report with { N = ++n, Source = "junkemail", Destination = "inbox", Mode = "notJunk" };
+            Verify((await Run(correction)).GetProperty("destination").GetString() == "inbox");
+            Verify(graph.lastReport == "notJunk" && graph.reports == 2);
+            var fromSearch = report with { N = ++n, Key = "A-1-travel", Source = "travel" };
+            await Run(fromSearch);
+            var restoredReport = await Run(correction with { N = ++n, Key = fromSearch.Key, Destination = "travel", Mode = "restore" });
+            Verify(restoredReport.GetProperty("destination").GetString() == "travel" && graph.lastReport == "notJunk" && graph.reports == 4);
+            graph.reportDenied = true;
+            await Run(report with { N = ++n }, false);
+            graph.reportDenied = false;
+            graph.reportLost = true;
+            Verify((await Run(report with { N = ++n }, false)).GetProperty("code").GetString() == "report");
+            graph.reportLost = false;
+            Verify(graph.reports == 6 && graph.sends == 6 && graph.moves == 2);
 
             // Protected draft storage is scoped to sender, mode and immutable source.
             var imported = System.Text.Json.Nodes.JsonNode.Parse("""
@@ -276,6 +347,7 @@ internal static partial class Checks
             var filed = await Run(submitted);
             Verify(filed.GetProperty("archive").GetBoolean() && filed.GetProperty("moved").ValueKind == JsonValueKind.Null);
             Verify(graph.sends == atSend + 1 && graph.lastAction == "me/messages/A-1/replyAll" && graph.lastSend!.Contains("Signed by studio"));
+            Verify(SentHtml(JsonSerializer.Deserialize<JsonElement>(graph.lastSend!)).Contains("<br><br>Signed by studio"));
             Verify(shelf.Load("replyAll", "A-1") == null && shelf.Load("reply", "A-1") != null);
             await Run(submitted, false); Verify(graph.sends == atSend + 1);
             graph.failMove = false;
@@ -370,6 +442,8 @@ internal static partial class Checks
             checkImages.Add(new() { [checkImages.Remote[0]] = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB" });
             Verify(checkImages.Count == 1);
             checkImages.Add([]); Verify(checkImages.Count == 0 && !checkImages.Scene().Contains("iVBORw0K"));
+            await SyncChecks(temp);
+            await UploadChecks(temp);
             await ImageChecks(temp);
             await UpdateChecks(temp);
             var app = Guid.NewGuid();

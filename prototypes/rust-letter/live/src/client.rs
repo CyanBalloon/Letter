@@ -15,7 +15,9 @@ mod actions;
 mod compose;
 mod messages;
 mod reader;
+mod search;
 mod settings;
+mod sync;
 mod workspace;
 
 fn s<'a>(value: &'a Value, field: &str) -> &'a str {
@@ -77,6 +79,7 @@ fn message(v: &Value, idx: usize, heading: &str) -> Message {
         starred: flag(v, "flagged"),
         heading: heading.to_uppercase().into(),
         initials: s(v, "initials").into(),
+        ..Default::default()
     }
 }
 
@@ -94,6 +97,7 @@ fn index(arg: &str) -> usize {
 
 #[derive(Default)]
 struct Desk {
+    devices: sync::Devices,
     options: Value,
     trees: HashMap<String, Vec<Value>>,
     target: String,
@@ -105,6 +109,7 @@ struct Desk {
     failures: HashSet<String>,
     restore_editor: bool,
     dismissed_release: String,
+    pending_search: Option<(String, search::Criteria, String)>,
 }
 struct Advance {
     known: HashSet<String>,
@@ -115,6 +120,8 @@ struct Advance {
 struct Browse {
     depth: u64,
     filter: String,
+    criteria: search::Criteria,
+    previews: HashMap<String, String>,
     pins: HashSet<String>,
     pin_retry: HashMap<String, std::time::Instant>,
     seen: HashSet<String>,
@@ -145,6 +152,7 @@ struct Editor {
     local: Vec<Value>,
     target: Value,
     send_archive: bool,
+    stopping: bool,
     loading: bool,
     mailto: Value,
 }
@@ -241,12 +249,13 @@ impl Client {
     }
     fn scope(job: &Value) -> String {
         match s(job, "op") {
+            "searchPreview" => format!("preview-{}", s(job, "account")),
             "folders" => format!("folders-{}", s(job, "account")),
             "imageRule" => format!("imageRule-{}", s(job, "account")),
             "poll" | "list" | "more" => "page".into(),
             "read" | "pictures" | "progress" | "resetReader" => "reader".into(),
-            "update" | "move" => "change".into(),
-            "draft" | "discard" | "saveDraft" | "send" => "compose".into(),
+            "update" | "move" | "report" => "change".into(),
+            "draft" | "discard" | "saveDraft" | "send" | "uploadProgress" => "compose".into(),
             other => other.into(),
         }
     }
@@ -255,7 +264,11 @@ impl Client {
             job["account"] = json!(self.id);
         }
         if job.get("folder").is_none() {
-            job["folder"] = json!(self.folder);
+            job["folder"] = json!(if matches!(s(&job, "op"), "read" | "imageRule") {
+                self.active_folder()
+            } else {
+                &self.folder
+            });
         }
         let scope = Self::scope(&job);
         let seq = self.transport.issue(job);
@@ -297,6 +310,7 @@ impl Client {
                 | "shortcuts"
                 | "updates"
                 | "images"
+                | "device-sync"
         ));
         if panel != "link" {
             self.link.clear();
@@ -316,6 +330,7 @@ impl Client {
         self.ui.set_version(s(&value, "version").into());
         self.ui.set_demo(flag(&value, "demo"));
         self.desk.system_dark = flag(&value, "systemDark");
+        self.desk.devices = sync::Devices::default();
         self.desk.options = value["options"].take();
         self.accounts = take_list(&mut value, "accounts");
         self.desk
@@ -331,6 +346,7 @@ impl Client {
         self.apply_prefs();
         self.switch(id, folder);
         self.sync_others();
+        self.queue_preferences(true);
         if !s(&value, "updated").is_empty() {
             self.notice(s(&value, "updated"));
         }
@@ -343,6 +359,10 @@ impl Client {
         }
     }
     fn switch(&mut self, id: String, target: String) {
+        self.desk.pending_search = None;
+        self.open_account(id, target);
+    }
+    fn open_account(&mut self, id: String, target: String) {
         self.popup("");
         self.unselect();
         self.notice("");
@@ -484,6 +504,9 @@ impl Client {
                 self.request(json!({"op":"localUpdate"}));
             }
         }
+        if self.ticks.is_multiple_of(24) {
+            self.queue_preferences(true);
+        }
         let interval = if transport::in_tray() { 12 } else { 5 };
         if self.ticks.is_multiple_of(interval) && !self.ui.get_busy() && !self.search.running() {
             if !self.folder.is_empty() {
@@ -532,7 +555,12 @@ impl Client {
                 if self.items.is_empty() {
                     self.ui.set_placeholder("Unable to load mail".into());
                 }
-                self.ui.set_status("Sync paused".into());
+                if self.searching() {
+                    self.ui.set_status("Search failed".into());
+                    self.ui.set_placeholder(s(event, "message").into());
+                } else {
+                    self.ui.set_status("Sync paused".into());
+                }
                 self.browse.retry = if s(event, "code") == "pageExpired" {
                     "list"
                 } else {
@@ -555,7 +583,7 @@ impl Client {
                     self.ui.set_failed(true);
                 }
             }
-            "move" | "update" => {
+            "move" | "update" | "report" => {
                 self.ui.set_changing(false);
                 self.browse.change = Value::Null;
             }
@@ -594,6 +622,7 @@ impl Client {
                 self.local_save = false;
                 self.ui.set_filing(false);
                 self.ui.set_sending(false);
+                self.reset_upload();
                 self.ui.set_sending_archive(false);
                 self.writing.after.clear();
                 self.desk.restore_editor = false;
@@ -603,6 +632,7 @@ impl Client {
                 }
                 return;
             }
+            "imageRule" if self.ui.get_panel() == "image-menu" => self.popup(""),
             "imageRule" if matches!(self.ui.get_panel().as_str(), "images" | "privacy") => {
                 self.ui.set_error(error.into());
                 return;
@@ -625,6 +655,14 @@ impl Client {
         let op = s(&event, "op");
         let key = s(&event, "key");
         match op {
+            "syncSettings" => {
+                self.preferences_ready(account, &event, value);
+                return;
+            }
+            "searchPreview" => {
+                self.preview_ready(account, flag(&event, "ok"), &value);
+                return;
+            }
             "folders" | "imageRule" => {
                 if !self.accounts.iter().any(|a| s(a, "id") == account) {
                     return;
@@ -632,7 +670,8 @@ impl Client {
             }
             "boot" | "connect" | "disconnect" | "health" | "download" | "checkUpdate"
             | "stageUpdate" | "installUpdate" | "localUpdate" => {}
-            "attach" | "draft" | "loadDraft" | "saveDraft" | "send" | "discard" => {
+            "attach" | "draft" | "loadDraft" | "saveDraft" | "send" | "uploadProgress"
+            | "discard" => {
                 if self.writing.sender != account {
                     return;
                 }
@@ -642,20 +681,14 @@ impl Client {
         }
         if matches!(
             op,
-            "list"
-                | "more"
-                | "poll"
-                | "pins"
-                | "update"
-                | "move"
-                | "read"
-                | "pictures"
-                | "progress"
+            "list" | "more" | "poll" | "pins" | "update" | "move" | "report"
         ) && s(&event, "folder") != self.folder
         {
             return;
         }
-        if matches!(op, "read" | "pictures" | "progress") && key != self.selected {
+        if matches!(op, "read" | "pictures" | "progress")
+            && (key != self.selected || s(&event, "folder") != self.active_folder())
+        {
             return;
         }
         if !flag(&event, "ok") {
@@ -698,6 +731,7 @@ impl Client {
                     "Disconnected. Some local drafts could not be removed."
                 });
             }
+            "uploadProgress" => self.transfer_progress(&value),
             "attach" => {
                 self.ui.set_attaching(false);
                 self.ui.set_had_files(false);
@@ -733,7 +767,7 @@ impl Client {
             "pins" => self.pin_results(value),
             "read" if flag(&value, "moved") => self.moved_elsewhere(s(&value, "destination")),
             "read" | "progress" | "pictures" => self.display(value),
-            "update" | "move" => self.changed(op, key, value),
+            "update" | "move" | "report" => self.changed(op, key, value),
             "download" => {
                 self.download = false;
                 self.notice("Attachment saved.");

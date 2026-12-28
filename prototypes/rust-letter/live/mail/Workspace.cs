@@ -18,6 +18,7 @@ internal static class Workspace
     internal static JsonObject Defaults(Prefs p) => new()
     {
         ["theme"] = p.Dark ? "dark" : "light",
+        ["palette"] = "letter",
         ["size"] = 18,
         ["serif"] = false,
         ["markRead"] = false,
@@ -39,7 +40,7 @@ internal static class Workspace
         var options = Defaults(p);
         if (source == null) return options;
         var ids = accounts.Accounts.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var k in new[] { "theme", "size", "serif", "markRead", "showCounts", "privatePictures", "singleLine", "addresses", "layout", "listFraction" })
+        foreach (var k in new[] { "theme", "palette", "size", "serif", "markRead", "showCounts", "privatePictures", "singleLine", "addresses", "layout", "listFraction" })
         {
             if (hybridChoices && k is "theme" or "singleLine") continue;
             if (source[k] is JsonValue v) options[k] = v.DeepClone();
@@ -64,6 +65,7 @@ internal static class Workspace
     internal static void Remove(JsonObject settings, string account)
     {
         settings["accounts"]?.AsObject().Remove("id:" + account);
+        if ((string?)settings["syncAppearanceWith"]==account) settings.Remove("syncAppearanceWith");
         if ((string?)settings["last"]?["account"] == account) settings.Remove("last");
         if (settings["pins"] is JsonArray pins) for (int i = pins.Count - 1; i >= 0; i--) if ((string?)pins[i]?["account"] == account) pins.RemoveAt(i);
     }
@@ -81,16 +83,53 @@ internal sealed class DraftShelf(Vault vault, string account)
 {
     static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     readonly Vault data = new(Path.Combine(vault.Root, "Drafts", Hash(account)));
+    internal LocalAttachments Payloads { get; } = new(Path.Combine(vault.Root,"Drafts",Hash(account),"Files"));
     static string Key(string mode, string original) => Hash(mode + "\u0000" + (mode == "new" ? "" : original));
     string Legacy => "draft-" + Hash(account);
-    public Draft? Load(string mode, string original) => data.Load<Draft>(Key(mode, original));
+    Draft? Read(string name)
+    {
+        var draft = data.Load<Draft>(name);
+        return draft?.ProtectedFiles is { Length: >0 } files
+            ? draft with { Attachments=files,ProtectedFiles=null,HadFiles=false } : draft;
+    }
+    public Draft? Load(string mode, string original) => Read(Key(mode, original));
     public void Store(string mode, string original, Draft? draft)
     {
         if (mode is not ("new" or "reply" or "replyAll" or "forward")) throw new LetterException("Invalid draft mode.");
         if (mode != "new" && string.IsNullOrEmpty(original)) throw new LetterException("The original message is missing.");
         var name = Key(mode, original);
-        if (draft == null) File.Delete(Path.Combine(data.Root, name + ".bin"));
+        var previous = Read(name)?.Attachments ?? [];
+        if (draft == null)
+        {
+            if (Directory.Exists(data.Root)) File.Delete(Path.Combine(data.Root, name + ".bin"));
+        }
+        // Older clients understand HadFiles but cannot read chunked payloads.
+        // They must ask for reattachment instead of submitting empty files.
+        else if (draft.Attachments?.Any(file=>file.Local)==true)
+            data.Save(name,draft with { Attachments=null,ProtectedFiles=draft.Attachments,HadFiles=true });
         else data.Save(name, draft);
+        // Retire the previous bytes only after the new metadata is durable.
+        Release(previous.Where(f => f.Local && !(draft?.Attachments ?? []).Any(a => a.Id == f.Id)));
+    }
+    public void Release(IEnumerable<StoredUpload> candidates)
+    {
+        var local = candidates.Where(f=>f.Local).ToArray();
+        if (local.Length == 0) return;
+        try
+        {
+            var used = References();
+            foreach (var file in local) if (!used.Contains(file.Id)) Payloads.Remove(file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException or JsonException) { }
+    }
+    HashSet<string> References() => Files()
+        .SelectMany(path => Read(Path.GetFileNameWithoutExtension(path))?.Attachments ?? [])
+        .Where(file => file.Local).Select(file => file.Id).ToHashSet(StringComparer.Ordinal);
+    public void Sweep()
+    {
+        if (!Directory.Exists(Path.Combine(data.Root,"Files"))) return;
+        try { Payloads.Prune(References()); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException or JsonException) { }
     }
     IEnumerable<string> Files() => Directory.Exists(data.Root) ?
         Directory.EnumerateFiles(data.Root, "*.bin", SearchOption.TopDirectoryOnly)
@@ -100,7 +139,7 @@ internal sealed class DraftShelf(Vault vault, string account)
         var result = new List<object>();
         foreach (var path in Files().OrderByDescending(File.GetLastWriteTimeUtc))
         {
-            var draft = data.Load<Draft>(Path.GetFileNameWithoutExtension(path));
+            var draft = Read(Path.GetFileNameWithoutExtension(path));
             if (draft == null) continue;
             result.Add(new
             {
@@ -140,6 +179,7 @@ internal sealed class DraftShelf(Vault vault, string account)
     public void Clear()
     {
         foreach (var path in Files()) File.Delete(path);
+        Payloads.Prune([],all:true);
         RetireLegacy();
     }
 }

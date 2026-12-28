@@ -1,8 +1,12 @@
 //! The application belongs to the main thread. Each text document and its
-//! painter live entirely on a single worker. Only completed pixels cross back.
+//! painter live entirely on a single worker. Only owned data crosses back.
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::ffi::{CString, c_char, c_void};
 use std::ptr::NonNull;
+use std::sync::Arc;
+
+mod selection;
+pub use selection::{Selection, TextMap};
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +31,7 @@ pub struct Area {
 }
 pub struct Output {
     pub links: Vec<Area>,
+    pub text: Arc<TextMap>,
     pub pixels: SharedPixelBuffer<Rgba8Pixel>,
     pub size: Geometry,
     pub strip: Strip,
@@ -145,7 +150,7 @@ pub struct Renderer {
     root: CString,
     extended: bool,
     emoji: bool,
-    cached: Option<(u64, Document, Geometry)>,
+    cached: Option<(u64, Document, Geometry, Arc<TextMap>)>,
 }
 impl Renderer {
     pub fn new(root: CString, system: bool) -> Self {
@@ -203,9 +208,13 @@ impl Renderer {
         }
         // A long message keeps only its current Qt layout. Scrolling reuses it.
         // For short messages we can release the layout after the first paint.
-        let (doc, g) = match self.cached.take() {
-            Some((id, doc, g)) if id == job.layout_id => (doc, g),
-            _ => self.layout(job)?,
+        let (doc, g, text) = match self.cached.take() {
+            Some((id, doc, g, text)) if id == job.layout_id => (doc, g, text),
+            _ => {
+                let (doc, g) = self.layout(job)?;
+                let text = TextMap::extract(&doc);
+                (doc, g, text)
+            }
         };
         if g.width <= 0 || g.logical_height <= 0 {
             return None;
@@ -247,10 +256,11 @@ impl Renderer {
             a.x -= strip.left as f32;
         }
         if ok && (strip.height < g.logical_height || g.logical_width > job.width) {
-            self.cached = Some((job.layout_id, doc, g));
+            self.cached = Some((job.layout_id, doc, g, text.clone()));
         }
         ok.then_some(Output {
             links,
+            text,
             pixels,
             size: g,
             strip,

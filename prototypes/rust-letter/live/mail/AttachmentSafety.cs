@@ -4,7 +4,7 @@ namespace Letter;
 
 internal static class AttachmentSafety
 {
-    internal const int Limit = 32 * 1024 * 1024;
+    internal const int Limit = LocalAttachments.Limit;
     static readonly char[] Invalid = Path.GetInvalidFileNameChars();
     static readonly HashSet<string> Active = new(
         (".exe .com .scr .pif .cpl .msi .msp .mst .msix .appx .appinstaller .dll .sys .jar .hta .chm .lnk .url .scf " +
@@ -108,6 +108,13 @@ internal static class AttachmentSafety
 
     internal static async Task Save(string target, byte[] data, CancellationToken ct, Action<string>? inspect = null)
     {
+        using var stream = new MemoryStream(data,writable:false);
+        await Save(target,stream,data.Length,ct,inspect);
+    }
+
+    internal static async Task Save(string target, Stream data, long length, CancellationToken ct, Action<string>? inspect = null)
+    {
+        if (length is < 0 or > Limit) throw new LetterException("This attachment is too large to save here.");
         string path = Path.GetFullPath(target);
         string name = Path.GetFileName(path);
         if (name.Length == 0 || name != name.TrimEnd(' ', '.') || name.Any(MailSafety.Disguised) ||
@@ -126,14 +133,23 @@ internal static class AttachmentSafety
             {
                 created = true;
                 await File.WriteAllTextAsync(pending + Zone, Internet, ct);
-                await output.WriteAsync(data, ct);
+                long received=0;
+                byte[] buffer=new byte[81920];
+                int n;
+                while ((n=await data.ReadAsync(buffer,ct)) != 0)
+                {
+                    received+=n;
+                    if (received>length) throw new LetterException("The download did not match the expected size.");
+                    await output.WriteAsync(buffer.AsMemory(0,n),ct);
+                }
+                if (received!=length) throw new LetterException("That download was incomplete.");
             }
             ct.ThrowIfCancellationRequested();
             try
             {
                 await Inspect(pending, inspect);
                 var info = new FileInfo(pending);
-                if (!info.Exists || info.Length != data.Length || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                if (!info.Exists || info.Length != length || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
                     throw Blocked();
                 // Preserve a more restrictive Windows mark. Some policies or
                 // scanners remove the stream, so ensure at least Internet zone.

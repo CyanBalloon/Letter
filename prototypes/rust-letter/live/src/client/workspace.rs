@@ -1,4 +1,5 @@
 use super::*;
+use slint::Model;
 
 impl Client {
     pub(super) fn options(&self, id: &str) -> &Value {
@@ -55,6 +56,7 @@ impl Client {
             json!({"op":"prefs","dark":self.ui.global::<Theme>().get_night(),
             "compact":self.ui.get_compact(),"options":self.desk.options}),
         );
+        self.queue_preferences(false);
     }
     pub(super) fn apply_prefs(&self) {
         let p = &self.desk.options;
@@ -62,6 +64,10 @@ impl Client {
         self.ui
             .global::<Theme>()
             .set_night(theme == "dark" || (theme == "system" && self.desk.system_dark));
+        let colors = self.ui.global::<Theme>();
+        let palette = colors.get_schemes().iter()
+            .position(|scheme| scheme.key.as_str() == s(p, "palette")).unwrap_or_default();
+        colors.set_palette_index(palette as i32);
         self.ui.set_theme_choice(theme.into());
         self.ui.set_layout_choice(s(p, "layout").into());
         self.ui.set_compact(self.opt("singleLine"));
@@ -312,7 +318,13 @@ impl Client {
         self.ui.set_destinations(model(
             active
                 .iter()
-                .filter(|f| f.section || f.idx != index)
+                .filter(|f| {
+                    f.section
+                        || self
+                            .tree
+                            .get(f.idx as usize)
+                            .is_some_and(|folder| s(folder, "id") != self.active_folder())
+                })
                 .cloned(),
         ));
         self.ui.set_folder(index);

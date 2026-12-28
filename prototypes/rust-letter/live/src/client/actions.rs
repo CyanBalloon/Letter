@@ -45,6 +45,17 @@ impl Client {
             self.ui.set_overlay("".into());
             return;
         }
+        if matches!(self.ui.get_panel().as_str(), "image-menu" | "privacy") {
+            self.popup("");
+            if self.ui.get_quick() {
+                self.ui.invoke_start_quick();
+            }
+            return;
+        }
+        if self.ui.get_panel() == "search-options" {
+            self.ui.set_query(self.query.clone().into());
+            self.criteria_ui();
+        }
         if self.ui.get_signing() {
             self.request(json!({"op":"cancelLogin"}));
         }
@@ -108,6 +119,15 @@ impl Client {
         let (kind, arg) = command.split_once(':').unwrap_or((command, ""));
         let n = index(arg);
         let panel = self.ui.get_panel();
+        if kind == "stop-upload" && self.ui.get_can_stop_upload() {
+            if let Some(seq) = self.latest.get("compose").copied() {
+                self.writing.stopping = true;
+                self.ui.set_can_stop_upload(false);
+                self.ui.set_upload_status("Stopping upload…".into());
+                self.request(json!({"op":"cancelUpload","account":self.writing.sender,"key":seq.to_string()}));
+            }
+            return;
+        }
         if kind == "quit" {
             if self.close() {
                 let _ = slint::quit_event_loop();
@@ -130,7 +150,9 @@ impl Client {
             return;
         }
         if kind == "cancel-overlay" {
+            let link = self.ui.get_overlay() == "insert-link";
             self.ui.set_overlay("".into());
+            if link { self.ui.invoke_focus_editor(); }
             return;
         }
         if kind == "confirm" && self.ui.get_overlay() == "confirm" {
@@ -194,6 +216,7 @@ impl Client {
                     | "refresh"
                     | "undo"
                     | "privacy"
+                    | "image-menu"
                     | "load-images"
                     | "retry-images"
                     | "allow-images"
@@ -206,7 +229,13 @@ impl Client {
         if self.ui.get_changing()
             && matches!(
                 kind,
-                "go" | "account" | "search" | "find" | "confirm-disconnect" | "undo"
+                "go" | "account"
+                    | "apply-search"
+                    | "clear-search"
+                    | "with-files"
+                    | "search-tab"
+                    | "confirm-disconnect"
+                    | "undo"
             )
         {
             return;
@@ -243,6 +272,7 @@ impl Client {
                 self.notice("");
                 self.choose_folder(dest);
             }
+            "image-menu" if self.ui.get_ready() => self.popup(kind),
             "privacy" => {
                 self.popup(kind);
                 self.request(json!({"op":"health"}));
@@ -256,7 +286,7 @@ impl Client {
                             && (self.ui.get_images_missing()
                                 || !self.ui.get_image_alert().is_empty()))
                     && !self.ui.get_opening()
-                    && matches!(panel.as_str(), "" | "privacy") =>
+                    && matches!(panel.as_str(), "" | "privacy" | "image-menu") =>
             {
                 self.popup("");
                 let direct = kind == "load-images" && self.ui.get_image_route() == "vpn";
@@ -276,6 +306,10 @@ impl Client {
                     self.page("list");
                     self.request(json!({"op":"drafts"}));
                 }
+            }
+            "apply-search" | "search-options" | "search-scope" | "search-files"
+            | "clear-search" | "with-files" | "search-accounts" | "search-tab" => {
+                self.search_action(kind, arg)
             }
             "filter" => self.filter_by(arg),
             "more" => self.page("more"),
@@ -317,6 +351,9 @@ impl Client {
             "pin" => self.toggle_pin((!arg.is_empty()).then_some(n)),
             "read" | "star" | "archive" | "trash" => {
                 self.change(kind, (!arg.is_empty()).then_some(n), "")
+            }
+            "report-junk" if self.ui.get_ready() && self.ui.get_mail().can_report => {
+                self.change("report", None, "");
             }
             "undo" => self.undo(),
             "move-to" | "reply" | "replyAll" | "forward" | "quick" => {

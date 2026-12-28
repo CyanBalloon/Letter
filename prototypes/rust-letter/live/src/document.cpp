@@ -99,7 +99,50 @@ struct LaidOut {
     }
 };
 
+// Export caret stops from the exact layout used to paint the mail. Qt objects
+// stay on the rendering thread. Coordinates are logical, before viewport pan.
+struct CaretSpan { float start,stop; int end; };
+using LineSink=bool (*)(void*,const char16_t*,int,const CaretSpan*,int,float,float,bool);
 extern "C" {
+bool letter_text(LaidOut* layout,void* target,LineSink sink) noexcept {
+    if(!layout||!target||!sink)return false;
+    try {
+        const auto zoom=layout->page->zoom;
+        std::vector<CaretSpan> spans;
+        for(const auto& layer:layout->page->layers){
+            if(!layer.text)continue;
+            const auto& paragraph=*layer.text;
+            const auto text=paragraph.text();
+            for(int k=0;k<paragraph.lineCount();++k){
+                const auto line=paragraph.lineAt(k);
+                const int start=line.textStart(),end=start+line.textLength();
+                if(start==end)continue;
+                if(start<0||end>text.size()||end-start>32768)return false;
+                spans.clear();
+                const auto screenX=[&](qreal x){return float((layer.rect.x()+x)*zoom);};
+                auto a=line.cursorToX(start);
+                for(int i=start;i<end;){
+                    int next=i+1;
+                    while(next<end&&!paragraph.isValidCursorPosition(next))++next;
+                    const auto leading=line.cursorToX(next);
+                    auto b=leading;
+                    // At a bidi boundary the next leading caret can be on the
+                    // other side of an entire run. Keep the nearer trailing edge.
+                    auto trail=line.cursorToX(i,QTextLine::Trailing);
+                    if(qAbs(trail-a)<qAbs(b-a)&&trail!=a)b=trail;
+                    spans.push_back({screenX(a),screenX(b),next-start});
+                    i=next;
+                    a=leading;
+                }
+                const auto y=layer.rect.y()+line.y();
+                if(!sink(target,reinterpret_cast<const char16_t*>(text.utf16()+start),end-start,
+                         spans.data(),int(spans.size()),float(y*zoom),float((y+line.height())*zoom),k==0))return false;
+            }
+        }
+        return true;
+    } catch(...) {return false;}
+}
+
 int letter_links(LaidOut* layout,Area* out,int count,int top,int height) noexcept {
     int n=0;
     if(!layout||!out)return 0;

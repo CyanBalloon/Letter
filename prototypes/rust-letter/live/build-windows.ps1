@@ -76,6 +76,16 @@ try{
         Copy-Item -LiteralPath "$src\assets\$part" -Destination "$out\assets" -Recurse -Force
     }
     $extra=@{
+        bold='<path stroke-width="2.7" d="M7 4h6a4 4 0 0 1 0 8H7zm0 8h7a4 4 0 0 1 0 8H7z"/>'
+        italic='<path stroke-width="2" d="M11 4h9M4 20h9M15.5 4l-7 16"/>'
+        underline='<path stroke-width="2" d="M6.5 3v8a5.5 5.5 0 0 0 11 0V3M4 21h16"/>'
+        strike='<path d="M17.5 7C17 3 8 2 7 6.5c-.4 1.5.5 2.8 2.3 3.4m5.5 3.7c1.9.6 2.6 1.8 2.3 3.5C16.5 21 7 21 6.3 17M3 12h18"/>'
+        bullets='<path d="M9 5h12M9 12h12M9 19h12"/><path stroke-width="3" d="M3.5 5h.1M3.5 12h.1m-.1 7h.1"/>'
+        numbers='<path d="M10 6h11M10 12h11M10 18h11M3 4l1.5-1v6M3 9h3M2.5 15c1-3 5.5-1.5 3 1.7L2.5 20h4"/>'
+        hyperlink='<path d="m10 13 4-4M8 13l-2 2a4 4 0 0 0 6 6l4-4a4 4 0 0 0 0-6M16 11l2-2a4 4 0 0 0-6-6L8 7a4 4 0 0 0 0 6" transform="rotate(180 12 12)"/>'
+        unformat='<path d="M4 5h14M11 5v14m-4 0h6M3 3l18 18"/>'
+        undo='<path d="M8 4 3 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/>'
+        redo='<path d="m16 4 5 5-5 5m4-5H10a6 6 0 0 0 0 12h3"/>'
         flag='<path d="M5 21V4c5-5 9 4 15-1v11c-6 5-10-4-15 1"/>'
         pin='<path d="M9 5H7a1 1 0 0 1 0-2h10a1 1 0 0 1 0 2h-2v4l4 5v1H5v-1l4-5V5Zm3 10v6"/>'
         'star-fill'='<path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3L7 14.2 2 9.3l6.9-1Z"/>'
@@ -91,6 +101,9 @@ try{
         keyboard='<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.5M10 9h.5M14 9h.5M18 9h.5M6 12h.5M10 12h.5M14 12h.5M18 12h.5M8 15h8"/>'
         copy='<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>'
         shield='<path d="M12 2 20 5v6c0 5-3 9-8 11-5-2-8-6-8-11V5z"/><path d="m8.5 12 2.3 2.2 4.7-4.8"/>'
+        junk='<path d="M8 2h8l6 6v8l-6 6H8l-6-6V8Z M12 7v6m0 4h.01"/>'
+        'not-junk'='<path d="M8 2h8l6 6v8l-6 6H8l-6-6V8Z M8 12l3 3 5-6"/>'
+        picture='<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-4.5-4.5a2 2 0 0 0-3 0L4 20"/>'
         caution='<path d="M12 2 20 5v6c0 5-3 9-8 11-5-2-8-6-8-11V5z"/><path d="M12 7v5m0 3v.2"/>'
         clip='<path d="m20 11-8.7 8.7a6 6 0 1 1-8.5-8.5l8.4-8.4a4 4 0 0 1 5.7 5.7l-8.4 8.4a2 2 0 0 1-2.8-2.8l8.1-8.1" transform="translate(1.5 .5)"/>'
         down='<path d="m6 9 6 6 6-6"/>'

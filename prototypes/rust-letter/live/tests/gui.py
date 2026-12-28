@@ -2,24 +2,41 @@
 import argparse, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bench"))
-from windows_gui import Desktop, App, window, click
+from windows_gui import Desktop, App, window, click, post, check
 
 def test(executable, output, width, height, scale):
     assert (executable.parent / "mail" / "Hybrid.Tests.dll").is_file()
     os.environ.pop("LETTER_READONLY_UI", None)
     os.environ.pop("LETTER_TEST_SUBJECT", None)
     output.mkdir(exist_ok=True, parents=True)
-    for name in ("click","passed","pause-vpn"):
+    for name in ("click","passed","pause-vpn","menu"):
         (output/name).unlink(missing_ok=True)
     os.environ.update(LETTER_TEST_DIR=str(output),
         SLINT_SCALE_FACTOR=str(scale),LETTER_TEST_WIDTH=str(width),LETTER_TEST_HEIGHT=str(height))
     with Desktop() as desk, (output/"run.log").open("wb") as log, App(desk,executable,[],log) as app:
         clicked=False
+        menu_started=None
         while not app.exited(45):
             if not clicked and (output/"click").is_file():
                 h=window(desk,app,round(width*scale),round(height*scale))
                 click(h,round(336*scale),round(193*scale))
                 clicked=True
+            # The Windows popup runs its own modal loop. Target only our
+            # fixture window on the isolated desktop while the menu is up.
+            if clicked and (output/"menu").is_file():
+                command=(output/"menu").read_text()
+                if command=="done":
+                    menu_started=None
+                    (output/"menu").unlink()
+                elif command in ("copy","all"):
+                    menu_started=app.elapsed()
+                    (output/"menu").unlink()
+                    if app.exited(100): break
+                    for key in ([0x28] if command=="copy" else [0x28,0x28])+[0x0d]:
+                        check(post(h,0x100,key,1))
+                        check(post(h,0x101,key,0xc0000001))
+            if menu_started is not None and app.elapsed()-menu_started>10000:
+                raise TimeoutError("Fixture context menu did not finish")
             if app.elapsed()>70000: raise TimeoutError("UI test timed out")
         code=app.code()
     log=(output/"run.log").read_text(errors="replace").strip().splitlines()
@@ -37,5 +54,17 @@ if __name__=="__main__":
     p.add_argument("width",type=int,nargs="?",default=1440)
     p.add_argument("height",type=int,nargs="?",default=900)
     p.add_argument("scale",type=float,nargs="?",default=1)
+    p.add_argument("--features",action="store_true",help="Exercise cross-account search and compose features on a fresh mailbox")
+    p.add_argument("--reader",action="store_true",help="Check reader layout, image menu and junk reporting with synthetic messages")
+    p.add_argument("--selection",action="store_true",help="Check native text selection, clipboard routing and link gestures")
+    p.add_argument("--format",action="store_true",help="Check rich composing, recipient hints and appearance themes")
     a=p.parse_args()
+    os.environ.pop("LETTER_FEATURE_CHECK", None)
+    if a.features: os.environ["LETTER_FEATURE_CHECK"]="1"
+    os.environ.pop("LETTER_READER_CHECK", None)
+    if a.reader: os.environ["LETTER_READER_CHECK"]="1"
+    os.environ.pop("LETTER_SELECTION_CHECK", None)
+    if a.selection: os.environ["LETTER_SELECTION_CHECK"]="1"
+    os.environ.pop("LETTER_FORMAT_CHECK", None)
+    if a.format: os.environ["LETTER_FORMAT_CHECK"]="1"
     test(a.directory.resolve()/"Letter-Hybrid.exe",a.output.resolve(),a.width,a.height,a.scale)

@@ -25,7 +25,11 @@ internal record Page(Item[] Items, string? Next);
 internal record PinPage(Item[] Saved, Item[]? Outlook, string[] Missing, bool Partial);
 internal record Upload(string Name, string Type, string Data);
 internal record Outgoing(string Mode, string? Original, string Subject, string Text,
-    string[] To, string[] Cc, string[] Bcc, Upload[] Files);
+    string[] To, string[] Cc, string[] Bcc, Upload[] Files)
+{
+    // Set only by a native formatter. Do not accept raw HTML from an RPC caller.
+    [JsonIgnore] internal string? FormattedBody { get; init; }
+}
 internal record Moved(string Id, string Folder);
 internal record RpcRequest(int Id, string Method, JsonElement Args);
 

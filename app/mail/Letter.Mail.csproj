@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <SelfContained>false</SelfContained>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RootNamespace>Letter</RootNamespace>
+    <AssemblyName>Letter.Mail</AssemblyName>
+    <Version>0.3.12</Version>
+    <Product>Letter</Product>
+    <AssemblyTitle>Letter</AssemblyTitle>
+    <!-- Public verification key only. Source builds follow the same channel
+         as installed copies, even on machines without a signing key. -->
+    <LetterUpdateKey Condition="'$(LetterUpdateKey)' == ''">RUNTMSAAAAD5ehQvPq70baD1ctxsG7XaO7eukCZgb2aqHLUe/2I0TTMcSlJ3n8RiDfu7Ueuu0EP5WZlRdEkC99BT9gTAunEI</LetterUpdateKey>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../pictures/Shared/MailPictures.cs;../../pictures/ExpressVpn.cs;../../pictures/ImageDns.cs" Link="Shared/%(Filename)%(Extension)" />
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.94.0"/>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16"/>
+    <PackageReference Include="AngleSharp" Version="1.11.4"/>
+    <InternalsVisibleTo Include="Letter.Tests"/>
+    <AssemblyMetadata Include="LetterUpdateKey" Value="$(LetterUpdateKey)" Condition="'$(LetterUpdateKey)' != ''" />
+  </ItemGroup>
+</Project>

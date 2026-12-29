@@ -1,17 +1,16 @@
+# Local toolchains, outputs and test runs
 .tools/
-node_modules/
-dist/
-build/
 artifacts/
+target/
 **/obj/
 **/bin/
-*.user
-.env*
-.vs/
-test-results/
-playwright-report/
-*.tsbuildinfo
+__pycache__/
+*.pyc
 *.log
+*.user
+.vs/
+# Never track local credentials or packaged binaries
+.env*
 *.update
 *.previous
 *.exe
@@ -19,4 +18,10 @@ playwright-report/
 *.pfx
 *.pem
 *.bin
-LetterMail/
+# Local caches left behind by other tools
+node_modules/
+dist/
+build/
+test-results/
+playwright-report/
+*.tsbuildinfo

@@ -9,7 +9,7 @@
     <Product>Letter Images</Product>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Title>Letter Images</Title>
-    <ApplicationIcon Condition="Exists('../desktop/Letter.ico')">../desktop/Letter.ico</ApplicationIcon>
+    <ApplicationIcon>../assets/Letter.ico</ApplicationIcon>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <PublishTrimmed>true</PublishTrimmed>

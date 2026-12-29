@@ -4,13 +4,20 @@ The default branch, `master`, contains the active Windows x64 client. Start in [
 
 ## Install and update
 
-For a fresh install, download [Letter Hybrid 0.3.10 for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.10/Letter-Hybrid-Windows-x64.zip). Install the .NET 10 x64 runtime in its standard location. Extract the entire ZIP into a separate writable folder and run `Letter-Hybrid.exe`. Keep the original Letter and the separate VPN image helper outside this folder.
+For a fresh install, download [Letter Hybrid 0.3.11 for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.11/Letter-Hybrid-Windows-x64.zip). Install the .NET 10 x64 runtime in its standard location. Extract the entire ZIP into a separate writable folder and run `Letter-Hybrid.exe`. Keep the original Letter and the separate VPN image helper outside this folder.
 
-Open **Settings → Updates** to check the `hybrid` branch. Select **Download update** and then **Restart and update**. Your accounts and settings stay in your Windows profile. A signed Hybrid release appears here once its publisher updates the branch's [release notice](https://github.com/CyanBalloon/Letter/blob/hybrid/updates/Letter-Hybrid.latest.json). Source commits alone do not trigger an install.
+Open **Settings → Updates**. Select **Download update** and then **Restart and update**. Your accounts, settings and drafts stay in your Windows profile. Letter checks the [signed release notice on `master`](https://github.com/CyanBalloon/Letter/blob/master/updates/Letter-Hybrid.latest.json).
 
-**Upgrading from a build before 0.3.5** · Save [Letter-Hybrid.update](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.10/Letter-Hybrid.update) next to `Letter-Hybrid.exe` once. Click **Check for updates** and then **Restart and update**. Older builds without a verification key need the full ZIP instead.
+**Switching from `hybrid`** · Version 0.3.11 is the final update on that branch. Once installed, it switches future checks to `master` automatically. If you are catching up from an older version, check again after restarting to see any newer releases.
 
-## What’s new in Letter Hybrid 0.3.10
+**Upgrading from a build before 0.3.5** · Save [Letter-Hybrid.update](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.11/Letter-Hybrid.update) next to `Letter-Hybrid.exe` once. Click **Check for updates** and then **Restart and update**. Older builds without a verification key need the full ZIP instead.
+
+## What’s new in Letter Hybrid 0.3.11
+
+- Letter checks `master` for signed updates and shows the branch in **Settings → Updates**.
+- After a junk report, Letter refreshes the folder automatically if Outlook takes time to move the message.
+
+## Highlights from 0.3.10
 
 - **Compose and reply** with bold, italic, underline, strikethrough, lists and links. Drafts retain formatting, and outgoing messages preserve paragraph breaks and multiline signatures. Click **To** in a reply to add a recipient.
 - **Find mail** by sender, subject, date range or attachments. Search across accounts keeps the results separate. Press **Ctrl+Z** to undo a recent move, archive or deletion.
@@ -29,7 +36,7 @@ git clone https://github.com/CyanBalloon/Letter.git Letter-Hybrid
 Set-Location Letter-Hybrid
 ```
 
-For an existing clean clone, run `git fetch origin`, `git switch master` and `git pull --ff-only`. Use `master` for new commits and pull requests. Existing installations still read their signed update notice from `hybrid`.
+For an existing clean clone, run `git fetch origin`, `git switch master` and `git pull --ff-only`. Use `master` for new commits, pull requests and update notices. Keep `hybrid` at 0.3.11 for older installations.
 
 ## Build and run
 

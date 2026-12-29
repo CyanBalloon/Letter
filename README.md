@@ -2,7 +2,7 @@
 
 Letter Hybrid is a minimalist Windows mail client for Hotmail, Outlook.com and Microsoft 365. Each account has its own folders. Pin shortcuts to the folders you use most, write formatted replies, and archive messages in sync with Outlook.
 
-**[Download Letter Hybrid for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.10/Letter-Hybrid-Windows-x64.zip)** · [Release notes](https://github.com/CyanBalloon/Letter/releases/tag/hybrid-v0.3.10) · [User guide](prototypes/rust-letter/live/README.md)
+**[Download Letter Hybrid for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.11/Letter-Hybrid-Windows-x64.zip)** · [Release notes](https://github.com/CyanBalloon/Letter/releases/tag/hybrid-v0.3.11) · [User guide](prototypes/rust-letter/live/README.md)
 
 ## Get started
 
@@ -18,4 +18,6 @@ Use `master` for all new work. The active Windows client lives in [prototypes/ru
 
 [Build from source](HYBRID.md#build-and-run) · [Source map](HYBRID.md#where-to-edit) · [Tests and releases](prototypes/rust-letter/live/PARITY.md)
 
-The `hybrid` branch remains available for the [signed update feed](https://github.com/CyanBalloon/Letter/blob/hybrid/updates/Letter-Hybrid.latest.json) used by existing installations. Development of the original Letter client has ended. Its [archived guide](CLASSIC.md) is available for existing users.
+Letter checks [signed updates on `master`](https://github.com/CyanBalloon/Letter/blob/master/updates/Letter-Hybrid.latest.json). Older installations can still get 0.3.11 from `hybrid`. Installing it switches future checks to `master` automatically.
+
+Development of the original Letter client has ended. Its [archived guide](CLASSIC.md) is available for existing users.

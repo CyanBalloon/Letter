@@ -74,9 +74,11 @@ The managed and native layout tests run without desktop interaction, account acc
 
 ### Preparing future releases
 
-Develop and tag releases on `master`. The updater reads only `updates/Letter-Hybrid.latest.json` on `refs/heads/hybrid`. Each signed notice names a version whose package lives under `hybrid-v<version>`. The repository's default release stays available to classic Letter. Publish the verified notice to both branches in one atomic push so existing installations can find each release.
+Develop and tag releases on `master`. Since 0.3.11, Letter reads `updates/Letter-Hybrid.latest.json` only from `refs/heads/master`. Each signed notice names a version whose package lives under `hybrid-v<version>`. The repository's default release stays available to classic Letter.
 
-1. Increase the three-part version in the mail project, Cargo manifest, Cargo lockfile, notices and user guide. Update the download and release links in `README.md` and `HYBRID.md` at the repository root. Test, commit and push the source on `master`.
+Keep `hybrid` at its final 0.3.11 notice and retain the `hybrid-v0.3.11` assets. Older installations need that release to switch to `master`. Publish all future notices only to `master`.
+
+1. Increase the three-part version in the mail project, Cargo manifest, Cargo lockfile, notices and user guide. Test, commit and push the source on `master`.
 2. On the signing PC, start in this directory with a clean checkout. Use a new output folder. `package-update.ps1` requires the Windows CNG signing key `Letter.Release.1` to match the public key in the staged build. It writes only local files. The portable ZIP is identical to the signed payload.
 
 ```powershell
@@ -98,9 +100,10 @@ gh release create "hybrid-v$version" --target $commit --prerelease --latest=fals
 if ($LASTEXITCODE) { throw 'Publication failed. Keep the previous feed.' }
 Invoke-WebRequest "https://github.com/CyanBalloon/Letter/releases/download/hybrid-v$version/Letter-Hybrid.update" -OutFile "$out/check.update" -ErrorAction Stop
 if ((Get-FileHash "$out/check.update").Hash -ne (Get-FileHash "$out/release/Letter-Hybrid.update").Hash) { throw 'Downloaded package differs.' }
+# Update the download and release links in the root README.md and HYBRID.md before committing.
 Copy-Item -LiteralPath "$out/release/Letter-Hybrid.latest.json" -Destination "$repo/updates/Letter-Hybrid.latest.json" -ErrorAction Stop
-git -C $repo commit -m "Publish Hybrid $version update notice" -- updates/Letter-Hybrid.latest.json
-if ($LASTEXITCODE -eq 0) { git push --atomic origin HEAD:refs/heads/master HEAD:refs/heads/hybrid }
+git -C $repo commit -m "Publish Hybrid $version update notice" -- updates/Letter-Hybrid.latest.json README.md HYBRID.md
+if ($LASTEXITCODE -eq 0) { git push origin HEAD:refs/heads/master }
 ```
 
 The installer validates the release identity, signature, version, digest, extraction limits and paths before staging. It waits for explicit restart and for the original process to exit. A short-lived copy of the managed library performs the swap. The previous directory stays beside the updated version for rollback. The profile is outside that directory.

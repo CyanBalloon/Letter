@@ -113,8 +113,8 @@ internal static class HybridPackage
 internal sealed class HybridUpdates(HttpClient client, string directory, string cache, Version installed, string key)
 {
     // The repository's "latest" release belongs to classic Letter. Only the
-    // signed notice on refs/heads/hybrid can select a network update here.
-    static readonly Uri Feed = new("https://raw.githubusercontent.com/CyanBalloon/Letter/refs/heads/hybrid/updates/" + HybridPackage.Announcement);
+    // signed notice on refs/heads/master can select a network update here.
+    static readonly Uri Feed = new("https://raw.githubusercontent.com/CyanBalloon/Letter/refs/heads/master/updates/" + HybridPackage.Announcement);
     const string Packages = "https://github.com/CyanBalloon/Letter/releases/download/hybrid-v";
     readonly SemaphoreSlim gate = new(1, 1);
     static readonly HttpClient PublicClient = new(new SocketsHttpHandler
@@ -165,12 +165,12 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
                     var release = HybridPackage.Verify(buffer.ToArray(), key);
                     remote = Version.Parse(release.Version) > installed ? release : null;
                 }
-                else issue ??= "The hybrid branch has no published update notice. Try again later.";
+                else issue ??= "The master branch has no published update notice. Try again later.";
             }
-            catch (LetterException) { issue = "The update notice on the hybrid branch could not be verified."; }
+            catch (LetterException) { issue = "The update notice on the master branch could not be verified."; }
             catch (Exception e) when (e is IOException or OperationCanceledException or HttpRequestException)
             {
-                issue = "Could not reach the hybrid release feed. Check your connection and try again.";
+                issue = "Could not reach the Letter Hybrid release feed. Check your connection and try again.";
             }
         }
         return Status(online, issue);

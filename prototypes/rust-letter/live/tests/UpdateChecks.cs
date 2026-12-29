@@ -10,7 +10,7 @@ internal static partial class Checks
     {
         public int calls;
         public bool offline, redirect, replace, missing, corrupt;
-        const string Feed = "https://raw.githubusercontent.com/CyanBalloon/Letter/refs/heads/hybrid/updates/Letter-Hybrid.latest.json";
+        const string Feed = "https://raw.githubusercontent.com/CyanBalloon/Letter/refs/heads/master/updates/Letter-Hybrid.latest.json";
         const string Package = "https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.4.0/Letter-Hybrid.update";
         const string Asset = "https://release-assets.githubusercontent.com/example/package";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
@@ -23,7 +23,7 @@ internal static partial class Checks
             if (missing) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             if (redirect || url == Package)
             {
-                var location = !redirect ? Asset : url == Feed ? Feed.Replace("/hybrid/", "/main/") : "https://outside.example.invalid/untrusted";
+                var location = !redirect ? Asset : url == Feed ? Feed.Replace("/master/", "/hybrid/") : "https://outside.example.invalid/untrusted";
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri(location) } });
             }
             byte[] data = url == Feed ? (corrupt ? [0] : notice) : replace ? [0, 1, 2, 3] : package;
@@ -108,12 +108,17 @@ internal static partial class Checks
         var invalid = await manager.Execute("checkUpdate", "", default);
         Verify(invalid.Version == "" && invalid.Text.Contains("could not be verified"));
         handler.corrupt = false;
+        // A new client must never follow a feed redirect back to the retired branch.
         handler.redirect = true;
+        int beforeRedirect = handler.calls;
         var redirected = await manager.Execute("checkUpdate", "", default);
-        Verify(redirected.Version == "" && redirected.Text.Contains("connection"));
+        Verify(handler.calls == beforeRedirect + 1 && redirected.Version == "" && redirected.Text.Contains("connection"));
         handler.redirect = false;
         var latest = await new HybridUpdates(http, root, cache, new(0, 4, 0), key).Execute("checkUpdate", "", default);
         Verify(latest.Version == "" && latest.Text.Contains("up to date"));
+        // A client that just migrated may briefly see a cached, older notice on master.
+        var ahead = await new HybridUpdates(http, root, cache, new(0, 4, 1), key).Execute("checkUpdate", "", default);
+        Verify(ahead.Version == "" && !ahead.Ready && ahead.Text.Contains("up to date"));
         Verify((await manager.Execute("checkUpdate", "", default)).Version == "0.4.0");
         handler.redirect = true;
         try { await manager.Execute("stageUpdate", "0.4.0", default); Verify(false); } catch (LetterException e) { Verify(e.Code == "update"); }

@@ -465,7 +465,7 @@ impl Client {
         self.last_update_check = Some(std::time::Instant::now());
         self.ui.set_update_checking(true);
         self.ui
-            .set_update_text("Checking the hybrid branch…".into());
+            .set_update_text("Checking the master branch…".into());
         self.request(json!({"op":"checkUpdate","key":trigger}));
     }
     pub fn tick(&mut self) {

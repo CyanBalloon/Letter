@@ -74,10 +74,17 @@ HICON trayIcon=nullptr;
 tray_callback toSlint=nullptr;
 bool installed=false, maximized=false, testing=false;
 UINT taskbarCreated=0;
-UINT openLetter(){static UINT value=RegisterWindowMessageW(L"Letter.Hybrid.Restore.v2");return value;}
+constexpr wchar_t restoreKey[]=L"Letter.Hybrid.Restore.v2";
+UINT openLetter(){static UINT value=RegisterWindowMessageW(restoreKey);return value;}
+// The retired app also uses the caption "Letter". Only restore our own window.
+BOOL CALLBACK findInstance(HWND h,LPARAM result){
+    if(!GetPropW(h,restoreKey))return TRUE;
+    *reinterpret_cast<HWND*>(result)=h;
+    return FALSE;
+}
 BOOL CALLBACK windowSearch(HWND h,LPARAM result){
     wchar_t title[80]{};
-    if(!GetWindow(h,GW_OWNER)&&GetWindowTextW(h,title,80)>0&&wcscmp(title,L"Letter Hybrid")==0){
+    if(!GetWindow(h,GW_OWNER)&&GetWindowTextW(h,title,80)>0&&wcscmp(title,L"Letter")==0){
         *reinterpret_cast<HWND*>(result)=h;
         return FALSE;
     }
@@ -92,7 +99,7 @@ bool setIcon(DWORD operation){
     icon.uFlags=NIF_MESSAGE|NIF_TIP|NIF_ICON;
     icon.hIcon=trayIcon;
     icon.uCallbackMessage=trayNotification;
-    wcscpy_s(icon.szTip,L"Letter Hybrid");
+    wcscpy_s(icon.szTip,L"Letter");
     return Shell_NotifyIconW(operation,&icon)!=FALSE;
 }
 void restore(){
@@ -117,11 +124,11 @@ void menu(){
     if(!GetCursorPos(&at))return;
     auto h=CreatePopupMenu();
     if(!h)return;
-    AppendMenuW(h,MF_STRING,1,L"Open Letter Hybrid");
+    AppendMenuW(h,MF_STRING,1,L"Open Letter");
     AppendMenuW(h,MF_STRING,2,L"Compose");
     AppendMenuW(h,MF_STRING,3,L"Refresh");
     AppendMenuW(h,MF_SEPARATOR,0,nullptr);
-    AppendMenuW(h,MF_STRING,4,L"Quit Letter Hybrid");
+    AppendMenuW(h,MF_STRING,4,L"Quit Letter");
     SetMenuDefaultItem(h,1,FALSE);
     SetForegroundWindow(mainWindow);
     int selected=TrackPopupMenuEx(h,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON|TPM_BOTTOMALIGN,at.x,at.y,mainWindow,nullptr);
@@ -136,6 +143,7 @@ LRESULT CALLBACK trayProcedure(HWND h,UINT msg,WPARAM param,LPARAM detail,UINT_P
         return 0;
     }
     if(msg==WM_NCDESTROY){
+        RemovePropW(h,restoreKey);
         if(installed)setIcon(NIM_DELETE);
         installed=false;mainWindow=nullptr;
         RemoveWindowSubclass(h,trayProcedure,id);
@@ -176,6 +184,7 @@ extern "C" bool letter_tray(tray_callback callback,bool hidden,bool simulate) no
     if(!trayIcon)trayIcon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1));
     if(!trayIcon)trayIcon=LoadIconW(nullptr,MAKEINTRESOURCEW(32512));
     if(!SetWindowSubclass(h,trayProcedure,trayId,0))return false;
+    SetPropW(h,restoreKey,h);
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     mainWindow=h;toSlint=callback;
     installed=setIcon(NIM_ADD);
@@ -189,6 +198,7 @@ extern "C" void letter_release_tray() noexcept {
     if(!mainWindow)return;
     if(installed)setIcon(NIM_DELETE);
     installed=false;
+    RemovePropW(mainWindow,restoreKey);
     RemoveWindowSubclass(mainWindow,trayProcedure,trayId);
     mainWindow=nullptr;toSlint=nullptr;
 }
@@ -209,7 +219,10 @@ extern "C" int letter_instance() noexcept {
     instance=CreateMutexW(nullptr,FALSE,L"Local\\Letter.Hybrid.Live.Inbox.v2");
     if(!instance)return -1;
     if(GetLastError()!=ERROR_ALREADY_EXISTS)return 1;
-    auto window=FindWindowW(nullptr,L"Letter Hybrid");
+    HWND window=nullptr;
+    EnumWindows(findInstance,reinterpret_cast<LPARAM>(&window));
+    // Older releases have the same single-instance mutex but no window marker.
+    if(!window)window=FindWindowW(nullptr,L"Letter Hybrid");
     if(window){
         DWORD owner=0;
         GetWindowThreadProcessId(window,&owner);

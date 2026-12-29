@@ -12,7 +12,7 @@ $src=[IO.Path]::GetFullPath("$here\..")
 $repo=[IO.Path]::GetFullPath("$here\..\..\..")
 $sdk="$repo\.tools\rust-letter"
 if(!$OutputDirectory){
-    $OutputDirectory=if($Fixtures){"$repo\artifacts\hybrid-parity\qa"}else{"$repo\artifacts\hybrid-parity\app"}
+    $OutputDirectory=if($Fixtures){"$repo\artifacts\letter\qa"}else{"$repo\artifacts\letter\app"}
 }
 $out=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath "$sdk\rust\bin\cargo.exe"){
@@ -44,6 +44,10 @@ $hostVersion=Get-ChildItem -LiteralPath $pack -Directory|Where-Object Name -Like
 if(!$hostVersion){throw '.NET 10 x64 SDK is required.'}
 $env:DOTNET_NATIVE_HEADERS="$($hostVersion.FullName)\runtimes\win-x64\native"
 $target=if($env:CARGO_TARGET_DIR){$env:CARGO_TARGET_DIR}else{"$here\target"}
+if((Test-Path -LiteralPath "$out\Letter-Hybrid.exe") -or
+   ((Test-Path -LiteralPath "$out\Letter.exe") -and !(Test-Path -LiteralPath "$out\mail\Letter.Hybrid.Mail.dll"))){
+    throw 'Choose a new output folder to keep older installations separate.'
+}
 if($Fixtures -and (Test-Path -LiteralPath "$out\mail\Letter.Hybrid.Mail.runtimeconfig.json") -and !(Test-Path -LiteralPath "$out\mail\Hybrid.Tests.dll")){throw 'Use a separate directory for test builds.'}
 if(!$Fixtures -and (Test-Path -LiteralPath "$out\mail\Hybrid.Tests.dll")){throw 'Use a separate directory for production builds.'}
 $project=if($Fixtures){"$here\tests\Hybrid.Tests.csproj"}else{"$here\mail\Letter.Hybrid.Mail.csproj"}
@@ -67,7 +71,7 @@ try{
     $publish=@('publish',$project,'--no-restore','-c','Release','--no-self-contained','-o',"$out\mail",'-v:q')
     & $dotnet @publish
     if($LASTEXITCODE){throw 'Publish failed.'}
-    Copy-Item -LiteralPath "$target\release\letter-live.exe" -Destination "$out\Letter-Hybrid.exe" -Force
+    Copy-Item -LiteralPath "$target\release\letter-live.exe" -Destination "$out\Letter.exe" -Force
     Copy-Item -LiteralPath "$env:DOTNET_NATIVE_HEADERS\nethost.dll","$qtbin\Qt6Gui.dll","$qtbin\Qt6Core.dll" -Destination $out -Force
     Copy-Item -LiteralPath "$plugins\platforms\qwindows.dll" -Destination "$out\platforms" -Force
     Copy-Item -LiteralPath "$plugins\imageformats\qgif.dll","$plugins\imageformats\qjpeg.dll" -Destination "$out\imageformats" -Force
@@ -134,7 +138,7 @@ try{
     if($WithImageWorker){
         # Build separately. Never replace the installed helper or alter its VPN rule.
         $workerProject="$repo\pictures\Letter.Images.csproj"
-        $workerOut="$repo\artifacts\hybrid-parity\image-worker"
+        $workerOut="$repo\artifacts\letter\image-worker"
         if(!$Offline){
             & $dotnet restore $workerProject --locked-mode
             if($LASTEXITCODE){throw 'Image worker restore failed.'}

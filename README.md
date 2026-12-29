@@ -1,12 +1,12 @@
-# Letter Hybrid
+# Letter
 
-Letter Hybrid is a minimalist Windows mail client for Hotmail, Outlook.com and Microsoft 365. Each account has its own folders. Pin shortcuts to the folders you use most, write formatted replies, and archive messages in sync with Outlook.
+Letter is a minimalist Windows mail client for Hotmail, Outlook.com and Microsoft 365. Each account has its own folders. Pin shortcuts to the folders you use most, write formatted replies, and archive messages in sync with Outlook.
 
-**[Download Letter Hybrid for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.11/Letter-Hybrid-Windows-x64.zip)** · [Release notes](https://github.com/CyanBalloon/Letter/releases/tag/hybrid-v0.3.11) · [User guide](prototypes/rust-letter/live/README.md)
+**[Download Letter for Windows x64](https://github.com/CyanBalloon/Letter/releases/download/hybrid-v0.3.11/Letter-Hybrid-Windows-x64.zip)** · [Release notes](https://github.com/CyanBalloon/Letter/releases/tag/hybrid-v0.3.11) · [User guide](prototypes/rust-letter/live/README.md)
 
 ## Get started
 
-1. Install the .NET 10 x64 runtime. Extract the entire ZIP into a writable folder and run **Letter-Hybrid.exe**.
+1. Install the .NET 10 x64 runtime. Extract the entire ZIP into a writable folder and run **Letter.exe**. The published 0.3.11 ZIP still uses **Letter-Hybrid.exe**.
 2. Try the offline sample mailboxes or open **Settings → Accounts** to sign in. If prompted for a client ID, see [Microsoft Entra setup](ENTRA.md).
 3. For future versions, open **Settings → Updates**, select **Download update**, then **Restart and update**.
 
@@ -20,4 +20,4 @@ Use `master` for all new work. The active Windows client lives in [prototypes/ru
 
 Letter checks [signed updates on `master`](https://github.com/CyanBalloon/Letter/blob/master/updates/Letter-Hybrid.latest.json). Older installations can still get 0.3.11 from `hybrid`. Installing it switches future checks to `master` automatically.
 
-Development of the original Letter client has ended. Its [archived guide](CLASSIC.md) is available for existing users.
+Development of Letter Classic has ended. Its [archived guide](CLASSIC.md) is available for existing users.

@@ -67,4 +67,4 @@ if __name__=="__main__":
     if a.selection: os.environ["LETTER_SELECTION_CHECK"]="1"
     os.environ.pop("LETTER_FORMAT_CHECK", None)
     if a.format: os.environ["LETTER_FORMAT_CHECK"]="1"
-    test(a.directory.resolve()/"Letter-Hybrid.exe",a.output.resolve(),a.width,a.height,a.scale)
+    test(a.directory.resolve()/"Letter.exe",a.output.resolve(),a.width,a.height,a.scale)

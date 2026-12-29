@@ -248,7 +248,7 @@ export component LetterWindow inherits Window {
     private property<length> list-w:root.split ? round(max(root.lower,min(root.upper,root.list-fraction>0 ? root.content-w * root.list-fraction : root.compact ? root.content-w * 0.423 : root.content-w * 0.345))/1px) * 1px : root.content-w;
     public function resize-list(n:length){root.list-fraction=max(root.lower,min(root.upper,n))/root.content-w;}
     changed small-screen=>{if(!self.small-screen){self.drawer=false;}}
-    title:"Letter Hybrid";
+    title:"Letter";
     preferred-width:1440px;preferred-height:900px;min-width:680px;min-height:576px;
     background:Theme.paper;default-font-family:"Letter Sans";
     public function reset-reader(){reader.content-y=0px;root.pan=0;}
@@ -714,7 +714,7 @@ export component LetterWindow inherits Window {
         ScrollRail{x:parent.width - 10px;y:boxes.y;height:boxes.height;extent:boxes.content-height;offset<=>boxes.content-y;}
         Rule{x:16px;y:parent.height - parent.foot + 3px;width:parent.width - 32px;}
         if root.show-update:Rectangle {x:12px;y:parent.height - 148px;width:parent.width - 24px;height:32px;
-            Button{x:0;y:0;width:parent.width - 34px;height:32px;text:root.ready-update?"Update ready":"Update available";command:"updates";hint:"Open Hybrid update settings";quiet:true;}
+            Button{x:0;y:0;width:parent.width - 34px;height:32px;text:root.ready-update?"Update ready":"Update available";command:"updates";hint:"Open update settings";quiet:true;}
             Tool{x:parent.width - 34px;y:0;height:32px;glyph:"close";command:"hide-update";hint:"Dismiss update";size:14px;}
         }
         Rectangle{x:11px;y:parent.height - 108px;width:parent.width - 22px;height:31px;border-radius:7px;background:privacy-click.has-hover?Theme.hover:transparent;
@@ -796,7 +796,7 @@ export component LetterWindow inherits Window {
         Label {x:26px;y:17px;width:parent.width - 65px;height:44px;text:"Disconnect this account?";font-family:"Letter Serif";font-size:26px;}
         Selectable {x:26px;y:67px;width:parent.width - 52px;height:24px;text:root.disconnect-email;font-family:"Letter Medium";}
         Selectable {x:26px;y:92px;width:parent.width - 52px;height:88px;lines:0;ink:root.error!="" ? Theme.warn : Theme.dim;
-            text:root.error!="" ? root.error : "This removes the account and its local drafts from Letter Hybrid. The mailbox at Microsoft and your original Letter installation are unaffected.";}
+            text:root.error!="" ? root.error : "This removes the account and its local drafts from Letter. Your mailbox at Microsoft stays intact.";}
         Button {x:26px;y:parent.height - 62px;text:"Cancel";command:"cancel";hint:self.text + " (Esc)";enabled:!root.deleting;}
         Button {x:parent.width - self.width - 26px;y:parent.height - 62px;text:"Disconnect";command:"confirm-disconnect";hint:"Disconnect this account from Letter on this computer";enabled:!root.deleting;}
     }
@@ -1043,7 +1043,7 @@ export component LetterWindow inherits Window {
     if root.overlay=="confirm":PopupCard{
         width:442px;height:188px;
         Label{x:24px;y:20px;width:parent.width - 48px;height:42px;font-family:"Letter Serif";font-size:24px;text:root.confirm-mode=="subject"?"Send without a subject?":root.confirm-mode=="signature"?"Delete this signature?":"Discard this draft?";}
-        Selectable{x:24px;y:62px;width:parent.width - 48px;height:42px;lines:0;ink:Theme.dim;font-size:13px;text:root.confirm-mode=="subject"?"This message has no subject line.":"This removes the saved copy from Letter Hybrid.";}
+        Selectable{x:24px;y:62px;width:parent.width - 48px;height:42px;lines:0;ink:Theme.dim;font-size:13px;text:root.confirm-mode=="subject"?"This message has no subject line.":"This removes the saved copy from Letter.";}
         Button{x:23px;y:123px;text:root.confirm-mode=="draft"?"Keep writing":"Cancel";quiet:true;command:"cancel-overlay";hint:self.text + " (Esc)";}
         Button{x:parent.width - 158px;y:123px;width:134px;text:root.confirm-mode=="subject"?"Send anyway":root.confirm-mode=="signature"?"Delete":"Discard";command:"confirm";hint:root.confirm-mode=="subject"?"Send without a subject":root.confirm-mode=="signature"?"Delete this signature":"Discard this local draft";primary:true;}
     }

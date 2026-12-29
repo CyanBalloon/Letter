@@ -13,7 +13,7 @@ os.environ["LETTER_READONLY_UI"]="1"
 os.environ["SLINT_SCALE_FACTOR"]="1"
 dest=folder.parent/"build"/"readonly.log"
 dest.parent.mkdir(parents=True, exist_ok=True)
-with Desktop() as desk, dest.open("wb") as log, App(desk,folder/"Letter-Hybrid.exe",[],log) as app:
+with Desktop() as desk, dest.open("wb") as log, App(desk,folder/"Letter.exe",[],log) as app:
     if not app.exited(71000): raise RuntimeError("Read-only validation timeout")
     code=app.code()
 report=dest.read_text(errors="replace")

@@ -493,7 +493,7 @@ impl Client {
             && !self.ui.get_update_checking()
             && !self.ui.get_ready_update()
         {
-            // Hybrid can stay in the tray for days. Keep the minute poll
+            // Letter can stay in the tray for days. Keep the minute poll
             // local except when another background check is due.
             if self
                 .last_update_check
@@ -732,7 +732,7 @@ impl Client {
                 self.boot(value["profile"].take());
                 self.prefs();
                 self.notice(if flag(&value, "cleared") {
-                    "Account disconnected from Letter Hybrid."
+                    "Account disconnected from Letter."
                 } else {
                     "Disconnected. Some local drafts could not be removed."
                 });

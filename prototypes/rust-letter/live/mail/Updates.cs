@@ -7,21 +7,23 @@ using System.Text.RegularExpressions;
 
 namespace Letter;
 
-// The hybrid ships a native executable, Qt runtime and an in-process mail
-// assembly. A Letter.exe release is never a valid replacement for this tree.
+// Preserve the signed update format used by existing installations.
+// Letter.exe from the classic client is never valid in this package.
 internal sealed record HybridRelease(string Product, string Version, string Notes, string Sha256);
 internal sealed record UpdateInfo(string Text, string Version = "", bool Ready = false, bool Restart = false);
 
 internal static class HybridPackage
 {
+    // Old installers require this exact executable name inside the signed archive.
+    internal const string PayloadEntry = "Letter-Hybrid.exe";
     internal const string Product = "Letter-Hybrid.Windows.x64.v1";
     internal const string Package = "Letter-Hybrid.update";
     internal const string Announcement = "Letter-Hybrid.latest.json";
     internal const int Max = 160 * 1024 * 1024;
-    internal const string Invalid = "This package could not be verified for Letter Hybrid. Check for a fresh release.";
+    internal const string Invalid = "This package could not be verified for Letter. Check for a fresh release.";
     internal static LetterException Reject() => new(Invalid, "update");
     static readonly string[] Essential = [
-        "Letter-Hybrid.exe","Qt6Core.dll","Qt6Gui.dll","nethost.dll","qt.conf",
+        PayloadEntry,"Qt6Core.dll","Qt6Gui.dll","nethost.dll","qt.conf",
         "platforms/qwindows.dll","mail/Letter.Hybrid.Mail.dll","mail/Letter.Hybrid.Mail.runtimeconfig.json",
         "mail/Letter.Hybrid.Mail.deps.json","assets/fonts/inter-400.ttf"
     ];
@@ -135,7 +137,7 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
     UpdateInfo Status(bool online, string? problem)
     {
         var offer = remote != null && (ready == null || Version.Parse(remote.Version) > Version.Parse(ready.Version)) ? remote : ready;
-        if (offer == null) return new(problem ?? (online ? "Letter Hybrid is up to date." : "No update is ready to install."));
+        if (offer == null) return new(problem ?? (online ? "Letter is up to date." : "No update is ready to install."));
         var chosen = offer == ready;
         string label = chosen ? "Verified and ready to install. Restart when convenient." : "A signed update is available.";
         return new(string.Join("\n\n", new[] { problem, label, offer.Notes }.Where(x => !string.IsNullOrWhiteSpace(x))), offer.Version, chosen);
@@ -170,7 +172,7 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
             catch (LetterException) { issue = "The update notice on the master branch could not be verified."; }
             catch (Exception e) when (e is IOException or OperationCanceledException or HttpRequestException)
             {
-                issue = "Could not reach the Letter Hybrid release feed. Check your connection and try again.";
+                issue = "Could not reach the Letter release feed. Check your connection and try again.";
             }
         }
         return Status(online, issue);
@@ -178,7 +180,7 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
     async Task<UpdateInfo> Stage(string requested, CancellationToken ct)
     {
         var offer = remote;
-        if (offer == null || offer.Version != requested) throw new LetterException("Check for a current hybrid release first.", "update");
+        if (offer == null || offer.Version != requested) throw new LetterException("Check for a newer version of Letter first.", "update");
         Directory.CreateDirectory(cache);
         var temp = Path.Combine(cache, Guid.NewGuid().ToString("N") + ".partial");
         try
@@ -187,7 +189,7 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
             {
                 var package = new Uri($"{Packages}{offer.Version}/{HybridPackage.Package}");
                 if (!await Fetch(package, stream, HybridPackage.Max, 180, ct))
-                    throw new LetterException("The hybrid package has not been published yet.", "update");
+                    throw new LetterException("The update package has not been published yet.", "update");
             }
             HybridPackage.Validate(temp, key, installed, null, offer);
             ct.ThrowIfCancellationRequested();
@@ -208,7 +210,7 @@ internal sealed class HybridUpdates(HttpClient client, string directory, string 
             if (command != "installUpdate" || ready == null || path == null || ready.Version != version) throw new LetterException("Verify the update again before installing.", "update");
             HybridPackage.Validate(path, key, installed, null, ready);
             await HybridInstaller.Begin(directory, path, ready, ct);
-            return new("Restarting Letter Hybrid…", Restart: true);
+            return new("Restarting Letter…", Restart: true);
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
         {

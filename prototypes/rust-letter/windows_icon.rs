@@ -23,7 +23,20 @@ fn add_icon() {
         .filter(|path| path.is_file())
         .max()
         .unwrap_or_else(|| "rc.exe".into());
-    let res = Command::new(rc)
+    let mut compiler = Command::new(rc);
+    if env!("CARGO_PKG_NAME") == "letter-live" {
+        compiler.args([
+            "/d",
+            concat!("LETTER_MAJOR=", env!("CARGO_PKG_VERSION_MAJOR")),
+            "/d",
+            concat!("LETTER_MINOR=", env!("CARGO_PKG_VERSION_MINOR")),
+            "/d",
+            concat!("LETTER_PATCH=", env!("CARGO_PKG_VERSION_PATCH")),
+            "/d",
+            concat!("LETTER_VERSION=\"", env!("CARGO_PKG_VERSION"), "\""),
+        ]);
+    }
+    let res = compiler
         .current_dir(assets)
         .args(["/nologo", "/fo"])
         .arg(&out)

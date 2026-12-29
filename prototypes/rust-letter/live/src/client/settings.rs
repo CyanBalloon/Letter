@@ -64,7 +64,7 @@ impl Client {
         self.folders();
         if panel == "updates" && self.ui.get_update_text().is_empty() {
             self.ui
-                .set_update_text("Check for a signed update to Letter Hybrid.".into());
+                .set_update_text("Check for a signed update to Letter.".into());
         }
     }
     pub(super) fn signature_menu(&self, id: &str) {

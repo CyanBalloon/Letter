@@ -88,7 +88,7 @@ fn main() {
 '@ | Set-Content -LiteralPath "$dir\sentinel.rs"
 & rustc.exe "$dir\sentinel.rs" -o "$dir\stub.exe" -C debuginfo=0
 if($LASTEXITCODE){throw 'Could not build a dummy executable.'}
-Copy-Item -LiteralPath "$dir\stub.exe" -Destination "$dir\payload\Letter-Hybrid.exe"
+Copy-Item -LiteralPath "$dir\stub.exe" -Destination "$dir\payload\Letter.exe"
 foreach($file in 'qt.conf','Qt6Core.dll','Qt6Gui.dll','nethost.dll','platforms\qwindows.dll','assets\fonts\inter-400.ttf'){
     [IO.File]::WriteAllText("$dir\payload\$file","fixture")
 }
@@ -103,18 +103,32 @@ try{
     & dotnet.exe publish "$dir\worker\Test.csproj" -c Release --no-restore --nologo --self-contained false -p:Version=0.2.0 "-p:LetterHybridUpdateKey=$public" -o "$dir\future" --verbosity quiet
     if($LASTEXITCODE){throw "Failed to build a mock release"}
     Get-ChildItem -LiteralPath "$dir\future" -File | Where-Object Extension -ne '.pdb' | Copy-Item -Destination "$dir\payload\mail"
-    & "$live\package-update.ps1" -Stage "$dir\payload" -OutputDirectory "$dir\bundle" -Notes 'Fixture only' -SigningKeyName $name
+    & "$live\package-update.ps1" -Stage "$dir\payload" -OutputDirectory "$dir\bundle" -Notes 'Fixture only' -SigningKeyName $name -Portable
 }finally{
     try{if($key.KeyName -ceq $name){$key.Delete()}}finally{$key.Dispose()}
 }
-foreach($case in 'success','rollback'){
+$notice=Get-Content -Raw -LiteralPath "$dir\bundle\Letter-Hybrid.latest.json" | ConvertFrom-Json
+$metadata=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($notice.data)) | ConvertFrom-Json
+$portable="$dir\bundle\Letter-Windows-x64.zip"
+if((Get-FileHash -LiteralPath $portable).Hash -ne $metadata.portableSha256){throw 'Incorrect portable digest.'}
+$archive=[IO.Compression.ZipFile]::OpenRead($portable)
+try {
+    if(!$archive.GetEntry('Letter.exe') -or $archive.GetEntry('Letter-Hybrid.exe')){throw 'Wrong portable entry.'}
+}finally{$archive.Dispose()}
+foreach($case in 'success','rollback','legacy'){
+    $entry=if($case -eq 'legacy'){'Letter-Hybrid.exe'}else{'Letter.exe'}
     $base=Join-Path $dir $case
-    $root=Join-Path $base 'Letter-Hybrid'
+    $root=Join-Path $base 'Letter'
     [void](New-Item -ItemType Directory -Path "$root\mail" -Force)
     Get-ChildItem -LiteralPath "$dir\host\out" -File | Copy-Item -Destination $root
     Get-ChildItem -LiteralPath "$dir\worker\out" -File | Copy-Item -Destination "$root\mail"
     if($case -eq 'rollback'){[IO.File]::WriteAllText("$base\fail-next","fixture")}
-    $start=[Diagnostics.ProcessStartInfo]::new("$root\Letter-Hybrid.exe")
+    if($case -ne 'legacy'){
+        Rename-Item -LiteralPath "$root\Letter-Hybrid.exe" -NewName 'Letter.exe'
+        Copy-Item -LiteralPath "$dir\payload\qt.conf" -Destination $root
+        Copy-Item -LiteralPath "$dir\payload\platforms" -Recurse -Destination $root
+    }
+    $start=[Diagnostics.ProcessStartInfo]::new("$root\$entry")
     $start.WorkingDirectory=$base
     $start.CreateNoWindow=$true
     $start.WindowStyle=[Diagnostics.ProcessWindowStyle]::Hidden
@@ -124,21 +138,21 @@ foreach($case in 'success','rollback'){
     $proc=[Diagnostics.Process]::Start($start)
     if(!$proc.WaitForExit(70000) -or $proc.ExitCode -ne 0){throw "Failed to prepare $case"}
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $expected=if($case -eq 'success'){"$root\finished"}else{"$root\restored"}
+    $expected=if($case -ne 'rollback'){"$root\finished"}else{"$root\restored"}
     while(!(Test-Path -LiteralPath $expected) -and $clock.Elapsed.TotalSeconds -lt 45){
-        if($case -eq 'success' -and (Test-Path -LiteralPath "$root\restored")){throw 'Unexpected rollback in success check'}
+        if($case -ne 'rollback' -and (Test-Path -LiteralPath "$root\restored")){throw 'Unexpected rollback in success check'}
         Start-Sleep -Milliseconds 120
     }
     if(!(Test-Path -LiteralPath $expected)){throw "Restart check failed in $dir ($case)"}
     $names=Get-ChildItem -LiteralPath $base -Directory -Name
     if($names -like '*.pending-*'){throw 'Update did not finish'}
-    if($case -eq 'success'){
+    if($case -ne 'rollback'){
         if(!($names -like '*.previous-*') -or !(Test-Path -LiteralPath "$root\opened") -or (Test-Path -LiteralPath "$root\restored")){throw 'Did not retain working previous version'}
-        $original="$dir\payload\Letter-Hybrid.exe"
+        $original="$dir\payload\Letter.exe"
     }else{
         if(!($names -like '*.failed-*') -or !(Test-Path -LiteralPath "$base\Profile\Updates\rollback.txt") -or (Test-Path -LiteralPath "$root\opened")){throw 'Did not roll back to prior version'}
         $original="$dir\host\out\Letter-Hybrid.exe"
     }
-    if((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath "$root\Letter-Hybrid.exe").Hash){throw "Incorrect app after $case"}
+    if((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath "$root\$entry").Hash){throw "Incorrect app after $case"}
     Write-Output "Verified signed restart ($case)"
 }

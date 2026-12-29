@@ -39,6 +39,32 @@ internal static partial class Checks
         try { await Suites(); Console.WriteLine($"Passed {total} assertions. All mailbox writes ran in memory."); return 0; }
         catch (Exception e) { Console.Error.WriteLine(e.GetType().Name + " " + e.Message + " " + e.StackTrace?.Split('\n').FirstOrDefault()); return 1; }
     }
+    static void RegistrationChecks(string temp, HttpClient http)
+    {
+        var personal = new Vault(Path.Combine(temp, "registration"));
+        var original = new Vault(Path.Combine(temp, "original"));
+        Profiles Open() => new MicrosoftAccounts(personal, original, http).Profiles;
+        var previous = Environment.GetEnvironmentVariable("LETTER_CLIENT_ID");
+        try
+        {
+            Environment.SetEnvironmentVariable("LETTER_CLIENT_ID", null);
+            Verify(Guid.TryParse(MicrosoftAccounts.DefaultClientId, out var id) && id != Guid.Empty);
+            Verify(Open() is { ClientId: MicrosoftAccounts.DefaultClientId, Accounts.Length: 0 });
+            Verify(personal.Read("profiles") == null);
+            Environment.SetEnvironmentVariable("LETTER_CLIENT_ID", "invalid");
+            Verify(Open().ClientId == MicrosoftAccounts.DefaultClientId);
+            var custom = Guid.NewGuid().ToString();
+            Environment.SetEnvironmentVariable("LETTER_CLIENT_ID", custom);
+            Verify(Open().ClientId == custom);
+            var saved = new MockUsers().Profiles with { ClientId = Guid.NewGuid().ToString() };
+            original.Save("profiles", saved);
+            Verify(Open().ClientId == saved.ClientId);
+            Environment.SetEnvironmentVariable("LETTER_CLIENT_ID", null);
+            var reopened = Open();
+            Verify(reopened.ClientId == saved.ClientId && reopened.Accounts.SequenceEqual(saved.Accounts));
+        }
+        finally { Environment.SetEnvironmentVariable("LETTER_CLIENT_ID", previous); }
+    }
     static async Task Suites()
     {
         const string a = MockUsers.One, b = MockUsers.Two;
@@ -457,6 +483,7 @@ internal static partial class Checks
             await UploadChecks(temp);
             await ImageChecks(temp);
             await UpdateChecks(temp);
+            RegistrationChecks(temp, http);
             var app = Guid.NewGuid();
             var src = new Vault(Path.Combine(temp, "source"));
             var dst = new Vault(Path.Combine(temp, "dest"));

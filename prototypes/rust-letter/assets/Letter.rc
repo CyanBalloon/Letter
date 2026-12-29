@@ -1,1 +1,27 @@
 1 ICON "Letter.ico"
+
+#ifdef LETTER_VERSION
+1 VERSIONINFO
+FILEVERSION LETTER_MAJOR,LETTER_MINOR,LETTER_PATCH,0
+PRODUCTVERSION LETTER_MAJOR,LETTER_MINOR,LETTER_PATCH,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Letter"
+            VALUE "FileVersion", LETTER_VERSION
+            VALUE "InternalName", "Letter"
+            VALUE "OriginalFilename", "Letter.exe"
+            VALUE "ProductName", "Letter"
+            VALUE "ProductVersion", LETTER_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+#endif

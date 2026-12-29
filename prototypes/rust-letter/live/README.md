@@ -1,15 +1,15 @@
-# Letter Hybrid 0.3.11 for Windows
+# Letter 0.3.12 for Windows
 
-To work on Hybrid on a new PC, follow the [Windows setup and build guide](../../../HYBRID.md).
+To work on Letter on a new PC, follow the [Windows setup and build guide](../../../HYBRID.md).
 
-Use **Letter Hybrid** for this build and **Letter** for the original C# app. Either can run while the other is open. Changes to live mail, including read status and moves, sync through Microsoft and can appear in both apps. Their local preferences, pins, drafts and sign-ins are independent after import.
+The current Windows client is **Letter**. The retired C# client is **Letter Classic**. Changes to live mail, including read status and moves, sync through Microsoft and can appear in both apps. Their local preferences, pins, drafts and sign-ins are independent after import.
 
 ## First launch
 
-Open the Letter Hybrid shortcut. The app opens the last available account and folder and waits for you to select a message. On first setup it reads existing Microsoft sign-ins from Letter into its own Windows user profile. On upgrade it imports available account labels, favorites, local pin choices, signatures, display preferences and drafts for linked accounts. It keeps the hybrid’s existing theme, list density and matching drafts.
+Open the Letter shortcut. The app opens the last available account and folder and waits for you to select a message. On first setup it reads existing Microsoft sign-ins from Letter Classic into its own Windows user profile. On upgrade it imports available account labels, favorites, local pin choices, signatures, display preferences and drafts for linked accounts. It keeps your existing theme, list density and matching drafts.
 
-- Open **Settings → Accounts** to rename a mailbox locally, show addresses, add an account, reconnect or remove a sign-in. Use the arrows to switch the account being edited. Removing it also removes that account’s hybrid drafts. Your mailbox and the original app remain available.
-- If a sign-in is required, choose **Reconnect**. The Microsoft flow opens in your normal browser. Without an existing registration, use the application ID described in the [Microsoft Entra setup guide](../../../ENTRA.md).
+- Open **Settings → Accounts** to rename a mailbox locally, show addresses, add an account, reconnect or remove a sign-in. Use the arrows to switch the account being edited. Removing it also removes that account’s local drafts. Your mailbox at Microsoft stays intact.
+- If a sign-in is required, choose **Reconnect**. The Microsoft flow opens in your normal browser. New profiles use Letter’s built-in application ID. For older downloads or a custom registration, see the [Microsoft Entra setup guide](../../../ENTRA.md).
 - With no connected mailbox you can try two offline sample accounts. Sample sends stay in local Sent Items. Connect your real account before starting real drafts.
 
 ## Find and organize mail
@@ -58,7 +58,7 @@ The same formatting toolbar appears in quick replies and the full composer. Sele
 
 In a reply, click the **To** field to add another address after the original recipients. The gray example disappears when you type. It is never saved with the message.
 
-**Drafts → Local drafts** lists saved messages, replies, replies to all and forwards. Drafts stay on this PC. Hybrid retains Windows-protected copies of attached files across restarts. A draft imported from Letter can require reattaching files. Microsoft accounts support up to ten attachments totaling 150 MB in Letter. Your mailbox or recipient can impose a lower message-size limit. Supported incoming files can be saved up to 150 MB each. Sample mail retains a 2.5 MiB outgoing limit.
+**Drafts → Local drafts** lists saved messages, replies, replies to all and forwards. Drafts stay on this PC. Letter retains Windows-protected copies of attached files across restarts. A draft imported from Letter Classic can require reattaching files. Microsoft accounts support up to ten attachments totaling 150 MB in Letter. Your mailbox or recipient can impose a lower message-size limit. Supported incoming files can be saved up to 150 MB each. Sample mail retains a 2.5 MiB outgoing limit.
 
 **Send** is the first step that can create an Outlook draft. Small messages go directly to Microsoft. When attachments total more than 2.5 MiB, Letter creates a temporary Outlook draft, uploads the files and submits it once. Large files use [Microsoft Graph upload sessions](https://learn.microsoft.com/en-us/graph/outlook-large-attachments). **Cancel upload** stops preparation before submission. Letter keeps the local draft on failure and attempts to remove its unsent temporary draft. An interrupted connection can leave a copy in Outlook Drafts.
 
@@ -89,9 +89,9 @@ Microsoft acceptance does not guarantee delivery. If a send result is uncertain,
 | Ctrl+Enter, Ctrl+Shift+Enter | Send, send and archive while replying |
 | F5 or Ctrl+R | Refresh |
 | Ctrl+comma | Settings |
-| Ctrl+Q | Quit Letter Hybrid |
+| Ctrl+Q | Quit Letter |
 
-Close or minimize to keep the app in the Windows tray. Click the tray icon or launch the shortcut again to restore it. Right-click for Open, Compose, Refresh and Quit. `Letter-Hybrid.exe --tray` starts hidden. The installer leaves Windows startup alone.
+Close or minimize to keep the app in the Windows tray. Click the tray icon or launch the shortcut again to restore it. Right-click for Open, Compose, Refresh and Quit. `Letter.exe --tray` starts hidden. Existing installations with `Letter-Hybrid.exe` keep that launch path across updates. The installer leaves Windows startup alone.
 
 ## Message privacy
 
@@ -118,10 +118,10 @@ Click the shield beside the sender or choose **More actions → Message privacy*
 
 The Settings header shows the running version on every tab.
 
-Version 0.3.11 is the last update offered on `hybrid`. Install it once through **Settings → Updates**. After the restart, Letter checks `master` automatically. No new sign-in or setting change is needed.
+If you’re on a version earlier than 0.3.11, install the final `hybrid` update through **Settings → Updates**. After restarting, check again to get the latest version from `master`. Letter keeps your existing sign-ins and preferences.
 
-With a connected account, Hybrid checks for signed updates on the `master` branch at startup and every six hours while running, including in the tray. The sidebar shows a dismissible notice when one is available. You can check manually in **Settings → Updates**, including when using sample mail.
+With a connected account, Letter checks for signed updates on the `master` branch at startup and every six hours while running, including in the tray. The sidebar shows a dismissible notice when one is available. You can check manually in **Settings → Updates**, including when using sample mail.
 
-Select **Download update** and then **Restart and update** when convenient. Hybrid verifies the package before offering to restart. If the new program exits at launch, the installer attempts to restore the previous directory. Both your profile and the original Letter installation stay separate. See [installation and upgrades](../../../HYBRID.md#install-and-update) for older builds.
+Select **Download update** and then **Restart and update** when convenient. Letter verifies the package before offering to restart. If the new program exits at launch, the installer attempts to restore the previous directory. Both your profile and any Letter Classic installation stay separate. See [installation and upgrades](../../../HYBRID.md#install-and-update) for older builds.
 
 See [development and verification](PARITY.md) for build instructions, test coverage and release packaging.

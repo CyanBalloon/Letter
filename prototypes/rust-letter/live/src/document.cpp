@@ -19,7 +19,7 @@
 
 struct Runtime {
     int argc=3;
-    char name[24]="Letter-Hybrid";
+    char name[24]="Letter";
     char platformArg[16]="-platform";
     char option[20]="offscreen";
     char *argv[4]={name,platformArg,option,nullptr};

@@ -128,7 +128,7 @@ export component Settings inherits PopupCard {
             AccountPicker{x:0;y:0;width:body-panel.width;caption:root.caption;multiple:root.accounts.length>1;}
             InputLine{x:0;y:57px;width:body-panel.width - 88px;label:"Name";value<=>root.alias-value;next=>{Theme.action("alias-save");}}
             Button{x:body-panel.width - 78px;y:59px;height:37px;width:78px;text:"Save";command:"alias-save";hint:"Save this account’s display name";}
-            Selectable{x:0;y:102px;width:body-panel.width;height:37px;lines:0;font-size:12px;ink:Theme.dim;text:"This name is only used in Letter Hybrid.";}
+            Selectable{x:0;y:102px;width:body-panel.width;height:37px;lines:0;font-size:12px;ink:Theme.dim;text:"This name is only used in Letter.";}
             Button{x:0;y:153px;text:"Add account";command:"add";hint:"Connect another Microsoft account";primary:true;}
             if !root.demo:Button{x:131px;y:153px;text:"Reconnect";command:"reconnect-managed";hint:"Sign back in to this account";}
             if !root.demo:Button{x:245px;y:153px;text:"Remove";command:"disconnect-managed";hint:"Remove this account from Letter";quiet:true;}
@@ -256,15 +256,15 @@ export component Settings inherits PopupCard {
         if root.tab=="updates":Rectangle{
             x:0;y:0;width:body-panel.width;height:body-panel.height;
             Icon{x:0;y:7px;width:38px;glyph:"logo";hue:Theme.green;}
-            Selectable{x:54px;y:0;width:parent.width - 55px;height:28px;font-family:"Letter Medium";font-size:17px;text:"Letter Hybrid for Windows";}
+            Selectable{x:54px;y:0;width:parent.width - 55px;height:28px;font-family:"Letter Medium";font-size:17px;text:"Letter for Windows";}
             Selectable{x:54px;y:29px;width:parent.width - 55px;height:22px;font-size:13px;ink:Theme.dim;text:"Signed updates from the master branch";}
             Rule{x:0;y:75px;width:parent.width;}
-            Selectable{x:0;y:92px;width:parent.width; height:30px;font-family:"Letter Medium";text:root.release!=""?"Letter Hybrid " + root.release:"Software updates";}
+            Selectable{x:0;y:92px;width:parent.width; height:30px;font-family:"Letter Medium";text:root.release!=""?"Letter " + root.release:"Software updates";}
             SettingsList{x:0;y:133px;width:parent.width;height:parent.height - 215px;content-height:details.preferred-height;
                 details:=Selectable{x:0;y:0;width:body-panel.width;height:self.preferred-height;lines:0;ink:Theme.dim;font-size:14px;text:root.update-text;}
             }
-            Button{x:0;y:parent.height - 47px;text:"Check for updates";command:"check";hint:"Check for a newer version of Letter Hybrid";enabled:!root.checking&&!root.updating;}
-            if root.release!="": Button{x:parent.width - self.width;y:parent.height - 47px;text:root.updating?"Please wait…":root.ready?"Restart and update":"Download update";command:root.ready?"install":"download-update";hint:root.updating?"Update in progress":root.ready?"Restart Letter and install the update":"Download the Hybrid update";primary:true;enabled:!root.updating&&!root.checking;}
+            Button{x:0;y:parent.height - 47px;text:"Check for updates";command:"check";hint:"Check for a newer version of Letter";enabled:!root.checking&&!root.updating;}
+            if root.release!="": Button{x:parent.width - self.width;y:parent.height - 47px;text:root.updating?"Please wait…":root.ready?"Restart and update":"Download update";command:root.ready?"install":"download-update";hint:root.updating?"Update in progress":root.ready?"Restart Letter and install the update":"Download the Letter update";primary:true;enabled:!root.updating&&!root.checking;}
         }
     }
 }

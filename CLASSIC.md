@@ -1,6 +1,6 @@
 # Letter Classic (archived)
 
-> Development of this version has ended. For the current Windows app, see [Letter Hybrid](README.md).
+> Development of this version has ended. For the current Windows app, see [Letter](README.md).
 
 Letter is a minimalist Windows mail app for Hotmail, Outlook.com, and Microsoft 365. Each mailbox has its own inbox, archive, and folders.
 

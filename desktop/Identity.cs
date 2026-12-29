@@ -15,11 +15,16 @@ internal sealed class Identity
     private Profiles profiles;
     public Profiles Profiles => profiles;
 
-    public Identity(Vault vault)
+    public Identity(Vault vault, string defaultClientId = "")
     {
         this.vault = vault;
-        string suggested = Environment.GetEnvironmentVariable("LETTER_CLIENT_ID") ?? "";
-        profiles = vault.Load<Profiles>("profiles") ?? new(Guid.TryParse(suggested, out var id) ? id.ToString() : "", []);
+        profiles = vault.Load<Profiles>("profiles") ?? new("", []);
+        // An existing account must keep the registration that owns its token cache.
+        if (profiles.Accounts.Length == 0 && (!Guid.TryParse(profiles.ClientId, out var saved) || saved == Guid.Empty))
+        {
+            var suggested = Environment.GetEnvironmentVariable("LETTER_CLIENT_ID");
+            profiles = new(Guid.TryParse(suggested, out var id) && id != Guid.Empty ? id.ToString() : defaultClientId, []);
+        }
     }
 
     private IPublicClientApplication Application(string clientId)

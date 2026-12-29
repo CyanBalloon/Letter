@@ -14,7 +14,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root=(Resolve-Path -LiteralPath $Stage).Path.TrimEnd('\')
 $out=[IO.Path]::GetFullPath($OutputDirectory)
 if($out.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or $out -eq $root){throw 'Keep release files outside the app directory.'}
-if(!(Test-Path -LiteralPath "$root\Letter-Hybrid.exe") -or !(Test-Path -LiteralPath "$root\mail\Letter.Hybrid.Mail.dll") -or (Test-Path -LiteralPath "$root\Letter.exe")){throw 'Select a Letter Hybrid build.'}
+if(!(Test-Path -LiteralPath "$root\Letter.exe") -or !(Test-Path -LiteralPath "$root\mail\Letter.Hybrid.Mail.dll") -or (Test-Path -LiteralPath "$root\Letter-Hybrid.exe")){throw 'Select a clean Letter build.'}
 $assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$root\mail\Letter.Hybrid.Mail.dll"))
 $version=$assembly.GetName().Version.ToString(3)
 $metadata=$assembly.GetCustomAttributesData() | Where-Object {
@@ -26,27 +26,36 @@ if(![System.Security.Cryptography.CngKey]::Exists($SigningKeyName)){throw 'This 
 [void](New-Item -ItemType Directory -Path $out -Force)
 $package=Join-Path $out 'Letter-Hybrid.update'
 $notice=Join-Path $out 'Letter-Hybrid.latest.json'
-$portableZip=Join-Path $out 'Letter-Hybrid-Windows-x64.zip'
+$portableZip=Join-Path $out 'Letter-Windows-x64.zip'
 if((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $notice) -or ($Portable -and (Test-Path -LiteralPath $portableZip))){throw 'Choose an empty output directory.'}
 $files=Get-ChildItem -LiteralPath $root -File -Recurse -Force
-$stream=[IO.MemoryStream]::new()
-try{
-    $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$true)
-    try {
-        foreach($file in $files){
-            $name=$file.FullName.Substring($root.Length+1).Replace('\','/')
-            if($name -notmatch '^(?:(?:Letter-Hybrid\.exe|Qt6(?:Gui|Core)\.dll|nethost\.dll|qt\.conf)|(?:platforms|imageformats)/\w+\.dll|assets/(?:fonts/[^/]+\.(?:ttf|txt)|icons/license\.txt|icons/[^/]+/[^/]+\.svg)|notices/[^/]+\.(?:txt|md)|mail/(?:[\w.-]+/)?(?:Microsoft\.[\w.-]+|System\.[\w.-]+|AngleSharp|Letter\.Hybrid\.Mail)\.(?:dll|deps\.json|runtimeconfig\.json))$'){
-                throw "Unexpected package entry $name"
+function New-LetterArchive([string]$EntryName) {
+    $stream=[IO.MemoryStream]::new()
+    try{
+        $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$true)
+        try {
+            foreach($file in $files){
+                $name=$file.FullName.Substring($root.Length+1).Replace('\','/')
+                if($name -notmatch '^(?:(?:Letter\.exe|Qt6(?:Gui|Core)\.dll|nethost\.dll|qt\.conf)|(?:platforms|imageformats)/\w+\.dll|assets/(?:fonts/[^/]+\.(?:ttf|txt)|icons/license\.txt|icons/[^/]+/[^/]+\.svg)|notices/[^/]+\.(?:txt|md)|mail/(?:[\w.-]+/)?(?:Microsoft\.[\w.-]+|System\.[\w.-]+|AngleSharp|Letter\.Hybrid\.Mail)\.(?:dll|deps\.json|runtimeconfig\.json))$'){
+                    throw "Unexpected package entry $name"
+                }
+                if ($name -eq 'Letter.exe') { $name = $EntryName }
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$name,[IO.Compression.CompressionLevel]::Optimal)
             }
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$name,[IO.Compression.CompressionLevel]::Optimal)
-        }
-    }finally{$zip.Dispose()}
-    $bytes=$stream.ToArray()
-}finally{$stream.Dispose()}
+        }finally{$zip.Dispose()}
+        return ,$stream.ToArray()
+    }finally{$stream.Dispose()}
+}
+# Keep the old on-wire name for installed clients. The portable ZIP launches as Letter.exe.
+$bytes=New-LetterArchive 'Letter-Hybrid.exe'
+if($Portable){$portableBytes=New-LetterArchive 'Letter.exe'}
 $encoding=[Text.UTF8Encoding]::new($false)
 $sha=[System.Security.Cryptography.SHA256]::Create()
-try{$hash=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
-$data=$encoding.GetBytes(([ordered]@{product='Letter-Hybrid.Windows.x64.v1';version=$version;notes=$Notes;sha256=$hash}|ConvertTo-Json -Compress))
+try {
+    $release=[ordered]@{product='Letter-Hybrid.Windows.x64.v1';version=$version;notes=$Notes;sha256=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}
+    if($Portable){$release.portableSha256=[BitConverter]::ToString($sha.ComputeHash($portableBytes)).Replace('-','')}
+}finally{$sha.Dispose()}
+$data=$encoding.GetBytes(($release|ConvertTo-Json -Compress))
 if($data.Length -gt 8192){throw 'Shorten the encoded release notes.'}
 $key=[System.Security.Cryptography.CngKey]::Open($SigningKeyName)
 try{
@@ -66,5 +75,5 @@ try{
     }
 }finally{$archive.Dispose()}
 [IO.File]::WriteAllBytes($notice,$proof)
-if($Portable){[IO.File]::WriteAllBytes($portableZip,$bytes)}
-Write-Output "Prepared hybrid-v$version in $out"
+if($Portable){[IO.File]::WriteAllBytes($portableZip,$portableBytes)}
+Write-Output "Prepared Letter $version in $out"

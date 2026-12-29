@@ -15,6 +15,8 @@ internal interface IAccounts
 }
 internal sealed class MicrosoftAccounts : IAccounts
 {
+    // Public Microsoft Entra application ID for Letter.
+    internal const string DefaultClientId = "235a9715-d127-4a2d-baaa-dec591fae16a";
     readonly Identity identity;
     readonly HttpClient http;
     readonly Dictionary<string, string> names = new();
@@ -26,7 +28,7 @@ internal sealed class MicrosoftAccounts : IAccounts
     {
         this.http = http;
         Bootstrap(personal, original);
-        identity = new Identity(personal);
+        identity = new Identity(personal, DefaultClientId);
         try
         {
             var settings = original.Load<JsonElement?>("settings");

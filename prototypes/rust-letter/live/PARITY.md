@@ -1,10 +1,10 @@
-# Maintaining Letter Hybrid
+# Maintaining Letter
 
 The Windows desktop client lives in this directory. See [setup on another PC](../../../HYBRID.md) for prerequisites and the first build. Use the [user guide](README.md) for controls, keyboard shortcuts, privacy settings and behavior in each pane.
 
-## Port from Letter 0.6.9
+## Port from Letter Classic 0.6.9
 
-| Original area | Where to find it in Hybrid | Implementation |
+| Original area | Where to find it in Letter | Implementation |
 | --- | --- | --- |
 | Microsoft accounts and reconnect | Settings → Accounts, account switcher | `mail/Accounts.cs` and `mail/Engine.cs` initialize an independent MSAL profile. `mail/Workspace.cs` imports local customization and drafts once. |
 | Folder hierarchy and Favorites | Account groups, Custom Folders, star by folder title, Favorites manager | `src/client/workspace.rs` keeps local names, ordering and expansion by account and folder ID. |
@@ -28,8 +28,8 @@ The Windows desktop client lives in this directory. See [setup on another PC](..
 
 - Slint controls and the Qt drawing engine replace the WebView2 document. The reader supports bounded HTML, text, tables, common CSS and raster formats. Some complex layouts, animations, fonts and blocked images can differ. Drag across rendered text to select it. **Select or copy text** still provides the full plain-text version, including unshortened link addresses. Use **Open in Outlook** for provider-specific content. The app never silently opens a browser to obtain pictures.
 - Link destinations are reviewed before the system browser opens. The image helper remains at the path protected by the existing VPN rule. A changed helper needs a verified build-time hash update. The app uses .NET 10 x64 for the in-process mail library and needs the Windows runtime on the machine.
-- File attachments selected in Hybrid can survive a restart in the encrypted local draft. Drafts from Letter that retained only a file flag require reattachment. The encrypted profiles stay separate, and local changes are independent after import.
-- Update packages and release names are specific to Hybrid. The C# updater and executable remain separate. Verification of update packages is distinct from Windows Authenticode.
+- File attachments selected in Letter can survive a restart in the encrypted local draft. Drafts from Letter Classic that retained only a file flag require reattachment. The encrypted profiles stay separate, and local changes are independent after import.
+- Keep the existing signed update identifiers and feed. Letter Classic has its own update format. Verification of update packages is distinct from Windows Authenticode.
 
 ## Build
 
@@ -42,7 +42,7 @@ Run from `prototypes\rust-letter\live`. Use a clean production directory and a s
 dotnet run --project .\tests\Hybrid.Tests.csproj -c Release
 $env:QT_PLUGIN_PATH = (& $env:QMAKE -query QT_INSTALL_PLUGINS).Trim()
 cargo test --release --locked --offline --bin letter-live
-$base = Resolve-Path ..\..\..\artifacts\hybrid-parity
+$base = Resolve-Path ..\..\..\artifacts\letter
 python -B .\tests\gui.py "$base\qa" "$base\wide" 1440 900 1
 python -B .\tests\gui.py "$base\qa" "$base\features" 680 576 1 --features
 python -B .\tests\gui.py "$base\qa" "$base\selection" 884 900 1 --selection
@@ -51,7 +51,7 @@ python -B .\tests\gui.py "$base\qa" "$base\composer" 884 900 1 --format
 .\build-windows.ps1
 ```
 
-After dependency restore, add `-Offline` to reuse the locked caches. The output folders default to `artifacts\hybrid-parity\qa` and `artifacts\hybrid-parity\app`. The normal production build omits the QA feature, screenshot driver, test assemblies, fake identities and fixture pictures. A release needs all production files beside the executable, including fonts, plugins, managed libraries and notices.
+After dependency restore, add `-Offline` to reuse the locked caches. The output folders default to `artifacts\letter\qa` and `artifacts\letter\app`. The normal production build omits the QA feature, screenshot driver, test assemblies, fake identities and fixture pictures. A release needs all production files beside the executable, including fonts, plugins, managed libraries and notices.
 
 The managed and native layout tests run without desktop interaction, account access or remote pictures. The Rust test uses the Qt SDK's offscreen platform plugin and creates one Qt application on the test thread. Set `QT_PLUGIN_PATH` for the test process only when using a nonstandard Qt SDK location.
 
@@ -74,12 +74,12 @@ The managed and native layout tests run without desktop interaction, account acc
 
 ### Preparing future releases
 
-Develop and tag releases on `master`. Since 0.3.11, Letter reads `updates/Letter-Hybrid.latest.json` only from `refs/heads/master`. Each signed notice names a version whose package lives under `hybrid-v<version>`. The repository's default release stays available to classic Letter.
+Develop and tag releases on `master`. Since 0.3.11, Letter reads `updates/Letter-Hybrid.latest.json` only from `refs/heads/master`. Each signed notice names a version whose package lives under `hybrid-v<version>`. The repository's default release stays available to Letter Classic.
 
 Keep `hybrid` at its final 0.3.11 notice and retain the `hybrid-v0.3.11` assets. Older installations need that release to switch to `master`. Publish all future notices only to `master`.
 
 1. Increase the three-part version in the mail project, Cargo manifest, Cargo lockfile, notices and user guide. Test, commit and push the source on `master`.
-2. On the signing PC, start in this directory with a clean checkout. Use a new output folder. `package-update.ps1` requires the Windows CNG signing key `Letter.Release.1` to match the public key in the staged build. It writes only local files. The portable ZIP is identical to the signed payload.
+2. On the signing PC, start in this directory with a clean checkout. Use a new output folder. `package-update.ps1` requires the Windows CNG signing key `Letter.Release.1` to match the public key in the staged build. It writes only local files. The portable ZIP contains `Letter.exe`. The signed update payload uses `Letter-Hybrid.exe` for compatibility with earlier updaters. The installer preserves the executable name on disk. The signed notice covers both archives with `sha256` for the update payload and `portableSha256` for the portable download.
 
 ```powershell
 $repo = (git rev-parse --show-toplevel)
@@ -96,13 +96,13 @@ $version = [Reflection.AssemblyName]::GetAssemblyName("$out/app/mail/Letter.Hybr
 
 ```powershell
 if ((git branch --show-current) -ne 'master' -or (git status --porcelain) -or (git rev-parse origin/master) -ne $commit) { throw 'Use a clean, pushed master commit.' }
-gh release create "hybrid-v$version" --target $commit --prerelease --latest=false --title "Letter Hybrid $version" --notes $notes "$out/release/Letter-Hybrid.update" "$out/release/Letter-Hybrid.latest.json" "$out/release/Letter-Hybrid-Windows-x64.zip"
+gh release create "hybrid-v$version" --target $commit --prerelease --latest=false --title "Letter $version for Windows" --notes $notes "$out/release/Letter-Hybrid.update" "$out/release/Letter-Hybrid.latest.json" "$out/release/Letter-Windows-x64.zip"
 if ($LASTEXITCODE) { throw 'Publication failed. Keep the previous feed.' }
 Invoke-WebRequest "https://github.com/CyanBalloon/Letter/releases/download/hybrid-v$version/Letter-Hybrid.update" -OutFile "$out/check.update" -ErrorAction Stop
 if ((Get-FileHash "$out/check.update").Hash -ne (Get-FileHash "$out/release/Letter-Hybrid.update").Hash) { throw 'Downloaded package differs.' }
 # Update the download and release links in the root README.md and HYBRID.md before committing.
 Copy-Item -LiteralPath "$out/release/Letter-Hybrid.latest.json" -Destination "$repo/updates/Letter-Hybrid.latest.json" -ErrorAction Stop
-git -C $repo commit -m "Publish Hybrid $version update notice" -- updates/Letter-Hybrid.latest.json README.md HYBRID.md
+git -C $repo commit -m "Publish Letter $version update notice" -- updates/Letter-Hybrid.latest.json README.md HYBRID.md
 if ($LASTEXITCODE -eq 0) { git push origin HEAD:refs/heads/master }
 ```
 

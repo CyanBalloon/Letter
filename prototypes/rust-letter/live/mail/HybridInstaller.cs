@@ -5,23 +5,29 @@ using System.Security.Cryptography;
 namespace Letter;
 
 // The installed assembly has a second, short-lived entry point for updates.
-// Only a copy in the hybrid user's staging area can finish a restart. No
+// Only a copy in the user's staging area can finish a restart. No
 // service, PowerShell command, updater installation or elevation is required.
 internal static class HybridInstaller
 {
-    const string Entry = "Letter-Hybrid.exe", Assembly = "Letter.Hybrid.Mail.dll";
+    const string Entry = "Letter.exe", Assembly = "Letter.Hybrid.Mail.dll";
     static string Worker(Guid id) => Path.Combine(HybridUpdates.Cache, "run-" + id.ToString("N"));
     static string Signal(Guid id, string step) => @"Local\Letter.Hybrid.Update." + id.ToString("N") + "." + step;
     static string Package(Guid id) => Path.Combine(Worker(id), HybridPackage.Package);
     static bool Same(string a, string b) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(a))
         .Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
     static bool Real(string path) => Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0;
-    static void CheckRoot(string path)
+    static string CheckRoot(string path)
     {
+        bool current = File.Exists(Path.Combine(path, Entry));
+        bool previous = File.Exists(Path.Combine(path, HybridPackage.PayloadEntry));
+        // The retired desktop client also used Letter.exe. Reject mixed installations.
         if (!Path.IsPathFullyQualified(path) || !Real(path) || Directory.GetParent(path) == null ||
-            !File.Exists(Path.Combine(path, Entry)) || !File.Exists(Path.Combine(path, "mail", Assembly)) ||
-            File.Exists(Path.Combine(path, "Letter.exe")) || File.Exists(Path.Combine(path, "Letter.Images.exe")))
+            current == previous || !File.Exists(Path.Combine(path, "mail", Assembly)) ||
+            File.Exists(Path.Combine(path, "Letter.Images.exe")) ||
+            current && (!File.Exists(Path.Combine(path, "platforms", "qwindows.dll")) ||
+                        !File.Exists(Path.Combine(path, "qt.conf"))))
             throw HybridPackage.Reject();
+        return current ? Entry : HybridPackage.PayloadEntry;
     }
     static string Beside(string root, Guid id, string suffix)
     {
@@ -54,7 +60,7 @@ internal static class HybridInstaller
         while (!staged.WaitOne(0))
         {
             if (child.HasExited || watch.Elapsed > TimeSpan.FromSeconds(60))
-                throw new LetterException("Could not stage this update. Letter Hybrid is still running.", "update");
+                throw new LetterException("Could not stage this update. Letter is still running.", "update");
             await Task.Delay(100, ct);
         }
         ct.ThrowIfCancellationRequested();
@@ -77,9 +83,8 @@ internal static class HybridInstaller
             using var accepted = EventWaitHandle.OpenExisting(Signal(id, "accepted"));
             using var parent = Process.GetProcessById(pid);
             string exe = parent.MainModule?.FileName ?? "";
-            if (parent.StartTime.ToUniversalTime().Ticks != started || !Path.GetFileName(exe).Equals(Entry, StringComparison.OrdinalIgnoreCase)) return 3;
             var root = Path.GetDirectoryName(exe)!;
-            CheckRoot(root);
+            if (parent.StartTime.ToUniversalTime().Ticks != started || !Same(exe, Path.Combine(root, CheckRoot(root)))) return 3;
             if (!MatchesAssembly(root)) return 4;
             string next = Beside(root, id, "pending");
             var offer = HybridPackage.Validate(Package(id), HybridUpdates.PublicKey, HybridUpdates.Current, next);
@@ -119,11 +124,11 @@ internal static class HybridInstaller
             string success = Path.Combine(cache, "installed-" + version.ToString(3) + ".txt");
             if (File.Exists(rollback))
             {
-                File.Delete(rollback); return "Letter Hybrid could not start the update. The previous version was restored.";
+                File.Delete(rollback); return "Letter could not start the update. The previous version was restored.";
             }
             if (File.Exists(success))
             {
-                File.Delete(success); return "Updated Letter Hybrid to " + version.ToString(3) + ".";
+                File.Delete(success); return "Updated Letter to " + version.ToString(3) + ".";
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -131,7 +136,7 @@ internal static class HybridInstaller
     }
     static bool Launch(string root)
     {
-        using var child = Process.Start(new ProcessStartInfo(Path.Combine(root, Entry)) { WorkingDirectory = root, UseShellExecute = false });
+        using var child = Process.Start(new ProcessStartInfo(Path.Combine(root, CheckRoot(root))) { WorkingDirectory = root, UseShellExecute = false });
         if (child == null) return false;
         try { child.WaitForInputIdle(18000); } catch (InvalidOperationException) { }
         // Never replace a directory under a still-running instance.
@@ -142,8 +147,12 @@ internal static class HybridInstaller
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         var next = Beside(root, id, "pending"); var previous = Beside(root, id, "previous"); var failed = Beside(root, id, "failed");
-        CheckRoot(root); CheckRoot(next);
-        if (Directory.Exists(previous) || Directory.Exists(failed)) throw HybridPackage.Reject();
+        var entry = CheckRoot(root);
+        if (CheckRoot(next) != HybridPackage.PayloadEntry || Directory.Exists(previous) || Directory.Exists(failed))
+            throw HybridPackage.Reject();
+        // Keep the installed launch path and existing shortcuts through updates and rollback.
+        if (entry == Entry)
+            File.Move(Path.Combine(next, HybridPackage.PayloadEntry), Path.Combine(next, Entry));
         var moved = false; var placed = false;
         try
         {

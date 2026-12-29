@@ -42,7 +42,9 @@ Hover over a button to see its action and any keyboard shortcut. Drag across mes
 
 Click the avatar or the arrow beside the sender address to see message details, including the full subject. You can select the subject, name, address and timestamp directly. Attachments start folded on every message. Select the paperclip and count to show the files. Drag over a filename or size to select it. Choose **Save** on the right to download the file. A warning on the folded row means at least one file needs checking.
 
-Select the octagon beside Delete to **Report junk**. Letter asks [Microsoft to report and move the message](https://learn.microsoft.com/en-us/graph/api/message-reportmessage?view=graph-rest-1.0). In Junk Email the same button reports **Not junk** and moves the email to Inbox. **Ctrl+Z** during the notice sends a correction and requests a move back to the original folder. Microsoft can retain earlier feedback. For filing alone, use **Move to folder**. Sample mail stays offline.
+Select the octagon beside Delete to **Report junk**. Letter asks [Microsoft to report and move the message](https://learn.microsoft.com/en-us/graph/api/message-reportmessage?view=graph-rest-1.0). In Junk Email the same button reports **Not junk** and moves the email to Inbox. If Outlook takes time to show the move, Letter checks the folder automatically without repeating the report.
+
+**Ctrl+Z** during the notice sends a correction and requests a move back to the original folder. Microsoft can retain earlier feedback. For filing alone, use **Move to folder**. Sample mail stays offline.
 
 The reader’s **…** menu includes reply all, forward, move, original colors, simplified text, **Select or copy text** and **Open in Outlook**. The native Qt reader lays out mail without an embedded browser. It adapts tables, images and text to the available width. In a narrow pane, a single wide record can appear in groups with the headings above each value. Very wide tables can scroll horizontally.
 

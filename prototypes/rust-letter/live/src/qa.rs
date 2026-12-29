@@ -850,7 +850,19 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     press(&ui,"z",true,false);
                 }
                 182 if closed && rows.row_count()==2 && ui.get_notice().contains("Report corrected") => {
+                    app.action("dismiss");app.action("unselect");app.action("open:1");
+                    step.set(230);return;
+                }
+                // The fixture applies the second Junk message's report but drops
+                // the reply. The list must reconcile without a manual refresh.
+                230 if closed && rendered && ui.get_mail().idx==1 => {
+                    assert!(ui.get_mail().junk && ui.get_mail().can_report);
+                    app.action("report-junk");
+                }
+                231 if closed && rows.row_count()==1 => {
+                    assert!(!ui.get_can_undo());
                     app.action("dismiss");app.action("unselect");app.action(&loc("go",chosen("Sent Items")));
+                    step.set(183);return;
                 }
                 183 if closed && ui.get_folder_role()=="sentitems" && rows.row_count()>0 => {
                     app.action("open:0");
@@ -858,7 +870,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 184 if closed && rendered => {
                     assert!(!ui.get_mail().can_report);
                     app.action("report-junk");assert!(!ui.get_changing());
-                    fs::write(out.join("passed"),"Reader, attachment disclosure, image menu, junk reports and keyboard corrections passed using synthetic mail").unwrap();
+                    fs::write(out.join("passed"),"Reader, attachment disclosure, image menu, junk reports, keyboard corrections and automatic refresh after a lost reply passed using synthetic mail").unwrap();
                     let _=slint::quit_event_loop();
                 }
                 185 if ui.get_quick() && closed => {

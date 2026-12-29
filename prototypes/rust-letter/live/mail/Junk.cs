@@ -1,44 +1,90 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Letter;
 
 internal sealed partial class GraphMailbox
 {
-    // Microsoft Graph reportMessage is a message-level action, unlike the
-    // folder-scoped move. Check the original parent before submitting feedback.
+    private sealed record ReportItem(string? Id, string? ParentFolderId, bool? IsDraft);
+
+    private async Task<ReportItem?> ReadReportItem(HttpResponseMessage response)
+    {
+        using (response)
+        {
+            try { return await response.Content.ReadFromJsonAsync<ReportItem>(Wire.Json, ct); }
+            catch (JsonException) { return null; } // A 2xx reply can be empty or incomplete.
+        }
+    }
+
+    // reportMessage is a message-level action. Verify the original folder
+    // before submitting feedback, then only follow the original immutable ID.
     async Task<Moved> IMailbox.Report(string id, string source, string destination, string mode)
     {
         string path = "me/messages/" + Escape(id);
-        var item = await Get(path + "?$select=id,parentFolderId,isDraft");
-        if (Str(item, "id") != id || Str(item, "parentFolderId") != source || Truth(item, "isDraft"))
-            throw new LetterException("This message changed. Refresh the folder before reporting it.", "conflict");
-
-        // Undo from a custom folder or Archive needs an explicit move back.
-        // Request the correction in place first so the message avoids Inbox.
+        string lookup = path + "?$select=id,parentFolderId,isDraft";
         bool restore = mode == "restore";
-        string reported;
+        HttpResponseMessage response;
         try
         {
-            var response = await JsonRequest(HttpMethod.Post, path + "/reportMessage", new Dictionary<string, object>
+            var item = await ReadReportItem(await Request(HttpMethod.Get, lookup));
+            if (item?.Id != id || item.ParentFolderId != source || item.IsDraft != false)
+                throw ReportConflict();
+
+            // Undo from Archive or a custom folder corrects feedback in place
+            // before moving back, so the message doesn't pass through Inbox.
+            response = await Request(HttpMethod.Post, path + "/reportMessage", new Dictionary<string, object>
             {
                 ["ReportAction"] = mode == "junk" ? "junk" : "notJunk",
                 ["IsMessageMoveRequested"] = !restore
             });
-            reported = Str(response, "id");
-            if (reported == "" || Str(response, "parentFolderId") != (restore ? source : destination))
-                throw new LetterException("Outlook accepted the report but the folder is unconfirmed. Refresh to check.", "report");
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or
+        catch (GraphError ex) when (ex.Status is 404 or 409 or 412) { throw ReportConflict(); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or
             GraphError { Status: 408 or >= 500 })
         {
-            // Never submit the report twice after a lost response.
-            throw new LetterException("Outlook didn’t confirm the report. Check the folder before trying again.", "report");
+            // A lost reply is ambiguous. Reload the view, never replay the POST.
+            throw new LetterException("Outlook didn’t confirm the report. Refreshing the folder…", "report");
         }
-        if (!restore) return new Moved(reported, destination);
-        try { return await Move(reported, source, destination); }
-        catch (Exception ex) when (ex is LetterException or GraphError or HttpRequestException or OperationCanceledException or JsonException)
+
+        try
         {
-            throw new LetterException("Reported as not junk. Outlook couldn’t confirm moving it back. Refresh to check.", "report");
+            var receipt = await ReadReportItem(response);
+            if (receipt?.Id == id && receipt.IsDraft != true)
+            {
+                if (receipt.ParentFolderId == destination) return new Moved(id, destination);
+                if (restore && receipt.ParentFolderId == source) return await Move(id, source, destination);
+            }
+
+            // A successful report can still describe the pre-move message.
+            // Give the move time to appear. Only retry read-only lookups.
+            int[] delays = [0, 200, 500, 1000];
+            for (int i = 0; i < delays.Length; i++)
+            {
+                await Task.Delay(delays[i], ct);
+                ReportItem? current;
+                try { current = await ReadReportItem(await Request(HttpMethod.Get, lookup)); }
+                catch (GraphError ex) when (ex.Status is 404 or 408 or >= 500) { continue; }
+
+                if (current is null) continue;
+                if (current.Id != id || current.IsDraft == true) break;
+                if (current.ParentFolderId == destination) return new Moved(id, destination);
+                if (string.IsNullOrEmpty(current.ParentFolderId)) continue;
+                if (current.ParentFolderId != source) break;
+
+                // Feedback succeeded but the message stayed put. Scope the
+                // move to its original folder to protect concurrent filing.
+                if (current.IsDraft == false && (restore || i == delays.Length - 1))
+                    return await Move(id, source, destination);
+            }
         }
+        catch (Exception ex) when (ex is LetterException or GraphError or HttpRequestException or
+            OperationCanceledException or JsonException)
+        {
+            // The client reconciles the folder and counts if verification failed.
+        }
+        throw new LetterException("Report accepted. Refreshing the folder to check the move…", "report");
     }
+
+    private static LetterException ReportConflict() =>
+        new("This message changed. Refreshing the folder…", "conflict");
 }

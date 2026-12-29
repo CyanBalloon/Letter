@@ -13,7 +13,14 @@ public static class TestHost
         var path = Path.Combine(Path.GetDirectoryName(typeof(TestHost).Assembly.Location)!, "test-store", Guid.NewGuid().ToString("N"));
         string paused = Path.Combine(Environment.GetEnvironmentVariable("LETTER_TEST_DIR")!, "pause-vpn");
         var vpn = new MockPictures { connected = () => !File.Exists(paused) };
-        return new MailEngine(Local.MailHttp(new FakeGraph { injectStudioArrival = true, echoSend = Environment.GetEnvironmentVariable("LETTER_FORMAT_CHECK")=="1" }), new MockUsers(), new Vault(path), vpn, direct: new MockPictures());
+        var graph = new FakeGraph
+        {
+            injectStudioArrival = true,
+            reportSnapshot = true,
+            loseReportFor = "A-1-junkemail",
+            echoSend = Environment.GetEnvironmentVariable("LETTER_FORMAT_CHECK") == "1"
+        };
+        return new MailEngine(Local.MailHttp(graph), new MockUsers(), new Vault(path), vpn, direct: new MockPictures());
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int Post(nint pointer, int length, nint output) => MailHost.Bridge(pointer, length, output, ref engine, Mock);
@@ -286,6 +293,8 @@ internal static partial class Checks
             await Run(report with { N = ++n, Key = "A-1-drafts", Source = "drafts" }, false);
             await Run(report with { N = ++n, Mode = "invalid" }, false);
             Verify(graph.reports == 1);
+            // A successful report may still describe the previous folder.
+            graph.reportSnapshot = true;
             var correction = report with { N = ++n, Source = "junkemail", Destination = "inbox", Mode = "notJunk" };
             Verify((await Run(correction)).GetProperty("destination").GetString() == "inbox");
             Verify(graph.lastReport == "notJunk" && graph.reports == 2);
@@ -293,6 +302,7 @@ internal static partial class Checks
             await Run(fromSearch);
             var restoredReport = await Run(correction with { N = ++n, Key = fromSearch.Key, Destination = "travel", Mode = "restore" });
             Verify(restoredReport.GetProperty("destination").GetString() == "travel" && graph.lastReport == "notJunk" && graph.reports == 4);
+            graph.reportSnapshot = false;
             graph.reportDenied = true;
             await Run(report with { N = ++n }, false);
             graph.reportDenied = false;
@@ -300,6 +310,7 @@ internal static partial class Checks
             Verify((await Run(report with { N = ++n }, false)).GetProperty("code").GetString() == "report");
             graph.reportLost = false;
             Verify(graph.reports == 6 && graph.sends == 6 && graph.moves == 2);
+            await CheckReportFolders();
 
             // Protected draft storage is scoped to sender, mode and immutable source.
             var imported = System.Text.Json.Nodes.JsonNode.Parse("""

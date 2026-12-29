@@ -52,7 +52,8 @@ internal sealed class FakeGraph : HttpMessageHandler
     internal int sends = 0, updates = 0, moves = 0, reads = 0;
     internal bool injectStudioArrival, echoSend;
     internal int reports;
-    internal bool reportDenied, reportLost;
+    internal bool reportDenied, reportLost, reportSnapshot;
+    internal string? loseReportFor;
     internal string? lastReport;
     readonly UploadGraph upload = new() { Mode="ui" };
     readonly SettingsGraph synced = new();
@@ -229,9 +230,10 @@ internal sealed class FakeGraph : HttpMessageHandler
             reports++;
             lastReport = action;
             if (reportDenied) return new(HttpStatusCode.Forbidden) { Content = new StringContent("{}") };
+            string previous = moved.GetValueOrDefault(messageId, messageId.Split('-', 3).ElementAtOrDefault(2) ?? "inbox");
             if (move) moved[messageId] = action == "junk" ? "junkemail" : "inbox";
-            if (reportLost) throw new HttpRequestException("Lost report confirmation");
-            return Json(new { id = messageId, parentFolderId = moved.GetValueOrDefault(messageId, "inbox") });
+            if (reportLost || messageId == loseReportFor) throw new HttpRequestException("Lost report confirmation");
+            return Json(new { id = messageId, parentFolderId = reportSnapshot ? previous : moved.GetValueOrDefault(messageId, previous) });
         }
         if (request.Method == HttpMethod.Patch)
         {

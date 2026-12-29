@@ -586,6 +586,12 @@ impl Client {
             "move" | "update" | "report" => {
                 self.ui.set_changing(false);
                 self.browse.change = Value::Null;
+                // The report may already have moved the message. Reconcile
+                // the current view and counts without resubmitting feedback.
+                if op == "report" && matches!(s(event, "code"), "report" | "conflict") {
+                    self.page("list");
+                    self.sync_tree();
+                }
             }
             "download" => self.download = false,
             "disconnect" => {

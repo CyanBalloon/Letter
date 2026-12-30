@@ -3,6 +3,8 @@
 use super::*;
 #[path = "qa_format.rs"]
 mod formatting;
+#[path = "qa_multi.rs"]
+mod multi;
 use slint::{Model, Timer, TimerMode};
 use std::{cell::Cell, fs, path::PathBuf};
 
@@ -188,9 +190,9 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
             let closed=panel.is_empty()&&idle;
             let rail=if width>=1320.{242.}else if width>=1100.{224.}else if width>=940.{208.}else{0.};
             let pane=rail+if ui.get_split(){ui.get_list_pixels() as f32+9.}else{0.};
-            let span=if width-pane<490.{29.}else{34.};
-            let tools=pane+if width-pane<490.{7.}else if width-pane<600.{9.}else{20.}+if ui.get_split(){0.}else{40.};
-            let images=tools+span*7.+29.;
+            let span=35.;
+            let tools=pane+if width-pane<620.{16.}else{34.}+if ui.get_split(){0.}else{39.};
+            let images=tools+span*(if ui.get_mail().can_report {3.}else{2.})+18.;
             let paper=pane+((width-pane-ui.get_reader_width() as f32)/2.).max(0.);
             let chosen=|label:&str|ui.get_folders().iter().find(|f|f.title==label).unwrap();
             let loc=|kind:&str,f:BoxEntry|format!("{kind}:{}:{}",f.owner,f.idx);
@@ -201,6 +203,11 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     fs::write(out.join("click"),"ready").unwrap();
                 }
                 1 if rendered&&!ui.get_images_pending()&&ui.get_image_note().is_empty()&&ui.get_links().row_count()>=2=>{
+                    if std::env::var_os("LETTER_MULTI_CHECK").is_some(){
+                        app.action("layout-set:side");
+                        if width==1080.{ui.invoke_resize_list(332.);}
+                        step.set(300);return;
+                    }
                     if selection_test {step.set(190);return;}
                     if std::env::var_os("LETTER_FORMAT_CHECK").is_some(){
                         app.action("settings");app.action("tab:signatures");app.action("sig-new");
@@ -949,10 +956,11 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     shot("preview");app.action("cancel");
                 }
                 196 if closed && rendered => {
-                    drag(&ui,paper+49.,128.,paper+178.,128.);
+                    let (left, y) = if ui.get_reader_width()<490 {(49.,116.)} else {(134.,104.)};
+                    drag(&ui,paper+left,y,paper+left+95.,y);
                     assert!(ui.get_header_selected()&&!ui.get_has_body_selection());
                     shot("address");
-                    tap(&ui,paper+12.,111.);
+                    tap(&ui,paper+12.,101.);
                 }
                 197 if panel=="details" => {
                     shot("details");app.action("cancel");app.action("open:1");
@@ -1006,6 +1014,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     fs::write(out.join("passed"),"Tooltips, subject, sender, formatted and plain mail selections, Ctrl+A/C, context menu, Esc, link preview and details passed with fixture mail").unwrap();
                     let _=slint::quit_event_loop();
                 }
+                300..=345 => {if !multi::run(i,app,&out,rail,paper,&hint_before){return;}}
                 240..=255 => {if !formatting::run(i,app,&out,width,height){return;}}
                 _=>return,
             }

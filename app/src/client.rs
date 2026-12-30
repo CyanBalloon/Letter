@@ -1,5 +1,5 @@
 use super::{
-    BoxEntry, FileRow, IdentityRow, LetterWindow, Message, NamedOption, Theme, model,
+    BoxEntry, FileRow, IdentityRow, LetterWindow, Message, NamedOption, SelectionState, Theme, model,
     render::Queue,
     transport::{self, Transport},
 };
@@ -12,10 +12,12 @@ use std::{
 };
 
 mod actions;
+mod batch;
 mod compose;
 mod messages;
 mod reader;
 mod search;
+mod selection;
 mod settings;
 mod sync;
 mod workspace;
@@ -128,7 +130,9 @@ struct Browse {
     queued: bool,
     advance: Option<Advance>,
     focused: String,
-    undo: Option<Value>,
+    picks: selection::Picks,
+    batch: Option<batch::Batch>,
+    undo: Option<batch::Undo>,
     change: Value,
     retry: String,
     auto_read: String,
@@ -694,6 +698,10 @@ impl Client {
         if matches!(op, "read" | "pictures" | "progress")
             && (key != self.selected || s(&event, "folder") != self.active_folder())
         {
+            return;
+        }
+        if self.browse.batch.is_some() && matches!(op, "move" | "update") {
+            self.batch_result(&event, value);
             return;
         }
         if !flag(&event, "ok") {

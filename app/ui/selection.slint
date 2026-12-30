@@ -1,0 +1,27 @@
+import { Theme, Label, Tool, SelectionState } from "common.slint";
+
+export component SelectionBar inherits Rectangle {
+    in property<SelectionState> picks;
+    in property<string> progress;
+    in property<bool> changing;
+    private property<length> slot:root.width<370px ? 29px : 35px;
+    private property<length> start:root.width - 12px - root.slot * 6;
+    height:66px;
+    Tool {x:10px;y:16px;glyph:"close";size:16px;command:"clear-picks";
+        hint:root.progress!="" ? "Stop after this message (Esc)" : "Clear selection (Esc)";}
+    Label {x:49px;y:0;height:parent.height;width:parent.start - self.x - 2px;
+        font-family:"Letter Medium";font-size:parent.width<370px ? 12px : 14px;
+        text:root.progress!="" ? root.progress : root.picks.count + " selected";}
+    Tool {x:root.start;y:16px;width:root.slot;glyph:root.picks.archived?"inbox":"archive";
+        hint:root.picks.archived?"Return to Inbox (A)":"Archive (A)";command:"archive";enabled:!root.changing;}
+    Tool {x:root.start + root.slot;y:16px;width:root.slot;glyph:"trash";
+        hint:"Move to Deleted Items (Delete)";command:"trash";enabled:!root.changing && root.picks.deletable;}
+    Tool {x:root.start + 2 * root.slot;y:16px;width:root.slot;glyph:"folder";
+        hint:"Move to folder (M)";command:"move-to";enabled:!root.changing;}
+    Tool {x:root.start + 3 * root.slot;y:16px;width:root.slot;glyph:root.picks.mark-read?"read":"unread";
+        hint:root.picks.mark-read?"Mark as read (U)":"Mark as unread (U)";command:"read";enabled:!root.changing;}
+    Tool {x:root.start + 4 * root.slot;y:16px;width:root.slot;glyph:root.picks.flag?"flag":"flag-fill";
+        hue:root.picks.flag?Theme.tone:Theme.gold;hint:root.picks.flag?"Flag (F)":"Remove flag (F)";command:"star";enabled:!root.changing;}
+    Tool {x:root.start + 5 * root.slot;y:16px;width:root.slot;glyph:root.picks.pin?"pin":"pin-fill";
+        hue:root.picks.pin?Theme.tone:Theme.green;hint:root.picks.pin?"Pin (P)":"Unpin (P)";command:"pin";enabled:!root.changing;}
+}

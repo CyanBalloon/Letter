@@ -2,7 +2,11 @@ import { Paints, Scheme, Palettes } from "palettes.slint";
 import { CopyArea } from "copy.slint";
 import { Palette } from "std-widgets.slint";
 
+export struct SelectionState {
+    count:int, mark-read:bool, flag:bool, pin:bool, archived:bool, deletable:bool,
+}
 export struct Message {
+    marked:bool,
     folder-title:string, archived:bool, deleted:bool, junk:bool, can-report:bool,
     idx: int, pinned:bool, draft:bool, attached: bool, sender: string, from: string, subject: string, preview: string,
     stamp: string, date: string, unread: bool, starred: bool, heading: string, initials: string,
@@ -37,6 +41,7 @@ export global Theme {
     out property <string> gold: night ? "goldDark" : "gold";
     out property <color> warn: night ? #f3c99b : #83501c;
     pure callback tip(string) -> styled-text;
+    pure callback subject-tip(string) -> styled-text;
     pure callback asset(string) -> image;
     changed night=>{Palette.color-scheme=night ? ColorScheme.dark : ColorScheme.light;}
     callback action(string);
@@ -55,6 +60,7 @@ export component Selectable inherits Rectangle {
     in property<TextVerticalAlignment> vertical-alignment:center;
     in property<TextHorizontalAlignment> horizontal-alignment:left;
     in property<int> lines:1;
+    in property<bool> elide-end;
     out property<bool> has-selection:value.has-selection;
     clip:true;
     preferred-height:value.preferred-height;
@@ -68,12 +74,18 @@ export component Selectable inherits Rectangle {
         value:=StyledText {
             x:0;y:0;width:root.width;height:root.height;
             default-font-size:root.font-size;default-font-family:root.font-family;
-            default-color:root.ink;horizontal-alignment:root.horizontal-alignment;vertical-alignment:root.vertical-alignment;
+            default-color:root.elide-end && !self.has-selection ? transparent : root.ink;horizontal-alignment:root.horizontal-alignment;vertical-alignment:root.vertical-alignment;
             selectable:true;max-lines:root.lines;
             selection-background-color:Theme.accent;
             selection-foreground-color:Theme.night?Theme.side:#ffffff;
             text:@markdown("\{root.text}");
         }
+    }
+    // StyledText wraps at a word boundary. Draw an ellipsis when idle while
+    // leaving the original string available for selection and Copy all text.
+    if root.elide-end && !value.has-selection : Label {
+        x:0;y:0;width:parent.width;height:parent.height;
+        text:root.text;font-family:root.font-family;font-size:root.font-size;color:root.ink;
     }
 }
 export component Caption inherits Label {
@@ -119,7 +131,24 @@ export component ScrollRail inherits Rectangle {
 
 // Tooltip must come after the click surface so it observes hover before
 // the TouchArea accepts the event. Keep it on the parent for disabled buttons.
+// Capture modifiers on press, including over the quick actions on a row.
+export component RowTap inherits TouchArea {
+    in property<int> row-index:-1;
+    out property<string> selection;
+    callback activated;
+    pointer-event(e)=>{
+        if(e.kind==PointerEventKind.down){
+            self.selection=self.row-index<0 ? "" : e.modifiers.shift ? (e.modifiers.control ? "add-range:" : "range:") : e.modifiers.control ? "toggle-row:" : "";
+        }
+    }
+    clicked=>{
+        if(self.selection!=""){ Theme.action(self.selection + self.row-index); }
+        else{ self.activated(); }
+    }
+}
+
 export component Tool inherits Rectangle {
+    in property<int> row-index:-1;
     in property <string> glyph;
     in property <string> hue: Theme.tone;
     in property <length> size: 18px;
@@ -135,22 +164,22 @@ export component Tool inherits Rectangle {
     accessible-role: button;
     accessible-label: hint;
     accessible-enabled:root.enabled;
-    accessible-action-default=>{if(root.enabled){tap.clicked();}}
+    accessible-action-default=>{if(root.enabled){tap.activated();}}
     forward-focus:key-target;
     border-width:self.focused?1px:0px;border-color:Theme.accent;
     key-target:=FocusScope{
         width:0px;enabled:root.tab-stop && root.enabled;
         key-pressed(event)=>{
-            if(event.text==Key.Space || event.text==Key.Return){if(!event.repeat){tap.clicked();}return accept;}
+            if(event.text==Key.Space || event.text==Key.Return){if(!event.repeat){tap.activated();}return accept;}
             return reject;
         }
     }
     opacity: enabled ? 1 : 0.33;
     background: tap.has-hover && enabled ? Theme.hover : active ? Theme.tint : transparent;
     Icon { x:(parent.width - self.width)/2; y:(parent.height - self.width)/2; width:root.size; glyph:root.glyph; hue:root.hue; }
-    tap := TouchArea {
-        enabled:root.enabled; mouse-cursor:pointer;
-        clicked => {
+    tap := RowTap {
+        row-index:root.row-index;enabled:root.enabled; mouse-cursor:pointer;
+        activated => {
             if (root.command != "") { Theme.action(root.command); }
             root.clicked();
         }

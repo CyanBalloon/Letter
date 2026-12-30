@@ -323,7 +323,7 @@ impl Client {
                         || self
                             .tree
                             .get(f.idx as usize)
-                            .is_some_and(|folder| s(folder, "id") != self.active_folder())
+                            .is_some_and(|folder| self.can_move_to(s(folder, "id")))
                 })
                 .cloned(),
         ));

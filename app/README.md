@@ -1,4 +1,4 @@
-# Letter 0.3.12 for Windows
+# Letter 0.3.13 for Windows
 
 [Windows setup and build guide](../WINDOWS.md)
 
@@ -21,6 +21,12 @@ Type in the search box to search the current account. Click the magnifying glass
 Use the filter menu beside search for unread, flagged, pinned or attached mail. Quick filters work on loaded results. Microsoft limits [text searches](https://learn.microsoft.com/en-us/graph/search-query-parameter#use-search-on-message-collections) to 1,000 results. Narrow the date range if necessary. Use **Load more** for older mail or **Retry** after an interrupted page. Refresh preserves loaded pages. Live mail checks on return, about every 25 seconds while visible and about once per minute in the tray. F5 refreshes the folder tree too.
 
 Hover over a row for quick actions. The dot changes read status without opening the message. Unread senders and subjects are blue. Use **Undo** or **Ctrl+Z** while the move notice is visible. In text fields, Ctrl+Z edits text. In split view, archiving or deleting the current message opens the next visible message, checking for older mail at a page boundary. Moving another row leaves the current message in place. In a full-page reader a move returns to the list.
+
+**Ctrl+click** adds or removes one message. **Shift+click** selects every message from the last individually selected row through the one you click, in the order shown. **Ctrl+Shift+click** adds a range to the current selection. Checkboxes appear while selecting. Use **Esc** to clear the selection or click a message to open it. Selecting messages this way leaves their read status unchanged.
+
+Use the selection toolbar to archive, delete, move, mark read or unread, flag, or pin. **Ctrl+Z** undoes the whole group move while the notice is visible. **Esc** during a group action stops after the current message. Actions stay within the current account and apply only to selected rows. New results and hidden rows are excluded.
+
+In the reading pane, hover over a single-line subject to see its full text. **More** contains additional message actions, including Reply all, Forward, Move, Pin and Flag.
 
 ## Sync Letter across computers
 
@@ -67,7 +73,9 @@ Microsoft acceptance does not guarantee delivery. If a send result is uncertain,
 | Keys | Action |
 | --- | --- |
 | Ctrl+N | Compose or resume |
-| Ctrl+A, Ctrl+C | Select all text in the focused area, copy selected text |
+| Ctrl+A | Select loaded rows in the list, or all text in the reader or a text field |
+| Ctrl+C | Copy selected text |
+| Shift+↑ / ↓ | Extend a range in the message list |
 | Ctrl+F or / | Focus search |
 | Ctrl+Shift+F | Search options |
 | Ctrl+Z | Undo the last move, archive or delete while Undo is available |

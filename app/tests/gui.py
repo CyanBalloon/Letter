@@ -55,6 +55,7 @@ if __name__=="__main__":
     p.add_argument("scale",type=float,nargs="?",default=1)
     p.add_argument("--features",action="store_true",help="Exercise cross-account search and compose features on a fresh mailbox")
     p.add_argument("--reader",action="store_true",help="Check reader layout, image menu and junk reporting with synthetic messages")
+    p.add_argument("--multi",action="store_true",help="Check message selection, batch actions, group undo and subject hover")
     p.add_argument("--selection",action="store_true",help="Check native text selection, clipboard routing and link gestures")
     p.add_argument("--format",action="store_true",help="Check rich composing, recipient hints and appearance themes")
     a=p.parse_args()
@@ -62,6 +63,8 @@ if __name__=="__main__":
     if a.features: os.environ["LETTER_FEATURE_CHECK"]="1"
     os.environ.pop("LETTER_READER_CHECK", None)
     if a.reader: os.environ["LETTER_READER_CHECK"]="1"
+    os.environ.pop("LETTER_MULTI_CHECK", None)
+    if a.multi: os.environ["LETTER_MULTI_CHECK"]="1"
     os.environ.pop("LETTER_SELECTION_CHECK", None)
     if a.selection: os.environ["LETTER_SELECTION_CHECK"]="1"
     os.environ.pop("LETTER_FORMAT_CHECK", None)

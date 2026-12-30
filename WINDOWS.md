@@ -10,9 +10,9 @@ The setup executable is unsigned. You can compare its SHA-256 hash with the [pub
 
 **Portable option.** Install the [.NET 10 x64 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) in its standard location. Extract the entire [portable ZIP](https://github.com/CyanBalloon/Letter/releases/latest/download/Letter-Windows-x64.zip) into its own writable folder and run `Letter.exe`.
 
-Letter 0.3.12 starts the current update channel. If you have a previous installation, quit it with **Ctrl+Q** and choose a fresh folder. Letter uses its own Windows profile. It does not import data from other mail clients.
+If you’re upgrading from a version older than 0.3.12, quit it with **Ctrl+Q** and choose a fresh folder. Letter uses its own Windows profile. It does not import data from other mail clients.
 
-For future releases use **Settings → Updates → Download update → Restart and update**. Letter checks the [signed release notice on `master`](https://github.com/CyanBalloon/Letter/blob/master/updates/Letter-Windows-x64.latest.json). The app keeps sign-ins, preferences and drafts outside the installation directory.
+In Letter 0.3.12 or later, use **Settings → Updates → Download update → Restart and update**. Letter checks the [signed release notice on `master`](https://github.com/CyanBalloon/Letter/blob/master/updates/Letter-Windows-x64.latest.json). The app keeps sign-ins, preferences and drafts outside the installation directory.
 
 ## Get the source
 

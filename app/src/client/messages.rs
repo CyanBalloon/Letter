@@ -24,6 +24,8 @@ impl Client {
         self.ui.set_search_results(Default::default());
         self.ui.set_filter("All".into());
         self.ui.set_focus_index(-1);
+        self.ui.set_picks(SelectionState::default());
+        self.ui.set_batch_progress("".into());
         self.ui.set_can_undo(false);
         self.ui.set_retry_page(false);
         self.ui.set_rows(Default::default());
@@ -271,7 +273,7 @@ impl Client {
         self.local_pin(id)
             .unwrap_or_else(|| self.browse.pins.contains(id))
     }
-    fn item_pinned(&self, item: &Value) -> bool {
+    pub(super) fn item_pinned(&self, item: &Value) -> bool {
         let id = s(item, "id");
         self.options(&self.id)["messagePins"][key(s(item, "folder"))][key(id)]
             .as_bool()
@@ -305,7 +307,7 @@ impl Client {
         let source = self.item_folder(id).to_owned();
         self.pin_in(&source, id, value);
     }
-    fn pin_in(&mut self, source: &str, id: &str, value: Option<bool>) {
+    pub(super) fn pin_in(&mut self, source: &str, id: &str, value: Option<bool>) {
         let account = self.id.clone();
         let folder = key(source);
         let pins = &mut self.options_mut(&account)["messagePins"][folder];
@@ -466,6 +468,7 @@ impl Client {
             )
         });
         self.visible = order;
+        self.reconcile_picks();
         let mut heading = "";
         let mut entries = Vec::with_capacity(self.visible.len());
         for &idx in &self.visible {
@@ -476,6 +479,7 @@ impl Client {
                 if group == heading { "" } else { group },
             );
             m.pinned = self.item_pinned(&self.items[idx]);
+            m.marked = self.picked(idx);
             self.locate(&mut m, &self.items[idx]);
             entries.push(m);
             heading = group;
@@ -495,6 +499,7 @@ impl Client {
         if !matches!(filter, "All" | "Unread" | "Flagged" | "Pinned") {
             return;
         }
+        self.clear_picks();
         self.popup("");
         self.ui.set_filter(filter.into());
         self.ui.set_unread_only(filter == "Unread");
@@ -554,6 +559,7 @@ impl Client {
         };
         if let Some(&idx) = self.visible.get(next) {
             self.next_after_page = None;
+            self.clear_picks();
             if self.ui.get_split() || !self.selected.is_empty() {
                 self.open(idx, true);
             } else {
@@ -632,6 +638,12 @@ impl Client {
     }
     pub(super) fn change(&mut self, kind: &str, index: Option<usize>, destination: &str) {
         if self.ui.get_changing() || self.ui.get_sending() {
+            return;
+        }
+        if self.browse.picks.active() {
+            if index.is_none() {
+                self.change_picks(kind, destination);
+            }
             return;
         }
         let Some(idx) = self.target(index) else {
@@ -804,7 +816,7 @@ impl Client {
         if !moved.is_empty() && !dest.is_empty() {
             saved["key"] = json!(moved);
             saved["destination"] = json!(dest);
-            self.browse.undo = Some(saved);
+            self.browse.undo = Some(batch::Undo::Single(saved));
             self.ui.set_can_undo(true);
         }
         // A move shifts Outlook's offsets. Refresh loaded pages before using
@@ -853,23 +865,29 @@ impl Client {
         if !self.ui.get_can_undo() || self.ui.get_changing() {
             return;
         }
-        if let Some(saved) = self.browse.undo.clone() {
-            self.browse.advance = None;
-            let mut job = json!({"op":"move","key":saved["key"],"source":saved["destination"],"destination":saved["item"]["folder"]});
-            let correction = match s(&saved, "report") {
-                "junk" if s(&saved["item"], "folder") == self.destination("inbox") => "notJunk",
-                "junk" => "restore",
-                "notJunk" => "junk",
-                _ => "",
-            };
-            if !correction.is_empty() {
-                job["op"] = json!("report");
-                job["mode"] = json!(correction);
-            }
-            self.browse.change = saved;
-            self.browse.change["kind"] = json!("undo");
-            self.ui.set_changing(true);
-            self.request(job);
+        self.browse.advance = None;
+        match self.browse.undo.take() {
+            Some(batch::Undo::Group(group)) => self.undo_group(group),
+            Some(batch::Undo::Single(saved)) => self.undo_one(saved),
+            None => {}
         }
+    }
+
+    fn undo_one(&mut self, saved: Value) {
+        let mut job = json!({"op":"move","key":saved["key"],"source":saved["destination"],"destination":saved["item"]["folder"]});
+        let correction = match s(&saved, "report") {
+            "junk" if s(&saved["item"], "folder") == self.destination("inbox") => "notJunk",
+            "junk" => "restore",
+            "notJunk" => "junk",
+            _ => "",
+        };
+        if !correction.is_empty() {
+            job["op"] = json!("report");
+            job["mode"] = json!(correction);
+        }
+        self.browse.change = saved;
+        self.browse.change["kind"] = json!("undo");
+        self.ui.set_changing(true);
+        self.request(job);
     }
 }

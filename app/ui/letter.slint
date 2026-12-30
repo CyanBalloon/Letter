@@ -2,15 +2,19 @@ import "../../assets/fonts/inter-400.ttf";
 import "../../assets/fonts/inter-600.ttf";
 import "../../assets/fonts/newsreader-500.ttf";
 
-import {Message, BoxEntry, FileRow, IdentityRow, NamedOption, HitBox, Theme, Label, Selectable, Caption, Icon, Tool, Button, FolderRow, Rule, InputLine, Toggle, MenuItem, PopupCard, ScrollRail} from "common.slint";
+import {Message, SelectionState, RowTap, BoxEntry, FileRow, IdentityRow, NamedOption, HitBox, Theme, Label, Selectable, Caption, Icon, Tool, Button, FolderRow, Rule, InputLine, Toggle, MenuItem, PopupCard, ScrollRail} from "common.slint";
 import { Settings } from "settings.slint";
 import { ImageMenu, ImageOptions, ImagePrivacy } from "images.slint";
+import { SelectionBar } from "selection.slint";
 import { ReaderHeader } from "reader.slint";
 import { CopyArea } from "copy.slint";
 import { ComposeTools, FormatBar, RichInput, LinkDialog } from "editor.slint";
 export { Theme, ComposeTools }
 export component LetterWindow inherits Window {
     in property <[Message]> rows;
+    in property<SelectionState> picks;
+    in property<string> batch-progress;
+    private property<bool> selecting:root.picks.count>0;
     in property <[BoxEntry]> folders;
     in property <[IdentityRow]> accounts;
     in property <[FileRow]> files;
@@ -273,6 +277,7 @@ export component LetterWindow inherits Window {
                 else if(quick-input.has-focus){shortcuts.focus();}
                 else if(root.header-selected){shortcuts.focus();}
                 else if(root.has-body-selection){root.text-gesture("clear",0,0,false);}
+                else if(root.selecting || root.batch-progress!=""){Theme.action("clear-picks");}
                 else if(root.hide-list || root.position>0){Theme.action("back");}
                 else if(root.query!="" || root.search-active){Theme.action("clear-search");}
                 else {Theme.action("stop-advance");}
@@ -287,6 +292,7 @@ export component LetterWindow inherits Window {
             }
             if(root.panel!=""||root.drawer||search.has-focus||event.modifiers.alt||event.modifiers.meta){return reject;}
             if(event.modifiers.control){
+                if(event.text=="a" && root.position==0 && !event.modifiers.shift){Theme.action("select-all");return accept;}
                 if(event.text=="a" && root.position>0 && root.ready && !root.waiting && !root.failed && !event.modifiers.shift){root.select-body();return accept;}
                 if(event.text=="c" && root.has-body-selection && !event.modifiers.shift){root.text-gesture("copy",0,0,false);return accept;}
                 if(event.text=="z" && !event.modifiers.shift && !event.repeat && root.can-undo && !root.changing){Theme.action("undo");return accept;}
@@ -297,6 +303,7 @@ export component LetterWindow inherits Window {
                 return reject;
             }
             if(event.text==Key.F5){Theme.action("refresh");return accept;}
+            if(event.modifiers.shift && root.showing-list && (event.text==Key.DownArrow || event.text==Key.UpArrow)){Theme.action(event.text==Key.DownArrow ? "range-down":"range-up");return accept;}
             if(event.text==Key.DownArrow || event.text==Key.UpArrow){Theme.action(event.text==Key.DownArrow ? "down-row":"up-row");return accept;}
             if(event.text==Key.PageDown || event.text==Key.PageUp){root.scroll-body((event.text==Key.PageDown?1:-1)*root.reader-height*0.8);return accept;}
             if(event.repeat && event.text!="j" && event.text!="k"){return reject;}
@@ -312,20 +319,27 @@ export component LetterWindow inherits Window {
       mailbox := Rectangle {
         x:root.side-w; y:0; visible:root.showing-list;
         width:root.list-w;height:parent.height;background:Theme.middle;
-        property<length> title-left:root.small-screen ? 60px:20px;
-        if root.small-screen : Tool {x:15px;y:19px;glyph:"menu";hint:"Show folders";clicked=>{root.drawer=true;}}
-        if root.small-screen&&root.show-update:Rectangle{x:40px;y:21px;width:8px;height:8px;border-radius:4px;background:Theme.accent;}
-        property<length> title-reserve:root.width>=1080px || root.small-screen ? 164px:130px;
-        box-name:=Selectable {x:mailbox.title-left;y:11px;height:49px;width:min(parent.width - self.x - mailbox.title-reserve,self.preferred-width + 2px);text:root.search-active && root.applied-scope!=1 ? "Results":root.box-title;
-            font-size:mailbox.width<385px ? 26px:31px;font-family:"Letter Serif";
-            Tooltip { text:Theme.tip(root.search-active && root.applied-scope!=1 ? root.user:root.user+"  ·  "+root.box-title); }}
-        if root.folder>=0 && (!root.search-active || root.applied-scope==1):Tool{x:box-name.x + box-name.width + 4px;y:16px;size:16px;
-            glyph:root.folder-favorite?"star-fill":"star";hue:root.folder-favorite?Theme.green:Theme.tone;
-            command:"favorite-current";hint:root.folder-favorite?"Unpin folder":"Pin folder";}
-        if root.small-screen:Tool{x:parent.width - 122px;y:16px;glyph:"compose";command:"compose";enabled:root.has-account && root.draft-ready;hint:"Compose (Ctrl+N)";}
-        if root.width>=1080px : Tool {x:parent.width - 122px;y:16px;glyph:"menu";active:root.in-split;command:"layout";hint:"Toggle reading pane (V)";}
-        Tool {x:parent.width - 85px;y:16px;glyph:root.compact ? "roomy":"compact";active:root.compact;command:"compact";hint:root.compact ? "Show previews (C)":"One line per email (C)";}
-        Tool {x:parent.width - 48px;y:16px;glyph:"refresh";hint:"Refresh mail and folders (F5)";command:"refresh";enabled:root.has-account&&!root.busy;}
+        heading := Rectangle {
+            x:0;y:0;width:parent.width;height:66px;
+            visible:!root.selecting && root.batch-progress=="";
+            property<length> title-left:root.small-screen ? 60px:20px;
+            if root.small-screen : Tool {x:15px;y:19px;glyph:"menu";hint:"Show folders";clicked=>{root.drawer=true;}}
+            if root.small-screen&&root.show-update:Rectangle{x:40px;y:21px;width:8px;height:8px;border-radius:4px;background:Theme.accent;}
+            property<length> title-reserve:root.width>=1080px || root.small-screen ? 164px:130px;
+            box-name:=Selectable {x:heading.title-left;y:11px;height:49px;width:min(parent.width - self.x - heading.title-reserve,self.preferred-width + 2px);text:root.search-active && root.applied-scope!=1 ? "Results":root.box-title;
+                font-size:mailbox.width<385px ? 26px:31px;font-family:"Letter Serif";
+                Tooltip { text:Theme.tip(root.search-active && root.applied-scope!=1 ? root.user:root.user+"  ·  "+root.box-title); }}
+            if root.folder>=0 && (!root.search-active || root.applied-scope==1):Tool{x:box-name.x + box-name.width + 4px;y:16px;size:16px;
+                glyph:root.folder-favorite?"star-fill":"star";hue:root.folder-favorite?Theme.green:Theme.tone;
+                command:"favorite-current";hint:root.folder-favorite?"Unpin folder":"Pin folder";}
+            if root.small-screen:Tool{x:parent.width - 122px;y:16px;glyph:"compose";command:"compose";enabled:root.has-account && root.draft-ready;hint:"Compose (Ctrl+N)";}
+            if root.width>=1080px : Tool {x:parent.width - 122px;y:16px;glyph:"menu";active:root.in-split;command:"layout";hint:"Toggle reading pane (V)";}
+            Tool {x:parent.width - 85px;y:16px;glyph:root.compact ? "roomy":"compact";active:root.compact;command:"compact";hint:root.compact ? "Show previews (C)":"One line per email (C)";}
+            Tool {x:parent.width - 48px;y:16px;glyph:"refresh";hint:"Refresh mail and folders (F5)";command:"refresh";enabled:root.has-account&&!root.busy;}
+        }
+        if root.selecting || root.batch-progress!="" : SelectionBar {
+            x:0;y:0;width:parent.width;picks:root.picks;progress:root.batch-progress;changing:root.changing;
+        }
         Rectangle {
             x:18px; y:77px; width:parent.width - 152px; height:40px; border-radius:8px; background:Theme.paper;
             border-width:1px; border-color:search.has-focus ? Theme.accent : Theme.line;
@@ -381,18 +395,18 @@ export component LetterWindow inherits Window {
             letters := VerticalLayout {
                 x:0;y:0;width:list.width;height:self.preferred-height;spacing:0px;padding:0px;
                 for entry[i] in root.rows: tile-row := Rectangle {
-                    property<bool> chosen:root.mail.idx==entry.idx;
+                    property<bool> chosen:entry.marked || root.mail.idx==entry.idx;
                     property<length> offset:entry.heading=="" ? 0px:36px;
                     height:self.offset + (root.compact ? 46px:98px);
                     if tile-row.offset>0px : Caption {x:22px;y:4px;height:24px;width:parent.width - 44px;text:entry.heading;}
                     tile := Rectangle {
                         x:9px;y:tile-row.offset;width:parent.width - 18px;height:parent.height - self.y - (root.compact ? 3px:5px);border-radius:8px;
                         background:tile-row.chosen ? Theme.chosen : row-click.has-hover || read-click.has-hover || tools.over || root.focus-index==entry.idx ? Theme.hover:transparent;
-                        property<bool> hovered:row-click.has-hover || read-click.has-hover || tools.over;
-                        property<bool> tab-actions:root.panel=="" && !root.drawer && !root.quick && root.showing-list && (entry.idx==root.action-row || (root.action-row<0 && i==0));
-                        accessible-role:button;accessible-label:entry.sender+"  ·  "+entry.subject;
-                        accessible-action-default=>{row-click.clicked();}
-                        property<length> gutter:24px;
+                        property<bool> hovered:!root.selecting && (row-click.has-hover || read-click.has-hover || tools.over);
+                        property<bool> tab-actions:!root.selecting && root.panel=="" && !root.drawer && !root.quick && root.showing-list && (entry.idx==root.action-row || (root.action-row<0 && i==0));
+                        accessible-role:button;accessible-label:(entry.marked?"Selected. ":"")+entry.sender+"  ·  "+entry.subject;
+                        accessible-action-default=>{row-click.activated();}
+                        property<length> gutter:root.selecting ? 29px : 24px;
                         property<length> info-width:tile.hovered ? 132px : min(64px,stamp.preferred-width) + 23px +
                             (entry.attached?17px:0px) + (entry.pinned?17px:0px) + (entry.starred?17px:0px);
                         property<length> sender-width:root.compact ? min(274px,round(parent.width * 0.257 / 1px) * 1px) : self.width - self.info-width - self.gutter;
@@ -404,7 +418,17 @@ export component LetterWindow inherits Window {
                             if entry.starred : Icon {x:entry.pinned?17px:0px;y:0;width:13px;glyph:"flag-fill";hue:Theme.gold;}
                             if entry.attached : Icon {x:(entry.pinned?17px:0px) + (entry.starred?17px:0px);y:0;width:13px;glyph:"clip";}
                         }
-                        if entry.unread || tile.hovered : Rectangle {
+                        if root.selecting : Rectangle {
+                            x:5px;y:14px;width:14px;height:14px;border-radius:4px;
+                            background:entry.marked ? Theme.accent : transparent;
+                            border-width:1px;border-color:entry.marked ? Theme.accent : Theme.faint;
+                            if entry.marked: Path {
+                                x:3px;y:4px;width:8px;height:6px;
+                                stroke:Theme.night ? Theme.side : #ffffff;stroke-width:1.7px;
+                                commands:"M0 3 L3 6 L8 0";
+                            }
+                        }
+                        if !root.selecting && (entry.unread || tile.hovered) : Rectangle {
                             x:9px;y:root.compact ? 18px : 19px;width:6px;height:6px;border-radius:3px;
                             border-width:1px;border-color:entry.unread?Theme.unread:Theme.dim;background:entry.unread?Theme.unread:transparent;
                         }
@@ -420,24 +444,26 @@ export component LetterWindow inherits Window {
                             color:entry.unread ? Theme.unread:Theme.ink;
                         }
                         if !root.compact : Label {x:tile.gutter;y:59px;height:22px;width:parent.width - self.x - 16px;text:entry.folder-title=="" ? entry.preview:entry.folder-title+"   ·   "+entry.preview;font-size:13px;color:Theme.dim;}
-                        row-click := TouchArea {mouse-cursor:pointer;
-                            clicked=>{shortcuts.focus();Theme.action("open:\{entry.idx}");}
-                            double-clicked=>{Theme.action("expand:\{entry.idx}");}
+                        row-click := RowTap {mouse-cursor:pointer;row-index:entry.idx;
+                            activated=>{shortcuts.focus();Theme.action("open:\{entry.idx}");}
+                            double-clicked=>{if(self.selection==""){Theme.action("expand:\{entry.idx}");}}
                             Tooltip { text:Theme.tip(entry.sender+"  ·  "+entry.subject); }
                         }
-                        read-click := TouchArea {x:0;y:0;width:22px;height:root.compact ? parent.height : 44px;mouse-cursor:pointer;
-                            clicked=>{Theme.action("read:\{entry.idx}");} Tooltip { text:Theme.tip(entry.unread ? "Mark as read (U)":"Mark as unread (U)"); }}
+                        read-click := RowTap {row-index:entry.idx;x:0;y:0;width:root.selecting ? 27px : 22px;height:root.compact ? parent.height : 44px;mouse-cursor:pointer;
+                            activated=>{shortcuts.focus();Theme.action((root.selecting ? "toggle-row:" : "read:") + entry.idx);}
+                            Tooltip { text:Theme.tip(root.selecting ? (entry.marked ? "Remove from selection" : "Add to selection") : entry.unread ? "Mark as read (U)":"Mark as unread (U)"); }}
                         tools := Rectangle {
+                            visible:!root.selecting;
                             property<bool> over:action-hover.has-hover||pin.over||mark.over||flag.over||file.over;
                             property<bool> keyed:pin.focused || mark.focused || flag.focused || file.focused;
                             changed keyed=>{if(self.keyed){Theme.action("reveal:"+entry.idx);}}
                             x:parent.width - 129px;y:root.compact ? 5px:6px;width:122px;height:32px;
                             opacity:tile.hovered ? 1:0;
-                            action-hover := TouchArea {}
-                            pin := Tool {x:0;y:0;width:30px;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.pinned ? "pin-fill":"pin";hue:entry.pinned ? Theme.green:Theme.tone;command:"pin:\{entry.idx}";hint:entry.pinned ? "Unpin (P)":"Pin (P)";}
-                            mark := Tool {x:30px;y:0;width:30px;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.unread?"read":"unread";command:"read:\{entry.idx}";hint:entry.unread?"Mark as read (U)":"Mark as unread (U)";enabled:!root.changing;}
-                            flag := Tool {x:60px;y:0;width:30px;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.starred?"flag-fill":"flag";hue:entry.starred ? Theme.gold:Theme.tone;command:"star:\{entry.idx}";hint:entry.starred?"Remove flag (F)":"Flag (F)";enabled:!root.changing;}
-                            file := Tool {x:90px;y:0;width:30px;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.archived?"inbox":"archive";command:"archive:\{entry.idx}";hint:entry.archived?"Return to Inbox (A)":"Archive (A)";enabled:!root.changing;}
+                            action-hover := RowTap {row-index:entry.idx;activated=>{row-click.activated();}}
+                            pin := Tool {x:0;y:0;width:30px;row-index:entry.idx;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.pinned ? "pin-fill":"pin";hue:entry.pinned ? Theme.green:Theme.tone;command:"pin:\{entry.idx}";hint:entry.pinned ? "Unpin (P)":"Pin (P)";}
+                            mark := Tool {x:30px;y:0;width:30px;row-index:entry.idx;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.unread?"read":"unread";command:"read:\{entry.idx}";hint:entry.unread?"Mark as read (U)":"Mark as unread (U)";enabled:!root.changing;}
+                            flag := Tool {x:60px;y:0;width:30px;row-index:entry.idx;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.starred?"flag-fill":"flag";hue:entry.starred ? Theme.gold:Theme.tone;command:"star:\{entry.idx}";hint:entry.starred?"Remove flag (F)":"Flag (F)";enabled:!root.changing;}
+                            file := Tool {x:90px;y:0;width:30px;row-index:entry.idx;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.archived?"inbox":"archive";command:"archive:\{entry.idx}";hint:entry.archived?"Return to Inbox (A)":"Archive (A)";enabled:!root.changing;}
                         }
                     }
                 }
@@ -473,39 +499,36 @@ export component LetterWindow inherits Window {
       pane := Rectangle {
         x:root.side-w + (root.split ? root.list-w + 9px:0px);y:0;width:parent.width - self.x;height:parent.height;
         property<length> inset:self.width<620px ? 24px:42px;
-        property<length> bar:self.width<490px ? 7px : self.width<600px ? 9px : 20px;
-        property<length> start:self.bar + (root.split?0px:40px);
-        property<length> step:self.width<490px?29px:34px;
-        property<length> mark-x:self.start + self.step * 3 + 10px;
-        property<length> move-x:self.mark-x + self.step * 3;
-        property<length> image-x:self.move-x + self.step + 1px;
-        property<length> more-x:self.image-x + 44px;
+        property<length> bar:self.inset - 8px;
+        property<length> step:35px;
+        property<length> start:self.bar + (root.split ? 0px : self.step + 4px);
+        property<bool> show-images:root.ready && (root.can-load-direct || root.images-off);
+        property<length> image-x:self.start + self.step * (root.mail.can-report ? 3 : 2);
+        property<length> more-x:self.image-x + (self.show-images ? 43px : 0px);
+        property<length> nav-x:self.width - self.bar - (root.split ? 4 : root.in-split ? 3 : 2) * self.step;
         visible:root.position>0;
-        if !root.split : Tool {x:pane.bar;y:8px;glyph:"left";hint:"Back (Esc)";command:"back";}
-        Tool{x:pane.start;width:pane.step;y:8px;glyph:root.mail.archived?"inbox":"archive";
+        if !root.split : Tool {x:pane.bar;y:6px;glyph:"left";hint:"Back (Esc)";command:"back";}
+        Tool{x:pane.start;y:6px;glyph:root.mail.archived?"inbox":"archive";
             hint:root.mail.archived?"Return to Inbox (A)":"Archive (A)";command:"archive";enabled:!root.changing;}
-        Tool{x:pane.start + pane.step;width:pane.step;y:8px;glyph:"trash";hint:"Move to Deleted Items (Delete)";command:"trash";enabled:!root.changing && !root.mail.deleted;}
-        Tool{x:pane.start + pane.step * 2;width:pane.step;y:8px;glyph:root.mail.junk?"not-junk":"junk";hint:root.mail.junk?"Report as not junk and move to Inbox":"Report junk and move to Junk Email";
-            command:"report-junk";enabled:root.ready && root.mail.can-report && !root.changing;tab-stop:true;}
-        Rectangle{x:pane.mark-x - 6px;y:15px;width:1px;height:20px;background:Theme.line;}
-        Tool{x:pane.mark-x;width:pane.step;y:8px;glyph:root.mail.unread?"read":"unread";hint:root.mail.unread?"Mark read (U)":"Mark unread (U)";command:"read";enabled:!root.changing;}
-        Tool{x:pane.mark-x + pane.step;width:pane.step;y:8px;glyph:root.mail.pinned?"pin-fill":"pin";hint:root.mail.pinned?"Unpin (P)":"Pin (P)";hue:root.mail.pinned?Theme.green:Theme.tone;command:"pin";}
-        Tool{x:pane.mark-x + pane.step * 2;width:pane.step;y:8px;glyph:root.mail.starred?"flag-fill":"flag";hint:root.mail.starred?"Remove flag (F)":"Flag (F)";hue:root.mail.starred?Theme.gold:Theme.tone;command:"star";enabled:!root.changing;}
-        Tool{x:pane.move-x;width:pane.step;y:8px;glyph:"folder";hint:"Move to folder (M)";command:"move-to";enabled:!root.changing;}
-        ImageOptions{x:pane.image-x;y:8px;status:root.image-status;active:root.panel=="image-menu";direct:root.direct-view;
-            attention:root.image-alert!="";available:root.ready && (root.can-load-direct || root.images-off);}
-        Tool{x:pane.more-x;width:pane.step;y:8px;glyph:"dots";hint:"More actions";command:"more-actions";}
+        Tool{x:pane.start + pane.step;y:6px;glyph:"trash";hint:"Move to Deleted Items (Delete)";command:"trash";enabled:!root.changing && !root.mail.deleted;}
+        if root.mail.can-report : Tool{x:pane.start + pane.step * 2;y:6px;glyph:root.mail.junk?"not-junk":"junk";
+            hint:root.mail.junk?"Report as not junk and move to Inbox":"Report junk and move to Junk Email";
+            command:"report-junk";enabled:root.ready && !root.changing;tab-stop:true;}
+        if pane.show-images : ImageOptions{x:pane.image-x;y:6px;status:root.image-status;active:root.panel=="image-menu";
+            direct:root.direct-view;attention:root.image-alert!="";available:true;}
+        Tool{x:pane.more-x;y:6px;glyph:"dots";hint:"More actions";command:"more-actions";tab-stop:true;active:root.panel=="more-actions";}
         if !root.split && pane.width>=760px:Rectangle{
-            x:pane.more-x + 42px;y:8px;width:parent.width - self.x - pane.bar - 256px;height:34px;border-radius:7px;background:crumb.has-hover?Theme.hover:transparent;
-            Label{x:8px;y:0;width:parent.width - 16px;height:parent.height;color:Theme.dim;font-size:13px;text:root.user+"  /  "+root.box-title;horizontal-alignment:center;}
+            x:pane.more-x + 48px;y:6px;width:pane.nav-x - self.x - 110px;height:34px;border-radius:7px;background:crumb.has-hover?Theme.hover:transparent;
+            Label{x:8px;y:0;width:parent.width - 16px;height:parent.height;color:Theme.dim;font-size:12px;text:root.user+"  /  "+root.box-title;horizontal-alignment:center;}
             crumb:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("unselect");}Tooltip { text:Theme.tip(root.user+"  /  "+root.box-title); }}
         }
-        if pane.width>=630px: Label {x:parent.width - pane.bar - 244px;y:8px;width:90px;height:34px;text:"\{root.position} of \{root.rows.length}";horizontal-alignment:right;color:Theme.dim;font-size:12px;}
-        Tool{x:parent.width - pane.bar - 138px;y:8px;glyph:"left";hint:"Previous message (K)";command:"prev";enabled:root.position>1;}
-        Tool{x:parent.width - pane.bar - 104px;y:8px;glyph:"right";hint:"Next message (J)";command:"next";enabled:root.position<root.rows.length || root.has-more;}
-        Tool{x:parent.width - pane.bar - 70px;y:8px;glyph:root.split?"expand":"menu";hint:root.split?"Expand message (Enter)":"Restore reading pane (V)";command:"focus";enabled:root.width>=1080px;}
-        Tool{x:parent.width - pane.bar - 34px;y:8px;glyph:"close";hint:"Close message (Esc)";command:"unselect";}
-        Rule {x:0;y:50px;width:parent.width;}
+        if pane.nav-x - pane.more-x >= 158px: Label {x:pane.nav-x - 104px;y:6px;width:96px;height:34px;
+            text:"\{root.position} / \{root.rows.length}";horizontal-alignment:right;color:Theme.dim;font-size:11px;}
+        Tool{x:pane.nav-x;y:6px;glyph:"left";hint:"Previous message (K)";command:"prev";enabled:root.position>1;}
+        Tool{x:pane.nav-x + pane.step;y:6px;glyph:"right";hint:"Next message (J)";command:"next";enabled:root.position<root.rows.length || root.has-more;}
+        if root.in-split : Tool{x:pane.nav-x + 2 * pane.step;y:6px;glyph:root.split?"expand":"menu";
+            hint:root.split?"Expand message (Enter)":"Restore reading pane (Enter)";command:"focus";}
+        if root.split : Tool{x:pane.nav-x + 3 * pane.step;y:6px;glyph:"close";hint:"Close message (Esc)";command:"unselect";}
         if root.excess>0 : Rectangle {
             x:0;y:pane.height - 36px;height:36px;width:pane.width;background:Theme.paper;
             Rule{x:0;y:0;width:parent.width;}
@@ -522,7 +545,7 @@ export component LetterWindow inherits Window {
         }
         reader := Flickable {
             mouse-drag-pan-enabled:false;
-            x:0;y:51px;width:parent.width;height:parent.height - self.y - (root.excess>0?36px:0px);
+            x:0;y:46px;width:parent.width;height:parent.height - self.y - (root.excess>0?36px:0px);
             content-width:self.width;content-height:max(self.height,response.y + response.height + 30px);
             head := ReaderHeader {
                 width:min(940px,reader.width - 2 * pane.inset);x:round((reader.width - self.width) / 2px) * 1px;y:0;
@@ -659,9 +682,9 @@ export component LetterWindow inherits Window {
             width:parent.width - 24px;height:162px;
             Icon {x:(parent.width - self.width)/2;y:0;width:34px;glyph:"logo";hue:Theme.green;}
             Label {width:parent.width;y:43px;height:48px;font-size:28px;font-family:"Letter Serif";horizontal-alignment:center;
-                text:root.loading ? "Opening Letter…" : root.auth-error ? "Reconnect your account" : root.has-account ? "Select a message" : "Connect your inbox";}
+                text:root.loading ? "Opening Letter…" : root.auth-error ? "Reconnect your account" : root.selecting ? root.picks.count + (root.picks.count==1?" message selected":" messages selected") : root.has-account ? "Select a message" : "Connect your inbox";}
             if !root.loading && (!root.has-account || root.auth-error) : Button {x:(parent.width - self.width)/2;y:103px;text:root.auth-error ? "Reconnect" : "Add Microsoft account";command:root.auth-error ? "reconnect" : "add";hint:root.auth-error?"Sign back in to your account":"Connect a Microsoft account";primary:true;}
-            if !root.loading && root.has-account && !root.auth-error : Selectable {width:parent.width;y:93px;height:24px;font-size:13px;ink:Theme.dim;horizontal-alignment:center;text:root.email;}
+            if !root.loading && root.has-account && !root.auth-error : Selectable {width:parent.width;y:93px;height:24px;font-size:13px;ink:Theme.dim;horizontal-alignment:center;text:root.selecting ? "Ctrl-click to toggle, Shift-click to select a range" : root.email;}
         }
       }
     }
@@ -748,7 +771,7 @@ export component LetterWindow inherits Window {
     if root.panel=="move-to" : Rectangle {
         width:448px;height:min(586px,parent.height - 80px);border-radius:14px;background:Theme.paper;
         TouchArea {}
-        Label {x:24px;y:18px;width:parent.width - 90px;height:42px;font-family:"Letter Serif";font-size:27px;text:"Move to folder";}
+        Label {x:24px;y:18px;width:parent.width - 90px;height:42px;font-family:"Letter Serif";font-size:27px;text:root.selecting ? "Move " + root.picks.count + (root.picks.count==1?" message":" messages") : "Move to folder";}
         Tool {x:parent.width - 52px;y:19px;glyph:"close";hint:"Close (Esc)";command:"cancel";}
         move-list := Flickable {
             x:0;y:73px;width:parent.width;height:parent.height - self.y - 18px;

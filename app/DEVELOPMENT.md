@@ -45,6 +45,7 @@ $base = Resolve-Path ..\artifacts\windows
 python -B .\tests\gui.py "$base\qa" "$base\wide" 1440 900 1
 python -B .\tests\gui.py "$base\qa" "$base\features" 680 576 1 --features
 python -B .\tests\gui.py "$base\qa" "$base\selection" 884 900 1 --selection
+python -B .\tests\gui.py "$base\qa" "$base\multi" 1440 900 1 --multi
 python -B .\tests\gui.py "$base\qa" "$base\composer" 884 900 1 --format
 .\tests\restart.ps1
 .\build-windows.ps1
@@ -66,6 +67,7 @@ The managed and native layout tests run without desktop interaction, account acc
 - `tests/UploadChecks.cs` simulates interrupted uploads, uncertain send results and cleanup. Pass `--attachment-limit` to the test executable for a full 150 MB local upload simulation. `tests/SyncChecks.cs` uses isolated accounts and two local profiles to test offline edits, removals and conflicts. The `--features` UI run starts with both accounts connected and tests scoped search, Ctrl+Z, upload cancellation and account-specific sync settings.
 - `tests/Checks.cs` and `FakeGraph.cs` test the mail engine with simulated users and in-memory Graph writes. They cover cross-account isolation, pin hydration, paging, refresh anchors, draft recovery, attachment limits, send failures, picture routing and responsive CSS. Use the installed matching worker when checking the worker fingerprint.
 - `tests/gui.py --selection` checks text selection in the reader, keyboard focus, copying through the Windows context menu, and clicking versus dragging a link. It captures copied message text inside the fixture app and compares hover snapshots before and after the tooltip delay. Use 884×900 at 1 or 1440×900 at 1.25 to keep the sample link in view.
+- `tests/gui.py --multi` checks Ctrl and Shift clicks, keyboard ranges, group actions, cancellation, rejected moves, cross-folder undo, paging and account isolation. It also verifies that a long subject leaves the body in place and opens a tooltip. Use 1440×900 at 1 or 1080×720 at 1.25 for the narrow list.
 - `tests/gui.py --reader` exercises the compact message header, file disclosure and its reset, the image menu, junk reports, corrections and the Sent Items guard.
 - `tests/gui.py` runs the QA build on a private Windows desktop. A Win32 click opens a synthetic message. `src/qa.rs` exercises the rest of the workflow through the controller and Slint input events. It captures only fixture mail. The window matrix uses logical sizes and scale factors of 680×576 at 1, 940×632 at 1, 1040×720 at 1.25, 1120×736 at 1.5, 1080×576 at 1, 1440×900 at 1 and 1680×1000 at 1. The tray check uses an isolated shell stub.
 - `tests/read_ui.py` is an optional live smoke check. Set the process environment variable `LETTER_TEST_SUBJECT` to the exact subject of an already-read test message in the first page of your inbox. The check expects a message with remote images and at least two pages of mail. It allows read-only Graph requests, blocks external pictures and never takes screenshots. The separate `--read-video` diagnostic uses the same subject and requests remote images through the real helper. Neither check runs during the default fixture tests.

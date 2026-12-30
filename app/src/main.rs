@@ -30,21 +30,23 @@ fn with_client(f: impl FnOnce(&mut client::Client) + 'static) {
     });
 }
 
-// Bound sender-supplied subjects, URLs and signatures inside a tooltip.
+// Wrap plain text for the native tooltip, including long unbroken words.
 // Use plain text so punctuation and markup in mail stay literal.
-fn tooltip(caption: slint::SharedString) -> slint::StyledText {
+fn tooltip(caption: slint::SharedString, columns: usize, max_lines: usize) -> slint::StyledText {
     let mut text = String::new();
     let (mut column, mut lines) = (0, 1);
     'wrap: for line in caption.lines() {
-        for (index, word) in line.split_whitespace().enumerate() {
-            let newline = index == 0 || column + 1 + word.chars().take(52).count() > 52;
+        // Mail fields already have tabs and line breaks cleaned. Splitting on
+        // regular spaces keeps deliberate spacing and non-breaking spaces.
+        for (index, word) in line.split(' ').enumerate() {
+            let newline = index == 0 || column + 1 + word.chars().take(columns).count() > columns;
             if column > 0 && !newline {
                 text.push(' ');
                 column += 1;
             }
             for (i, c) in word.chars().enumerate() {
-                if column == 52 || (i == 0 && newline && column > 0) {
-                    if lines == 5 {
+                if column == columns || (i == 0 && newline && column > 0) {
+                    if lines == max_lines {
                         text.push('…');
                         break 'wrap;
                     }
@@ -77,7 +79,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     editor::connect(&ui)?;
     ui.window().set_size(transport::size());
     let cache = RefCell::new(HashMap::<String, Image>::new());
-    ui.global::<Theme>().on_tip(tooltip);
+    ui.global::<Theme>().on_tip(|text| tooltip(text, 52, 5));
+    // The reader subject is already bounded by the mail component. Show all of it.
+    ui.global::<Theme>().on_subject_tip(|text| tooltip(text, 68, usize::MAX));
     ui.global::<Theme>().on_asset(move |name| {
         if !name.starts_with("icons/")
             || !name.ends_with(".svg")

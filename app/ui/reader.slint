@@ -13,58 +13,54 @@ export component ReaderHeader inherits Rectangle {
     in property<bool> file-warning;
     in-out property<bool> expanded;
     private property<bool> narrow: self.width < 490px;
-    private property<bool> compact-actions: self.width < 440px;
     private property<length> file-height: root.expanded ? root.files.length * 34px : 0px;
-    height: disclosure.y + disclosure.height + file-height + (root.files.length > 0 ? 5px : 10px);
+    height: disclosure.y + disclosure.height + file-height + (root.files.length > 0 ? 5px : 12px);
 
     title := Selectable {
-        x:0;y:14px;width:parent.width;
-        font-family:"Letter Serif";font-size:root.narrow ? 20px : 22px;
-        height:max(self.font-size * 1.18,min(self.font-size * 2.25,self.preferred-height));
-        lines:2;text:root.mail.subject;
-        Tooltip { text:Theme.tip(root.mail.subject); }
+        x:0;y:7px;width:parent.width;height:28px;
+        font-family:"Letter Serif";font-size:root.narrow ? 20px : 21px;
+        lines:1;elide-end:true;text:root.mail.subject;
+        Tooltip { text:Theme.subject-tip(root.mail.subject); }
     }
     sender := Rectangle {
-        x:0;y:title.y + title.height + 7px;width:parent.width;height:40px;
+        x:0;y:title.y + title.height + 7px;width:parent.width;height:self.stack ? 38px : 32px;
+        property<length> available:stamp.x - 52px;
+        property<bool> stack:self.available < 278px || name.preferred-width + address.preferred-width + 32px > self.available;
         Rectangle {
-            x:0;y:2px;width:36px;height:36px;border-radius:18px;background:Theme.tint;
+            x:0;y:(parent.height - self.height)/2;width:30px;height:30px;border-radius:15px;background:Theme.tint;
             accessible-role:button;accessible-label:"Message details";
             accessible-action-default=>{Theme.action("details");}
             TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("details");}
                 Tooltip { text:Theme.tip("Message details  ·  " + root.mail.from); }}
             Label{width:parent.width;height:parent.height;horizontal-alignment:center;text:root.mail.initials;
-                font-family:"Letter Medium";font-size:13px;color:Theme.accent;}
+                font-family:"Letter Medium";font-size:11px;color:Theme.accent;}
         }
-        name:=Selectable{x:47px;y:0;width:stamp.x - self.x - 9px;height:21px;
-            text:root.mail.sender;font-family:"Letter Medium";font-size:14px;
+        name:=Selectable{x:42px;y:0;width:min(self.preferred-width + 2px,sender.available);height:sender.stack ? 19px : parent.height;
+            text:root.mail.sender;font-family:"Letter Medium";font-size:13px;
             Tooltip { text:Theme.tip(root.mail.sender); }}
-        address:=Selectable{x:47px;y:21px;width:min(self.preferred-width + 1px,stamp.x - self.x - 29px);height:18px;
+        address:=Selectable{x:sender.stack ? name.x : name.x + name.width + 7px;y:sender.stack ? 19px : 0px;
+            width:min(self.preferred-width + 2px,stamp.x - self.x - 30px);height:sender.stack ? 18px : parent.height;
             text:root.mail.from;font-size:12px;ink:Theme.dim;
             Tooltip { text:Theme.tip(root.mail.from); }}
-        Tool{x:address.x + address.width + 2px;y:19px;width:22px;height:22px;size:12px;
+        Tool{x:address.x + address.width;y:address.y + (address.height - self.height)/2;width:21px;height:21px;size:12px;
             glyph:"down";command:"details";hint:"Message details";}
         if root.ready : Rectangle {
-            x:21px;y:22px;width:20px;height:20px;border-radius:10px;background:Theme.paper;
+            x:17px;y:(parent.height - 30px)/2 + 16px;width:18px;height:18px;border-radius:9px;background:Theme.paper;
             accessible-role:button;accessible-label:"Message privacy  " + root.privacy-summary;
             accessible-action-default=>{Theme.action("privacy");}
-            Icon{x:3px;y:3px;width:14px;glyph:root.caution?"caution":"shield";colorize:root.caution?Theme.warn:shield-hover.has-hover?Theme.accent:Theme.dim;}
+            Icon{x:2px;y:2px;width:14px;glyph:root.caution?"caution":"shield";colorize:root.caution?Theme.warn:shield-hover.has-hover?Theme.accent:Theme.dim;}
             shield-hover:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("privacy");}
                 Tooltip { text:Theme.tip("Message privacy" + (root.privacy-summary==""?"":"\n"+root.privacy-summary)); }}
         }
-        // Align the timestamp, separator and reply icons on a shared center line.
         stamp := Selectable {
-            x:responses.x - self.width - (responses.visible ? 12px : 0px);y:0;
-            width:min(126px,self.preferred-width);height:parent.height;
+            x:parent.width - self.width - (root.mail.draft ? 0px : 36px);y:0;
+            width:min(126px,self.preferred-width + 1px);height:parent.height;
             text:root.mail.stamp;font-size:12px;ink:Theme.dim;horizontal-alignment:right;
             Tooltip { text:Theme.tip(root.mail.date==""?root.mail.stamp:root.mail.date); }
         }
-        responses := Rectangle {
-            visible:!root.mail.draft;x:parent.width - self.width;y:0;height:parent.height;
-            width:!self.visible ? 0px : root.compact-actions ? 42px : 110px;
-            if root.mail.stamp!="":Rule{x:0;y:11px;height:18px;width:1px;}
-            Tool{x:8px;y:(parent.height - self.height)/2;glyph:"reply";hint:"Reply (R)";command:"reply";size:18px;enabled:root.ready;}
-            if !root.compact-actions:Tool{x:42px;y:(parent.height - self.height)/2;glyph:"reply-all";hint:"Reply all (Shift+R)";command:"replyAll";size:19px;enabled:root.ready;}
-            if !root.compact-actions:Tool{x:76px;y:(parent.height - self.height)/2;glyph:"forward";hint:"Forward (Shift+F)";command:"forward";size:18px;enabled:root.ready;}
+        if !root.mail.draft : Tool {
+            x:parent.width - 28px;y:(parent.height - self.height)/2;glyph:"reply";hint:"Reply (R)";
+            command:"reply";size:17px;enabled:root.ready;
         }
     }
     warning := Selectable {

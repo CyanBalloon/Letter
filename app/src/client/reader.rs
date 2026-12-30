@@ -35,6 +35,7 @@ impl Client {
         self.ui.set_addressee("".into());
     }
     pub(super) fn unselect(&mut self) {
+        self.clear_picks();
         if !self.selected.is_empty() {
             self.request(json!({"op":"resetReader"}));
         }
@@ -72,6 +73,7 @@ impl Client {
         if id.is_empty() {
             return;
         }
+        self.clear_picks();
         self.next_after_page = None;
         if id == self.selected && !self.ui.get_failed() {
             self.selection(reveal);

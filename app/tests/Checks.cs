@@ -18,6 +18,7 @@ public static class TestHost
             injectStudioArrival = true,
             reportSnapshot = true,
             loseReportFor = "A-1-junkemail",
+            failMoveFor = Environment.GetEnvironmentVariable("LETTER_MULTI_CHECK") == "1" ? "B-1" : null,
             echoSend = Environment.GetEnvironmentVariable("LETTER_FORMAT_CHECK") == "1"
         };
         return new MailEngine(Local.MailHttp(graph), new MockUsers(), new Vault(path), vpn, direct: new MockPictures());

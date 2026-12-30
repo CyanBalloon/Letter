@@ -50,6 +50,7 @@ internal sealed class FakeGraph : HttpMessageHandler
 {
     internal int sends = 0, updates = 0, moves = 0, reads = 0;
     internal bool injectStudioArrival, echoSend;
+    internal string? failMoveFor;
     internal int reports;
     internal bool reportDenied, reportLost, reportSnapshot;
     internal string? loseReportFor;
@@ -248,7 +249,7 @@ internal sealed class FakeGraph : HttpMessageHandler
         {
             var d = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
             moves++;
-            if (failMove) return new(HttpStatusCode.Forbidden) { Content = new StringContent("{}") };
+            if (failMove || parts[4] == failMoveFor) return new(HttpStatusCode.Forbidden) { Content = new StringContent("{}") };
             var folder = d.GetProperty("destinationId").GetString()!;
             moved[parts[4]] = folder;
             return Json(new { id = parts[4], parentFolderId = folder });

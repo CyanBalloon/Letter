@@ -134,6 +134,12 @@ impl Client {
             }
             return;
         }
+        if self.browse.batch.is_some() && !matches!(kind, "dismiss" | "search") {
+            if kind == "clear-picks" {
+                self.stop_batch();
+            }
+            return;
+        }
         if (self.ui.get_loading()
             || self.ui.get_deleting()
             || self.ui.get_updating()
@@ -244,6 +250,9 @@ impl Client {
             self.popup("");
         }
         match kind {
+            "range" | "toggle-row" | "add-range" | "select-all" => self.pick_rows(kind, n),
+            "clear-picks" => self.clear_picks(),
+            "range-up" | "range-down" => self.extend_rows(kind == "range-down"),
             "reveal" if n < self.items.len() => self.reveal(n),
             "favorite-current" if self.ui.get_folder() >= 0 => {
                 self.navigation(
@@ -348,6 +357,7 @@ impl Client {
             "prev" | "next" | "down-row" | "up-row" => {
                 self.navigate(matches!(kind, "next" | "down-row"), kind.ends_with("-row"))
             }
+            "pin" if self.browse.picks.active() => self.change_picks("pin", ""),
             "pin" => self.toggle_pin((!arg.is_empty()).then_some(n)),
             "read" | "star" | "archive" | "trash" => {
                 self.change(kind, (!arg.is_empty()).then_some(n), "")
@@ -356,6 +366,11 @@ impl Client {
                 self.change("report", None, "");
             }
             "undo" => self.undo(),
+            "move-to" if self.browse.picks.active() => {
+                self.folders();
+                self.popup("move-to");
+            }
+            "reply" | "replyAll" | "forward" | "quick" if self.browse.picks.active() => {}
             "move-to" | "reply" | "replyAll" | "forward" | "quick" => {
                 if self.selected.is_empty()
                     && let Some(i) = self.focused()

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Letter" Manufacturer="Letter" Version="$(var.Version)" Language="1033"
+           Scope="perUser" UpgradeCode="EE1FCC57-7E72-48C4-B68A-A2BA4853F204" InstallerVersion="500">
+    <SummaryInformation Description="Letter for Windows x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Letter is already installed."
+                  Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Icon Id="LetterIcon.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="LetterIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/CyanBalloon/Letter" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="LETTERPATH" Secure="yes">
+      <RegistrySearch Id="FindLetterPath" Root="HKCU" Key="Software\CyanBalloon\Letter\Setup"
+                      Name="Location" Type="raw" Bitness="always64"/>
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[LETTERPATH]" Before="CostFinalize" Sequence="both"
+                 Condition="LETTERPATH AND NOT INSTALLFOLDER" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute"/>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="AppPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Letter"/>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="TARGETDIR">
+      <Directory Id="IMAGEFOLDER" Name="Letter"/>
+    </StandardDirectory>
+    <SetDirectory Id="IMAGEFOLDER" Value="C:\Letter" />
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartItem" Guid="0EEE8D7A-A429-4282-B431-8AD51AE5D906">
+        <Shortcut Id="LetterMenu" Name="Letter" Description="Open Letter"
+                  Target="[INSTALLFOLDER]Letter.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\CyanBalloon\Letter\Setup" Name="StartMenu"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopItem" Guid="FA2A0321-592C-4116-B4F2-C49D1876B24F">
+        <Shortcut Id="LetterDesktop" Name="Letter" Description="Open Letter"
+                  Target="[INSTALLFOLDER]Letter.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\CyanBalloon\Letter\Setup" Name="Desktop"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <DirectoryRef Id="IMAGEFOLDER">
+      <Component Id="ImageHelper" Guid="DFA7FC63-FEF3-437A-994D-A93AE3044C0E" NeverOverwrite="yes">
+        <File Id="ImageWorker" Source="$(var.Worker)" Name="Letter.Images.exe" KeyPath="yes" />
+        <RemoveFolder Id="RemoveEmptyImageFolder" On="uninstall" />
+      </Component>
+    </DirectoryRef>
+    <?include Files.wxi?>
+    <Feature Id="Letter" Title="Letter" Level="1" AllowAbsent="no">
+      <ComponentGroupRef Id="ReleaseFiles" />
+      <ComponentRef Id="StartItem" />
+    </Feature>
+    <Feature Id="Shortcut" Title="Desktop shortcut" Level="1">
+      <ComponentRef Id="DesktopItem" />
+    </Feature>
+    <Feature Id="Images" Title="VPN image helper" Level="2">
+      <ComponentRef Id="ImageHelper" />
+    </Feature>
+  </Package>
+</Wix>

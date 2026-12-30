@@ -4,9 +4,13 @@ Letter is a native Windows x64 mail client. The [user guide](app/README.md) cove
 
 ## Install and update
 
-Install the [.NET 10 x64 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) in its standard location. Download [Letter for Windows x64](https://github.com/CyanBalloon/Letter/releases/latest/download/Letter-Windows-x64.zip). Extract the entire ZIP into its own writable folder and run `Letter.exe`. Keep the optional VPN image helper separate.
+Download [LetterSetup.exe for Windows x64](https://github.com/CyanBalloon/Letter/releases/latest/download/LetterSetup.exe). Choose a folder, select the optional desktop shortcut and VPN image helper, then click **Install**. Setup works offline and installs the bundled Microsoft .NET 10 runtime if needed. To uninstall, open **Settings → Apps → Installed apps** in Windows.
 
-Letter 0.3.12 starts the current update channel. If you have a previous installation, quit it with **Ctrl+Q** and use the full ZIP in a fresh folder. Letter uses its own Windows profile. It does not import data from other mail clients.
+The setup executable is unsigned. You can compare its SHA-256 hash with the [published checksum](https://github.com/CyanBalloon/Letter/releases/latest/download/LetterSetup.exe.sha256). See the [installer guide](setup/README.md) for build and verification details.
+
+**Portable option.** Install the [.NET 10 x64 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) in its standard location. Extract the entire [portable ZIP](https://github.com/CyanBalloon/Letter/releases/latest/download/Letter-Windows-x64.zip) into its own writable folder and run `Letter.exe`.
+
+Letter 0.3.12 starts the current update channel. If you have a previous installation, quit it with **Ctrl+Q** and choose a fresh folder. Letter uses its own Windows profile. It does not import data from other mail clients.
 
 For future releases use **Settings → Updates → Download update → Restart and update**. Letter checks the [signed release notice on `master`](https://github.com/CyanBalloon/Letter/blob/master/updates/Letter-Windows-x64.latest.json). The app keeps sign-ins, preferences and drafts outside the installation directory.
 
@@ -55,7 +59,7 @@ To build the optional VPN helper from the repository root, use the tested .NET S
 
 The script compares the result with the SHA-256 pinned in [PrivateImages.cs](app/mail/PrivateImages.cs). Only use a build that prints **Verified image worker**. If it differs, check the SDK version and leave external images paused. The helper is staged in `artifacts\windows\image-worker`. The script leaves installations and VPN rules alone.
 
-On a new PC, place the verified `Letter.Images.exe` at `C:\Letter\Letter.Images.exe` and configure ExpressVPN to route that executable through the VPN. If the matching helper is already installed, keep it. A failed VPN request never falls back to direct networking.
+Select **Install the VPN image helper** in Letter Setup or place the verified helper at `C:\Letter\Letter.Images.exe` manually. Configure ExpressVPN to route that executable through the VPN. Setup leaves your VPN rules alone. A failed VPN request never falls back to direct networking.
 
 ## Test with simulated mail
 

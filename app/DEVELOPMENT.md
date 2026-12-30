@@ -104,6 +104,14 @@ git -C $repo commit -m "Publish Letter $version update notice" -- updates/Letter
 if ($LASTEXITCODE -eq 0) { git push origin HEAD:refs/heads/master }
 ```
 
-The installer validates the release identity, signature, version, digest, extraction limits and paths before staging. It waits for explicit restart and for the original process to exit. A short-lived copy of the managed library performs the swap. The previous directory stays beside the updated version for rollback. The profile is outside that directory.
+4. Once the signed notice matches the published package, follow the [installer build guide](../setup/README.md) to prepare the image helper and build the offline installer. Upload the installer and checksum to the same tag.
 
-Check that the public ZIP, signed package and notice all match the local files. Confirm the new app reports the current version on `master`. Keep only the current release and tag on GitHub once those checks pass.
+```powershell
+& "$repo/setup/Build.ps1" -Package "$out/release/Letter-Windows-x64.update" -OutputDirectory "$out/release"
+gh release upload "v$version" "$out/release/LetterSetup.exe" "$out/release/LetterSetup.exe.sha256"
+if ($LASTEXITCODE) { throw 'Installer upload failed.' }
+```
+
+The in-app updater validates the release identity, signature, version, digest, extraction limits and paths before staging. It waits for explicit restart and for the original process to exit. A short-lived copy of the managed library performs the swap. The previous directory stays beside the updated version for rollback. The profile is outside that directory.
+
+Check that the public installer, checksum, portable ZIP, signed package and notice all match the local files. Confirm the new app reports the current version on `master`. Keep only the current release and tag on GitHub once those checks pass.

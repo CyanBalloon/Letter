@@ -116,4 +116,4 @@ if ($LASTEXITCODE) { throw 'Installer upload failed.' }
 
 The in-app updater validates the release identity, signature, version, digest, extraction limits and paths before staging. It waits for explicit restart and for the original process to exit. A short-lived copy of the managed library performs the swap. The previous directory stays beside the updated version for rollback. The profile is outside that directory.
 
-Check that the public installer, checksum, portable ZIP, signed package and notice all match the local files. Confirm the new app reports the current version on `master`. Keep only the current release and tag on GitHub once those checks pass.
+Check that the public installer, checksum, portable ZIP, signed package and notice all match the local files. Confirm the new app reports the current version on `master`. Keep the `v0.3.12` release, its tag and its original downloads available for manual rollback. The `master` feed advertises the latest stable version.

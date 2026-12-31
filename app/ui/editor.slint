@@ -1,4 +1,4 @@
-import { Theme, Label, Selectable, Tool, Button, Rule, ScrollRail, PopupCard } from "common.slint";
+import { Theme, Metrics, Label, Selectable, Tool, Button, Rule, ScrollRail, PopupCard } from "common.slint";
 
 // Both composer sizes share the same cursor, formatting, selection and undo
 // history. Only the active viewport paints the document.
@@ -31,36 +31,36 @@ export global ComposeTools {
 
 component FormatTool inherits Tool {
     in property<string> operation;
-    in property<length> step;
+    in property<length> gap;
     in property<int> slot;
     in property<int> group;
     callback invoke(string);
-    x:root.slot * root.step + root.group * 11px;
-    y:1px;
-    height:30px;width:root.step;size:16px;
+    x:root.slot * Metrics.step + root.group * root.gap;
+    y:0;
     clicked=>{root.invoke(root.operation);}
 }
 export component FormatBar inherits Rectangle {
     in property<bool> locked;
     callback focus-body;
-    private property<length> step:min(33px,(self.width - 33px)/10);
+    // Only the gaps between groups compress in the narrowest quick reply.
+    private property<length> gap:max(0px,min(12px,floor((root.width - 10 * Metrics.step)/3px) * 1px));
     public function invoke(op:string) {
         if(!root.locked){root.focus-body();ComposeTools.act(op);}
     }
-    height:32px;
-    FormatTool {slot:0;step:root.step;glyph:"bold";operation:"bold";hint:"Bold (Ctrl+B)";active:ComposeTools.bold;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
-    FormatTool {slot:1;step:root.step;glyph:"italic";operation:"italic";hint:"Italic (Ctrl+I)";active:ComposeTools.italic;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
-    FormatTool {slot:2;step:root.step;glyph:"underline";operation:"underline";hint:"Underline (Ctrl+U)";active:ComposeTools.underline;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
-    FormatTool {slot:3;step:root.step;glyph:"strike";operation:"strike";hint:"Strikethrough (Ctrl+Shift+X)";active:ComposeTools.strike;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
-    Rectangle {x:4 * root.step + 5px;y:8px;width:1px;height:16px;background:Theme.line;}
-    FormatTool {slot:4;step:root.step;group:1;glyph:"bullets";operation:"ul";hint:"Bulleted list (Ctrl+Shift+8)";active:ComposeTools.list-kind=="ul";enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
-    FormatTool {slot:5;step:root.step;group:1;glyph:"numbers";operation:"ol";hint:"Numbered list (Ctrl+Shift+7)";active:ComposeTools.list-kind=="ol";enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
-    Rectangle {x:6 * root.step + 16px;y:8px;width:1px;height:16px;background:Theme.line;}
-    FormatTool {slot:6;step:root.step;group:2;glyph:"hyperlink";operation:"link-dialog";hint:ComposeTools.linked?"Edit link (Ctrl+K)":"Insert link (Ctrl+K)";active:ComposeTools.linked;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
-    FormatTool {slot:7;step:root.step;group:2;glyph:"unformat";operation:"clear";hint:"Clear formatting (Ctrl+\\)";enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
-    Rectangle {x:8 * root.step + 27px;y:8px;width:1px;height:16px;background:Theme.line;}
-    FormatTool {slot:8;step:root.step;group:3;glyph:"undo";operation:"undo";hint:"Undo (Ctrl+Z)";enabled:!root.locked && ComposeTools.can-undo;invoke(op)=>{root.invoke(op);}}
-    FormatTool {slot:9;step:root.step;group:3;glyph:"redo";operation:"redo";hint:"Redo (Ctrl+Y)";enabled:!root.locked && ComposeTools.can-redo;invoke(op)=>{root.invoke(op);}}
+    height:Metrics.tool;
+    FormatTool {slot:0;gap:root.gap;glyph:"bold";operation:"bold";hint:"Bold (Ctrl+B)";active:ComposeTools.bold;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:1;gap:root.gap;glyph:"italic";operation:"italic";hint:"Italic (Ctrl+I)";active:ComposeTools.italic;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:2;gap:root.gap;glyph:"underline";operation:"underline";hint:"Underline (Ctrl+U)";active:ComposeTools.underline;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:3;gap:root.gap;glyph:"strike";operation:"strike";hint:"Strikethrough (Ctrl+Shift+X)";active:ComposeTools.strike;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    Rectangle {x:4 * Metrics.step + floor(root.gap/2px)*1px - 1px;y:Metrics.pad;width:1px;height:Metrics.icon;background:Theme.line;}
+    FormatTool {slot:4;gap:root.gap;group:1;glyph:"bullets";operation:"ul";hint:"Bulleted list (Ctrl+Shift+8)";active:ComposeTools.list-kind=="ul";enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:5;gap:root.gap;group:1;glyph:"numbers";operation:"ol";hint:"Numbered list (Ctrl+Shift+7)";active:ComposeTools.list-kind=="ol";enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    Rectangle {x:6 * Metrics.step + root.gap + floor(root.gap/2px)*1px - 1px;y:Metrics.pad;width:1px;height:Metrics.icon;background:Theme.line;}
+    FormatTool {slot:6;gap:root.gap;group:2;glyph:"hyperlink";operation:"link-dialog";hint:ComposeTools.linked?"Edit link (Ctrl+K)":"Insert link (Ctrl+K)";active:ComposeTools.linked;enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:7;gap:root.gap;group:2;glyph:"unformat";operation:"clear";hint:"Clear formatting (Ctrl+\\)";enabled:!root.locked;invoke(op)=>{root.invoke(op);}}
+    Rectangle {x:8 * Metrics.step + 2*root.gap + floor(root.gap/2px)*1px - 1px;y:Metrics.pad;width:1px;height:Metrics.icon;background:Theme.line;}
+    FormatTool {slot:8;gap:root.gap;group:3;glyph:"undo";operation:"undo";hint:"Undo (Ctrl+Z)";enabled:!root.locked && ComposeTools.can-undo;invoke(op)=>{root.invoke(op);}}
+    FormatTool {slot:9;gap:root.gap;group:3;glyph:"redo";operation:"redo";hint:"Redo (Ctrl+Y)";enabled:!root.locked && ComposeTools.can-redo;invoke(op)=>{root.invoke(op);}}
 }
 
 export component RichInput inherits Rectangle {
@@ -68,6 +68,7 @@ export component RichInput inherits Rectangle {
     in property<bool> active;
     in property<string> body;
     out property<bool> has-focus:input.has-focus && root.active;
+    out property<length> viewport-width:max(1px,root.width - 10px);
     private property<bool> blink:true;
     private property<length> rail;
     private property<length> view-y: -ComposeTools.offset * 1px;
@@ -135,16 +136,16 @@ export component RichInput inherits Rectangle {
         }
     }
     Image {
-        x:0;y:0;width:parent.width - 10px;height:parent.height;source:ComposeTools.page;
+        x:0;y:0;width:root.viewport-width;height:parent.height;source:ComposeTools.page;
         image-fit:fill;
     }
     Timer {interval:540ms;running:root.has-focus && !root.locked && !ComposeTools.has-selection;triggered=>{root.blink=!root.blink;}}
     if root.has-focus && root.blink && !root.locked && !ComposeTools.has-selection:Rectangle {
-        x:round(ComposeTools.caret-x) * 1px;y:ComposeTools.caret-y * 1px;
+        x:ComposeTools.caret-x * 1px;y:ComposeTools.caret-y * 1px;
         width:1.25px;height:ComposeTools.caret-height * 1px;background:Theme.ink;
     }
     ContextMenuArea {
-        x:0;y:0;width:parent.width - 10px;height:parent.height;
+        x:0;y:0;width:root.viewport-width;height:parent.height;
         Menu {
             MenuItem {title:"Undo  (Ctrl+Z)";enabled:ComposeTools.can-undo && !root.locked;activated=>{root.run("undo",false);}}
             MenuItem {title:"Redo  (Ctrl+Y)";enabled:ComposeTools.can-redo && !root.locked;activated=>{root.run("redo",false);}}

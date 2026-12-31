@@ -2,16 +2,20 @@ import "../../assets/fonts/inter-400.ttf";
 import "../../assets/fonts/inter-600.ttf";
 import "../../assets/fonts/newsreader-500.ttf";
 
-import {Message, SelectionState, RowTap, BoxEntry, FileRow, IdentityRow, NamedOption, HitBox, Theme, Label, Selectable, Caption, Icon, Tool, Button, FolderRow, Rule, InputLine, Toggle, MenuItem, PopupCard, ScrollRail} from "common.slint";
+import {Message, SelectionState, RowTap, BoxEntry, FileRow, IdentityRow, NamedOption, HitBox, Theme, Metrics, Label, Selectable, Caption, Icon, Tool, Button, FolderRow, Rule, InputLine, Toggle, MenuItem, PopupCard, ScrollRail} from "common.slint";
 import { Settings } from "settings.slint";
-import { ImageMenu, ImageOptions, ImagePrivacy } from "images.slint";
+import { ImageMenu, ImagePrivacy } from "images.slint";
+import { ReaderAction, ToolbarLayout, ReaderBar, ReaderMenu, ToolbarPicker } from "toolbar.slint";
 import { SelectionBar } from "selection.slint";
 import { ReaderHeader } from "reader.slint";
 import { CopyArea } from "copy.slint";
 import { ComposeTools, FormatBar, RichInput, LinkDialog } from "editor.slint";
-export { Theme, ComposeTools }
+export { Theme, Metrics, ComposeTools }
 export component LetterWindow inherits Window {
     in property <[Message]> rows;
+    in property<[string]> reader-tools;
+    pure callback arrange-toolbar([ReaderAction], [string], int) -> ToolbarLayout;
+    out property<ToolbarLayout> toolbar:root.arrange-toolbar(reader-bar.actions,root.reader-tools,reader-bar.capacity);
     in property<SelectionState> picks;
     in property<string> batch-progress;
     private property<bool> selecting:root.picks.count>0;
@@ -160,7 +164,7 @@ export component LetterWindow inherits Window {
     in-out property <string> subject;
     in-out property <string> prose;
     in-out property<string> formatting;
-    out property<int> editor-width:round(((root.quick?quick-input.width:message-input.width) - 10px)/1px);
+    out property<int> editor-width:round((root.quick ? quick-input.viewport-width : message-input.viewport-width)/1px);
     out property<int> editor-height:round((root.quick?quick-input.height:message-input.height)/1px);
     private property<color> editor-ink:Theme.ink;
     changed editor-width=>{root.redraw-editor();}
@@ -320,34 +324,37 @@ export component LetterWindow inherits Window {
         x:root.side-w; y:0; visible:root.showing-list;
         width:root.list-w;height:parent.height;background:Theme.middle;
         heading := Rectangle {
-            x:0;y:0;width:parent.width;height:66px;
+            x:0;y:0;width:parent.width;height:Metrics.header;
             visible:!root.selecting && root.batch-progress=="";
-            property<length> title-left:root.small-screen ? 60px:20px;
-            if root.small-screen : Tool {x:15px;y:19px;glyph:"menu";hint:"Show folders";clicked=>{root.drawer=true;}}
-            if root.small-screen&&root.show-update:Rectangle{x:40px;y:21px;width:8px;height:8px;border-radius:4px;background:Theme.accent;}
-            property<length> title-reserve:root.width>=1080px || root.small-screen ? 164px:130px;
-            box-name:=Selectable {x:heading.title-left;y:11px;height:49px;width:min(parent.width - self.x - heading.title-reserve,self.preferred-width + 2px);text:root.search-active && root.applied-scope!=1 ? "Results":root.box-title;
+            property<length> title-left:root.small-screen ? Metrics.inset + Metrics.step : Metrics.inset;
+            property<length> last-tool:parent.width - Metrics.inset - Metrics.tool;
+            if root.small-screen : Tool {x:Metrics.inset - Metrics.pad;y:Metrics.tool-y;glyph:"menu";hint:"Show folders";clicked=>{root.drawer=true;}}
+            if root.small-screen&&root.show-update:Rectangle{x:Metrics.inset + 15px;y:Metrics.tool-y + 4px;width:8px;height:8px;border-radius:4px;background:Theme.accent;}
+            property<length> title-reserve:Metrics.inset + (root.width>=1080px || root.small-screen ? 4 : 3) * Metrics.step + 12px;
+            box-name:=Selectable {x:heading.title-left;y:Metrics.serif-offset;height:Metrics.header;width:min(parent.width - self.x - heading.title-reserve,self.preferred-width + 2px);text:root.search-active && root.applied-scope!=1 ? "Results":root.box-title;
                 font-size:mailbox.width<385px ? 26px:31px;font-family:"Letter Serif";
                 Tooltip { text:Theme.tip(root.search-active && root.applied-scope!=1 ? root.user:root.user+"  ·  "+root.box-title); }}
-            if root.folder>=0 && (!root.search-active || root.applied-scope==1):Tool{x:box-name.x + box-name.width + 4px;y:16px;size:16px;
+            if root.folder>=0 && (!root.search-active || root.applied-scope==1):Tool{x:box-name.x + box-name.width + 4px;y:Metrics.tool-y;
                 glyph:root.folder-favorite?"star-fill":"star";hue:root.folder-favorite?Theme.green:Theme.tone;
                 command:"favorite-current";hint:root.folder-favorite?"Unpin folder":"Pin folder";}
-            if root.small-screen:Tool{x:parent.width - 122px;y:16px;glyph:"compose";command:"compose";enabled:root.has-account && root.draft-ready;hint:"Compose (Ctrl+N)";}
-            if root.width>=1080px : Tool {x:parent.width - 122px;y:16px;glyph:"menu";active:root.in-split;command:"layout";hint:"Toggle reading pane (V)";}
-            Tool {x:parent.width - 85px;y:16px;glyph:root.compact ? "roomy":"compact";active:root.compact;command:"compact";hint:root.compact ? "Show previews (C)":"One line per email (C)";}
-            Tool {x:parent.width - 48px;y:16px;glyph:"refresh";hint:"Refresh mail and folders (F5)";command:"refresh";enabled:root.has-account&&!root.busy;}
+            if root.small-screen:Tool{x:heading.last-tool - 2 * Metrics.step;y:Metrics.tool-y;glyph:"compose";command:"compose";enabled:root.has-account && root.draft-ready;hint:"Compose (Ctrl+N)";}
+            if root.width>=1080px : Tool {x:heading.last-tool - 2 * Metrics.step;y:Metrics.tool-y;glyph:"menu";active:root.in-split;command:"layout";hint:"Toggle reading pane (V)";}
+            Tool {x:heading.last-tool - Metrics.step;y:Metrics.tool-y;glyph:root.compact ? "roomy":"compact";active:root.compact;command:"compact";hint:root.compact ? "Show previews (C)":"One line per email (C)";}
+            Tool {x:heading.last-tool;y:Metrics.tool-y;glyph:"refresh";hint:"Refresh mail and folders (F5)";command:"refresh";enabled:root.has-account&&!root.busy;}
         }
         if root.selecting || root.batch-progress!="" : SelectionBar {
             x:0;y:0;width:parent.width;picks:root.picks;progress:root.batch-progress;changing:root.changing;
         }
-        Rectangle {
-            x:18px; y:77px; width:parent.width - 152px; height:40px; border-radius:8px; background:Theme.paper;
+        search-field := Rectangle {
+            x:Metrics.inset;y:Metrics.field-y;width:filter-field.x - self.x - 10px;height:Metrics.field;border-radius:8px;background:Theme.paper;
+            property<length> tool-inset:(self.height - Metrics.tool)/2;
+            property<length> text-left:Metrics.tool + 2 * self.tool-inset;
             border-width:1px; border-color:search.has-focus ? Theme.accent : Theme.line;
-            if root.query == "" : Label { x:38px; width:parent.width - 57px; height:parent.height; font-size:13px; text:parent.width < 240px ? "Search":root.applied-scope==1?"Search this folder":root.applied-scope==2?"Search all accounts":"Search this account"; color:Theme.faint; }
+            if root.query == "" : Label { x:search-field.text-left; width:parent.width - self.x - 12px; height:parent.height; font-size:13px; text:parent.width < 240px ? "Search":root.applied-scope==1?"Search this folder":root.applied-scope==2?"Search all accounts":"Search this account"; color:Theme.faint; }
             TouchArea { clicked => { search.focus(); } Tooltip { text:Theme.tip("Search mail (Ctrl+F)"); } }
-            Tool {x:5px;y:5px;width:30px;height:30px;glyph:"search";size:17px;command:"search-options";hint:"Search options (Ctrl+Shift+F)";}
+            Tool {x:search-field.tool-inset;y:search-field.tool-inset;glyph:"search";command:"search-options";hint:"Search options (Ctrl+Shift+F)";}
             search := TextInput {
-                x:38px; width:parent.width - 72px; height:parent.height; font-size:13px;
+                x:search-field.text-left; width:parent.width - 2 * self.x; height:parent.height; font-size:13px;
                 vertical-alignment:center; single-line:true; color:Theme.ink; text <=> root.query;
                 edited => { Theme.action("search:" + self.text); }
                 accepted => { shortcuts.focus();Theme.action("find"); }
@@ -357,20 +364,20 @@ export component LetterWindow inherits Window {
                     return reject;
                 }
             }
-            if root.query != "" || root.search-active : Tool { x:parent.width - 32px; y:6px; width:28px; height:28px; glyph:"close"; size:15px; hint:"Clear search (Esc)";enabled:!root.changing;
+            if root.query != "" || root.search-active : Tool { x:parent.width - self.width - search-field.tool-inset;y:search-field.tool-inset;glyph:"close"; hint:"Clear search (Esc)";enabled:!root.changing;
                 clicked => { Theme.action("clear-search"); } }
         }
 
-        Rectangle {x:parent.width - 124px;y:77px;width:106px;height:40px;border-radius:8px;
+        filter-field := Rectangle {x:parent.width - Metrics.inset - self.width;y:Metrics.field-y;width:106px;height:Metrics.field;border-radius:8px;
             background:root.filter!="All" || (root.search-active && root.search-files) ? Theme.tint : filter-click.has-hover ? Theme.hover : Theme.paper;
             border-width:1px;border-color:Theme.line;
             Label {x:12px;y:0;width:66px;height:parent.height;font-size:13px;text:root.filter=="All" && root.search-active && root.search-files?"Files":root.filter;color:root.filter=="All" && !root.search-files ? Theme.ink:Theme.accent;}
-            Icon {x:parent.width - 26px;y:13px;width:14px;glyph:"down";}
+            Icon {x:parent.width - Metrics.icon - 10px;y:(parent.height - self.height)/2;glyph:"down";}
             filter-click := TouchArea {mouse-cursor:pointer;clicked=>{Theme.action("filters");}Tooltip { text:Theme.tip("Filter messages  ·  " + root.filter); }}
         }
         property<length> extra:root.search-active || (root.folder-role=="drafts" && root.draft-count>0) ? 45px : 0px;
         if root.search-active : Rectangle {
-            x:18px;y:128px;width:parent.width - 36px;height:36px;border-radius:7px;background:Theme.tint;
+            x:Metrics.inset;y:Metrics.list-y - 4px;width:parent.width - 2 * self.x;height:Metrics.section;border-radius:7px;background:Theme.tint;
             property<length> scope-width:min(150px,parent.width * 0.39);
             Label{x:12px;y:0;height:parent.height;width:parent.scope-width - 28px;font-size:12px;font-family:"Letter Medium";color:Theme.accent;
                 text:root.applied-scope==1?"This folder":root.applied-scope==2?root.user:"This account";}
@@ -383,22 +390,22 @@ export component LetterWindow inherits Window {
                 Tooltip { text:Theme.tip("Edit search options (Ctrl+Shift+F)\n" + root.search-summary); }}
         }
         if mailbox.extra>0px && !root.search-active : Rectangle {
-            x:18px;y:128px;width:parent.width - 36px;height:37px;border-radius:7px;background:Theme.tint;
-            Icon {x:11px;y:10px;width:17px;glyph:"draft";hue:Theme.green;}
+            x:Metrics.inset;y:Metrics.list-y - 4px;width:parent.width - 2 * self.x;height:Metrics.section;border-radius:7px;background:Theme.tint;
+            Icon {x:11px;y:(parent.height - self.height)/2;glyph:"draft";hue:Theme.green;}
             Label {x:38px;y:0;width:parent.width - 74px;height:parent.height;color:Theme.accent;text:"Local drafts   ·   \{root.draft-count}";font-size:13px;}
             Icon {x:parent.width - 27px;y:11px;width:15px;glyph:"right";}
             TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("drafts");}Tooltip { text:Theme.tip("Open local drafts"); }}
         }
         list := Flickable {
-            x:0;y:133px + mailbox.extra;width:parent.width;height:parent.height - self.y - 42px;
+            x:0;y:Metrics.list-y + mailbox.extra;width:parent.width;height:parent.height - self.y - 42px;
             content-width:self.width;content-height:max(self.height,letters.preferred-height + 10px);
             letters := VerticalLayout {
                 x:0;y:0;width:list.width;height:self.preferred-height;spacing:0px;padding:0px;
                 for entry[i] in root.rows: tile-row := Rectangle {
                     property<bool> chosen:entry.marked || root.mail.idx==entry.idx;
-                    property<length> offset:entry.heading=="" ? 0px:36px;
+                    property<length> offset:entry.heading=="" ? 0px:Metrics.section;
                     height:self.offset + (root.compact ? 46px:98px);
-                    if tile-row.offset>0px : Caption {x:22px;y:4px;height:24px;width:parent.width - 44px;text:entry.heading;}
+                    if tile-row.offset>0px : Caption {x:Metrics.inset;y:0;height:Metrics.section;width:parent.width - 2 * self.x;text:entry.heading;}
                     tile := Rectangle {
                         x:9px;y:tile-row.offset;width:parent.width - 18px;height:parent.height - self.y - (root.compact ? 3px:5px);border-radius:8px;
                         background:tile-row.chosen ? Theme.chosen : row-click.has-hover || read-click.has-hover || tools.over || root.focus-index==entry.idx ? Theme.hover:transparent;
@@ -406,8 +413,9 @@ export component LetterWindow inherits Window {
                         property<bool> tab-actions:!root.selecting && root.panel=="" && !root.drawer && !root.quick && root.showing-list && (entry.idx==root.action-row || (root.action-row<0 && i==0));
                         accessible-role:button;accessible-label:(entry.marked?"Selected. ":"")+entry.sender+"  ·  "+entry.subject;
                         accessible-action-default=>{row-click.activated();}
-                        property<length> gutter:root.selecting ? 29px : 24px;
-                        property<length> info-width:tile.hovered ? 132px : min(64px,stamp.preferred-width) + 23px +
+                        // The unread dot and checkbox share a gutter so selecting never moves the text.
+                        property<length> gutter:24px;
+                        property<length> info-width:tile.hovered ? tools.width + 14px : min(64px,stamp.preferred-width) + 23px +
                             (entry.attached?17px:0px) + (entry.pinned?17px:0px) + (entry.starred?17px:0px);
                         property<length> sender-width:root.compact ? min(274px,round(parent.width * 0.257 / 1px) * 1px) : self.width - self.info-width - self.gutter;
                         stamp := Label {x:parent.width - 79px;y:root.compact ? 0px:10px;width:64px;height:root.compact ? parent.height:24px;
@@ -419,7 +427,7 @@ export component LetterWindow inherits Window {
                             if entry.attached : Icon {x:(entry.pinned?17px:0px) + (entry.starred?17px:0px);y:0;width:13px;glyph:"clip";}
                         }
                         if root.selecting : Rectangle {
-                            x:5px;y:14px;width:14px;height:14px;border-radius:4px;
+                            x:(tile.gutter - self.width)/2;y:root.compact ? 14px : 15px;width:14px;height:14px;border-radius:4px;
                             background:entry.marked ? Theme.accent : transparent;
                             border-width:1px;border-color:entry.marked ? Theme.accent : Theme.faint;
                             if entry.marked: Path {
@@ -429,7 +437,7 @@ export component LetterWindow inherits Window {
                             }
                         }
                         if !root.selecting && (entry.unread || tile.hovered) : Rectangle {
-                            x:9px;y:root.compact ? 18px : 19px;width:6px;height:6px;border-radius:3px;
+                            x:(tile.gutter - self.width)/2;y:root.compact ? 18px : 19px;width:6px;height:6px;border-radius:3px;
                             border-width:1px;border-color:entry.unread?Theme.unread:Theme.dim;background:entry.unread?Theme.unread:transparent;
                         }
                         who := Label {
@@ -449,7 +457,7 @@ export component LetterWindow inherits Window {
                             double-clicked=>{if(self.selection==""){Theme.action("expand:\{entry.idx}");}}
                             Tooltip { text:Theme.tip(entry.sender+"  ·  "+entry.subject); }
                         }
-                        read-click := RowTap {row-index:entry.idx;x:0;y:0;width:root.selecting ? 27px : 22px;height:root.compact ? parent.height : 44px;mouse-cursor:pointer;
+                        read-click := RowTap {row-index:entry.idx;x:0;y:0;width:tile.gutter;height:root.compact ? parent.height : 44px;mouse-cursor:pointer;
                             activated=>{shortcuts.focus();Theme.action((root.selecting ? "toggle-row:" : "read:") + entry.idx);}
                             Tooltip { text:Theme.tip(root.selecting ? (entry.marked ? "Remove from selection" : "Add to selection") : entry.unread ? "Mark as read (U)":"Mark as unread (U)"); }}
                         tools := Rectangle {
@@ -457,13 +465,14 @@ export component LetterWindow inherits Window {
                             property<bool> over:action-hover.has-hover||pin.over||mark.over||flag.over||file.over;
                             property<bool> keyed:pin.focused || mark.focused || flag.focused || file.focused;
                             changed keyed=>{if(self.keyed){Theme.action("reveal:"+entry.idx);}}
-                            x:parent.width - 129px;y:root.compact ? 5px:6px;width:122px;height:32px;
+                            x:parent.width - self.width - 7px;y:root.compact ? round((parent.height - self.height)/2px)*1px : 5px;
+                            width:3 * Metrics.step + Metrics.tool;height:Metrics.tool;
                             opacity:tile.hovered ? 1:0;
                             action-hover := RowTap {row-index:entry.idx;activated=>{row-click.activated();}}
-                            pin := Tool {x:0;y:0;width:30px;row-index:entry.idx;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.pinned ? "pin-fill":"pin";hue:entry.pinned ? Theme.green:Theme.tone;command:"pin:\{entry.idx}";hint:entry.pinned ? "Unpin (P)":"Pin (P)";}
-                            mark := Tool {x:30px;y:0;width:30px;row-index:entry.idx;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.unread?"read":"unread";command:"read:\{entry.idx}";hint:entry.unread?"Mark as read (U)":"Mark as unread (U)";enabled:!root.changing;}
-                            flag := Tool {x:60px;y:0;width:30px;row-index:entry.idx;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.starred?"flag-fill":"flag";hue:entry.starred ? Theme.gold:Theme.tone;command:"star:\{entry.idx}";hint:entry.starred?"Remove flag (F)":"Flag (F)";enabled:!root.changing;}
-                            file := Tool {x:90px;y:0;width:30px;row-index:entry.idx;tab-stop:tile.tab-actions;height:32px;size:15px;glyph:entry.archived?"inbox":"archive";command:"archive:\{entry.idx}";hint:entry.archived?"Return to Inbox (A)":"Archive (A)";enabled:!root.changing;}
+                            pin := Tool {x:0;y:0;row-index:entry.idx;tab-stop:tile.tab-actions;glyph:entry.pinned ? "pin-fill":"pin";hue:entry.pinned ? Theme.green:Theme.tone;command:"pin:\{entry.idx}";hint:entry.pinned ? "Unpin (P)":"Pin (P)";}
+                            mark := Tool {x:1 * Metrics.step;y:0;row-index:entry.idx;tab-stop:tile.tab-actions;glyph:entry.unread?"read":"unread";command:"read:\{entry.idx}";hint:entry.unread?"Mark as read (U)":"Mark as unread (U)";enabled:!root.changing;}
+                            flag := Tool {x:2 * Metrics.step;y:0;row-index:entry.idx;tab-stop:tile.tab-actions;glyph:entry.starred?"flag-fill":"flag";hue:entry.starred ? Theme.gold:Theme.tone;command:"star:\{entry.idx}";hint:entry.starred?"Remove flag (F)":"Flag (F)";enabled:!root.changing;}
+                            file := Tool {x:3 * Metrics.step;y:0;row-index:entry.idx;tab-stop:tile.tab-actions;glyph:entry.archived?"inbox":"archive";command:"archive:\{entry.idx}";hint:entry.archived?"Return to Inbox (A)":"Archive (A)";enabled:!root.changing;}
                         }
                     }
                 }
@@ -498,42 +507,35 @@ export component LetterWindow inherits Window {
 
       pane := Rectangle {
         x:root.side-w + (root.split ? root.list-w + 9px:0px);y:0;width:parent.width - self.x;height:parent.height;
-        property<length> inset:self.width<620px ? 24px:42px;
-        property<length> bar:self.inset - 8px;
-        property<length> step:35px;
-        property<length> start:self.bar + (root.split ? 0px : self.step + 4px);
-        property<bool> show-images:root.ready && (root.can-load-direct || root.images-off);
-        property<length> image-x:self.start + self.step * (root.mail.can-report ? 3 : 2);
-        property<length> more-x:self.image-x + (self.show-images ? 43px : 0px);
-        property<length> nav-x:self.width - self.bar - (root.split ? 4 : root.in-split ? 3 : 2) * self.step;
+        // Align the outer glyphs to the same centered column as the message.
+        property<length> column:min(940px,self.width - (self.width<620px ? 48px : 84px));
+        property<length> inset:round((self.width - self.column)/2px)*1px;
+        property<length> bar:self.inset - Metrics.pad;
+        property<length> start:self.bar + (root.split ? 0px : Metrics.step);
+        property<length> nav-x:self.inset + self.column + Metrics.pad -
+            (root.split ? Metrics.step + Metrics.tool : root.in-split ? Metrics.tool : 0px);
         visible:root.position>0;
-        if !root.split : Tool {x:pane.bar;y:6px;glyph:"left";hint:"Back (Esc)";command:"back";}
-        Tool{x:pane.start;y:6px;glyph:root.mail.archived?"inbox":"archive";
-            hint:root.mail.archived?"Return to Inbox (A)":"Archive (A)";command:"archive";enabled:!root.changing;}
-        Tool{x:pane.start + pane.step;y:6px;glyph:"trash";hint:"Move to Deleted Items (Delete)";command:"trash";enabled:!root.changing && !root.mail.deleted;}
-        if root.mail.can-report : Tool{x:pane.start + pane.step * 2;y:6px;glyph:root.mail.junk?"not-junk":"junk";
-            hint:root.mail.junk?"Report as not junk and move to Inbox":"Report junk and move to Junk Email";
-            command:"report-junk";enabled:root.ready && !root.changing;tab-stop:true;}
-        if pane.show-images : ImageOptions{x:pane.image-x;y:6px;status:root.image-status;active:root.panel=="image-menu";
-            direct:root.direct-view;attention:root.image-alert!="";available:true;}
-        Tool{x:pane.more-x;y:6px;glyph:"dots";hint:"More actions";command:"more-actions";tab-stop:true;active:root.panel=="more-actions";}
-        if !root.split && pane.width>=760px:Rectangle{
-            x:pane.more-x + 48px;y:6px;width:pane.nav-x - self.x - 110px;height:34px;border-radius:7px;background:crumb.has-hover?Theme.hover:transparent;
+        if !root.split : Tool {x:pane.bar;y:Metrics.tool-y;glyph:"left";hint:"Back (Esc)";command:"back";}
+        reader-bar := ReaderBar {
+            x:pane.start;y:Metrics.tool-y;width:pane.nav-x - self.x;layout:root.toolbar;
+            mail:root.mail;ready:root.ready;changing:root.changing;busy:root.busy;draft:root.draft-mail;
+            formatted:root.has-html;simple:root.display-mode=="simple";original:root.raw-paper;has-outlook:root.has-outlook;
+            show-images:root.ready && (root.can-load-direct || root.images-off);image-status:root.image-status;
+            direct:root.direct-view;attention:root.image-alert!="";panel:root.panel;
+        }
+        if !root.split && pane.width>=760px && reader-bar.width - reader-bar.more-x>=200px : Rectangle {
+            x:reader-bar.x + reader-bar.more-x + Metrics.step + 12px;y:Metrics.tool-y;width:pane.nav-x - self.x - 12px;height:Metrics.tool;border-radius:7px;background:crumb.has-hover?Theme.hover:transparent;
             Label{x:8px;y:0;width:parent.width - 16px;height:parent.height;color:Theme.dim;font-size:12px;text:root.user+"  /  "+root.box-title;horizontal-alignment:center;}
             crumb:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("unselect");}Tooltip { text:Theme.tip(root.user+"  /  "+root.box-title); }}
         }
-        if pane.nav-x - pane.more-x >= 158px: Label {x:pane.nav-x - 104px;y:6px;width:96px;height:34px;
-            text:"\{root.position} / \{root.rows.length}";horizontal-alignment:right;color:Theme.dim;font-size:11px;}
-        Tool{x:pane.nav-x;y:6px;glyph:"left";hint:"Previous message (K)";command:"prev";enabled:root.position>1;}
-        Tool{x:pane.nav-x + pane.step;y:6px;glyph:"right";hint:"Next message (J)";command:"next";enabled:root.position<root.rows.length || root.has-more;}
-        if root.in-split : Tool{x:pane.nav-x + 2 * pane.step;y:6px;glyph:root.split?"expand":"menu";
+        if root.in-split : Tool{x:pane.nav-x;y:Metrics.tool-y;glyph:root.split?"expand":"menu";
             hint:root.split?"Expand message (Enter)":"Restore reading pane (Enter)";command:"focus";}
-        if root.split : Tool{x:pane.nav-x + 3 * pane.step;y:6px;glyph:"close";hint:"Close message (Esc)";command:"unselect";}
+        if root.split : Tool{x:pane.nav-x + Metrics.step;y:Metrics.tool-y;glyph:"close";hint:"Close message (Esc)";command:"unselect";}
         if root.excess>0 : Rectangle {
             x:0;y:pane.height - 36px;height:36px;width:pane.width;background:Theme.paper;
             Rule{x:0;y:0;width:parent.width;}
-            Tool{x:10px;y:1px;glyph:"left";size:15px;hint:"Scroll table left";enabled:root.pan>0;clicked=>{root.pan=max(0,root.pan - root.reader-width * 0.7/root.excess);}}
-            Tool{x:parent.width - 44px;y:1px;glyph:"right";size:15px;hint:"Scroll table right";enabled:root.pan<1;clicked=>{root.pan=min(1,root.pan + root.reader-width * 0.7/root.excess);}}
+            Tool{x:10px;y:1px;glyph:"left";hint:"Scroll table left";enabled:root.pan>0;clicked=>{root.pan=max(0,root.pan - root.reader-width * 0.7/root.excess);}}
+            Tool{x:parent.width - 44px;y:1px;glyph:"right";hint:"Scroll table right";enabled:root.pan<1;clicked=>{root.pan=min(1,root.pan + root.reader-width * 0.7/root.excess);}}
             track:=Rectangle{x:52px;y:15px;height:7px;width:parent.width - 104px;border-radius:4px;background:Theme.line;
                 thumb:=Rectangle{x:root.pan * (parent.width - self.width);height:parent.height;width:max(32px,parent.width * root.reader-width / root.document-width);background:Theme.dim;border-radius:4px;}
                 TouchArea{x:0;y:-10px;width:parent.width;height:27px;mouse-cursor:pointer;
@@ -545,11 +547,11 @@ export component LetterWindow inherits Window {
         }
         reader := Flickable {
             mouse-drag-pan-enabled:false;
-            x:0;y:46px;width:parent.width;height:parent.height - self.y - (root.excess>0?36px:0px);
+            x:0;y:Metrics.header;width:parent.width;height:parent.height - self.y - (root.excess>0?36px:0px);
             content-width:self.width;content-height:max(self.height,response.y + response.height + 30px);
             head := ReaderHeader {
-                width:min(940px,reader.width - 2 * pane.inset);x:round((reader.width - self.width) / 2px) * 1px;y:0;
-                mail:root.mail;ready:root.ready;files:root.files;file-summary:root.file-summary;
+                width:pane.column;x:pane.inset;y:0;
+                mail:root.mail;ready:root.ready;reply-on-toolbar:root.toolbar.has-reply;files:root.files;file-summary:root.file-summary;
                 file-warning:root.file-warning;expanded<=>root.files-expanded;has-outlook:root.has-outlook;
                 sender-notice:root.sender-notice;privacy-summary:root.privacy-summary;caution:root.caution;
             }
@@ -559,7 +561,7 @@ export component LetterWindow inherits Window {
                 copy-selection=>{root.text-gesture("copy",0,0,false);}
                 copy-all=>{root.text-gesture("copy-all",0,0,false);}
                 width:root.display-mode=="simple" ? min(740px,head.width) : head.width;background:root.raw-paper && !root.failed ? #ffffff : transparent;x:round((reader.width - self.width) / 2px) * 1px;
-                y:head.height + 14px;
+                y:head.height + 10px;
                 height:root.waiting || root.failed ? 170px : root.document-height * 1px;
                 if !root.waiting && !root.failed && root.document-height > 0 : Image {
                     x:0;y:root.strip-top * 1px;width:parent.width;height:root.strip-height * 1px;
@@ -652,19 +654,19 @@ export component LetterWindow inherits Window {
                     Icon{x:15px;y:16px;glyph:"reply";}
                     Label {x:46px;y:0;width:parent.width - 130px;height:parent.height;color:Theme.dim;text:root.quick-busy?"Opening draft…":"Write a reply…";}
                     response-click := TouchArea {mouse-cursor:pointer;clicked=>{Theme.action("quick");}Tooltip { text:Theme.tip("Write a quick reply"); }}
-                    Tool{x:parent.width - 80px;y:8px;glyph:"reply-all";hint:"Reply all (Shift+R)";command:"replyAll";}
-                    Tool{x:parent.width - 42px;y:8px;glyph:"forward";hint:"Forward (Shift+F)";command:"forward";}
+                    Tool{x:parent.width - 8px - Metrics.tool - Metrics.step;y:8px;glyph:"reply-all";hint:"Reply all (Shift+R)";command:"replyAll";}
+                    Tool{x:parent.width - 8px - Metrics.tool;y:8px;glyph:"forward";hint:"Forward (Shift+F)";command:"forward";}
                 }
                 Rectangle {
                     visible:root.quick;x:0;y:0;width:parent.width;height:parent.height;
                     background:Theme.middle;border-color:quick-input.has-focus ? Theme.accent : Theme.line;border-width:1px;border-radius:10px;
                     Selectable{x:14px;y:8px;height:25px;width:parent.width - 102px;ink:root.reply-warning!=""?Theme.warn:Theme.dim;font-size:12px;text:"Reply to " + root.reply-addresses;
                         Tooltip { text:Theme.tip(root.reply-addresses); }}
-                    Tool{x:parent.width - 72px;y:4px;glyph:"expand";hint:"Expand reply";command:"expand-editor";size:15px;}
-                    Tool{x:parent.width - 38px;y:4px;glyph:"close";hint:"Save draft and close (Esc)";command:"cancel";size:15px;}
-                    FormatBar{x:10px;y:35px;width:parent.width - 20px;locked:root.sending;focus-body=>{quick-input.focus();}}
+                    Tool{x:parent.width - 4px - Metrics.tool - Metrics.step;y:4px;glyph:"expand";hint:"Expand reply";command:"expand-editor";}
+                    Tool{x:parent.width - 4px - Metrics.tool;y:4px;glyph:"close";hint:"Save draft and close (Esc)";command:"cancel";}
+                    FormatBar{x:10px;y:38px;width:parent.width - 20px;locked:root.sending;focus-body=>{quick-input.focus();}}
                     quick-input:=RichInput{
-                        x:13px;y:73px;width:parent.width - 21px;height:69px;
+                        x:13px;y:76px;width:parent.width - 21px;height:66px;
                         active:root.quick && root.overlay=="" && root.panel=="";locked:root.sending;body:root.prose;
                     }
                     Tool{x:9px;y:155px;glyph:"clip";hint:"Attach files (Ctrl+O)";command:"attach";enabled:!root.sending;}
@@ -696,25 +698,26 @@ export component LetterWindow inherits Window {
     sidebar := Rectangle {
         x:0;y:0;width:root.small-screen ? 276px : root.side-w;height:screen.height;visible:!root.small-screen || root.drawer;background:Theme.side;
         TouchArea{}
-        Icon{x:23px;y:23px;width:25px;glyph:"logo";hue:Theme.green;}
-        Label{x:59px;y:19px;width:parent.width - 99px;height:38px;text:"Letter";font-size:31px;font-family:"Letter Serif";color:Theme.accent;}
-        if root.small-screen: Tool{x:parent.width - 46px;y:16px;glyph:"close";hint:"Close folders (Esc)";clicked=>{root.drawer=false;}}
+        logo := Icon{x:Metrics.inset;y:(Metrics.header - self.height)/2;width:24px;glyph:"logo";hue:Theme.green;}
+        Label{x:logo.x + logo.width + 10px;y:Metrics.serif-offset;width:parent.width - self.x - 44px;height:Metrics.header;text:"Letter";font-size:31px;font-family:"Letter Serif";color:Theme.accent;}
+        if root.small-screen: Tool{x:parent.width - Metrics.inset - Metrics.tool;y:Metrics.tool-y;glyph:"close";hint:"Close folders (Esc)";clicked=>{root.drawer=false;}}
         Rectangle {
-            x:16px;y:77px;width:parent.width - 32px;height:41px;border-radius:8px;
+            x:Metrics.inset;y:Metrics.field-y;width:parent.width - 2 * self.x;height:Metrics.field;border-radius:8px;
             background:write-click.has-hover?Theme.primary-hot:Theme.primary;opacity:root.has-account && root.draft-ready?1:0.5;
-            Icon{x:parent.width/2 - 51px;y:11.5px;glyph:"compose";hue:"white";}
-            Label{x:parent.width/2 - 24px;y:0;height:parent.height;width:88px;color:white;font-family:"Letter Medium";text:"Compose";}
+            compose-icon := Icon{x:round((parent.width - self.width - 8px - compose-label.preferred-width)/2px)*1px;
+                y:(parent.height - self.height)/2;glyph:"compose";hue:"white";}
+            compose-label := Label{x:compose-icon.x + compose-icon.width + 8px;y:0;height:parent.height;width:self.preferred-width + 1px;color:white;font-family:"Letter Medium";text:"Compose";}
             write-click:=TouchArea{enabled:root.has-account && root.draft-ready;mouse-cursor:pointer;clicked=>{root.drawer=false;Theme.action("compose");}Tooltip { text:Theme.tip("Compose (Ctrl+N)"); }}
         }
         property<length> foot:root.show-update ? 158px : 118px;
         boxes := Flickable {
-            x:0;y:130px;width:parent.width;height:parent.height - self.y - sidebar.foot;
+            x:0;y:Metrics.list-y;width:parent.width;height:parent.height - self.y - sidebar.foot;
             content-width:self.width;content-height:max(self.height,tree.preferred-height + 8px);
             tree:=VerticalLayout {
                 x:0;y:0;width:boxes.width;height:self.preferred-height;spacing:3px;
-                Rectangle {height:36px;
-                    Caption{x:24px;y:0;width:parent.width - 73px;height:parent.height;text:"FAVORITES";}
-                    Tool{x:parent.width - 46px;y:1px;glyph:"plus";size:16px;command:"favorites";hint:"Manage favorites";}
+                Rectangle {height:Metrics.section;
+                    Caption{x:Metrics.inset;y:0;width:parent.width - 73px;height:parent.height;text:"FAVORITES";}
+                    Tool{x:parent.width - 11px - Metrics.tool;y:(parent.height - self.height)/2;glyph:"plus";command:"favorites";hint:"Manage favorites";}
                 }
                 if root.favorites.length==0: Rectangle {height:36px;
                     Button{x:13px;y:0;height:36px;text:"Pin a folder";command:"favorites";hint:"Choose a folder to add to Favorites";quiet:true;}
@@ -723,8 +726,8 @@ export component LetterWindow inherits Window {
                     FolderRow{x:11px;y:0;width:parent.width - 22px;entry:f;}
                 }
                 Rectangle {height:46px;
-                    Caption{x:24px;y:11px;width:parent.width - 73px;height:34px;text:"ACCOUNTS";}
-                    Tool{x:parent.width - 46px;y:11px;glyph:"plus";size:16px;command:"add";hint:"Add Microsoft account";}
+                    Caption{x:Metrics.inset;y:11px;width:parent.width - 73px;height:Metrics.tool;text:"ACCOUNTS";}
+                    Tool{x:parent.width - 11px - Metrics.tool;y:11px;glyph:"plus";command:"add";hint:"Add Microsoft account";}
                 }
                 for item in root.sidebar-items: Rectangle{height:38px;
                     FolderRow{x:11px;y:0;width:parent.width - 22px;entry:item;}
@@ -733,13 +736,13 @@ export component LetterWindow inherits Window {
             }
         }
         ScrollRail{x:parent.width - 10px;y:boxes.y;height:boxes.height;extent:boxes.content-height;offset<=>boxes.content-y;}
-        Rule{x:16px;y:parent.height - parent.foot + 3px;width:parent.width - 32px;}
-        if root.show-update:Rectangle {x:12px;y:parent.height - 148px;width:parent.width - 24px;height:32px;
-            Button{x:0;y:0;width:parent.width - 34px;height:32px;text:root.ready-update?"Update ready":"Update available";command:"updates";hint:"Open update settings";quiet:true;}
-            Tool{x:parent.width - 34px;y:0;height:32px;glyph:"close";command:"hide-update";hint:"Dismiss update";size:14px;}
+        Rule{x:Metrics.inset;y:parent.height - parent.foot + 3px;width:parent.width - 2 * self.x;}
+        if root.show-update:Rectangle {x:12px;y:parent.height - 148px;width:parent.width - 24px;height:Metrics.tool;
+            Button{x:0;y:0;width:parent.width - Metrics.tool;height:Metrics.tool;text:root.ready-update?"Update ready":"Update available";command:"updates";hint:"Open update settings";quiet:true;}
+            Tool{x:parent.width - Metrics.tool;y:0;glyph:"close";command:"hide-update";hint:"Dismiss update";}
         }
-        Rectangle{x:11px;y:parent.height - 108px;width:parent.width - 22px;height:31px;border-radius:7px;background:privacy-click.has-hover?Theme.hover:transparent;
-            Icon{x:12px;y:8px;width:15px;glyph:"shield";hue:root.tunnel&&root.private-pictures&&!root.direct-view?Theme.green:Theme.tone;}
+        Rectangle{x:11px;y:parent.height - 108px;width:parent.width - 22px;height:Metrics.tool;border-radius:7px;background:privacy-click.has-hover?Theme.hover:transparent;
+            Icon{x:Metrics.pad;y:Metrics.pad;glyph:"shield";hue:root.tunnel&&root.private-pictures&&!root.direct-view?Theme.green:Theme.tone;}
             Label{x:36px;y:0;width:parent.width - 43px;height:parent.height;font-size:12px;color:(!root.tunnel||root.direct-view)&&root.private-pictures&&!root.demo?Theme.warn:Theme.dim;
                 text:root.demo?"Sample inbox":!root.private-pictures?"External images off":root.direct-view?(root.image-route=="once"?"Direct · this email":"Direct · this sender"):root.tunnel?"Images via VPN":"Images paused";}
             privacy-click:=TouchArea{mouse-cursor:pointer;clicked=>{Theme.action("privacy");}Tooltip { text:Theme.tip("Review image and privacy settings"); }}
@@ -752,8 +755,8 @@ export component LetterWindow inherits Window {
             if root.addresses: Selectable{x:49px;y:27px;height:18px;width:parent.width - self.x - 3px;text:root.email;ink:Theme.dim;font-size:11px;
                 Tooltip { text:Theme.tip(root.email); }}
         }
-        Tool{x:parent.width - 82px;y:parent.height - 60px;glyph:"settings";command:"settings";hint:"Settings (Ctrl+,)";}
-        Tool{x:parent.width - 45px;y:parent.height - 60px;glyph:Theme.night?"sun":"moon";command:"dark";hint:Theme.night?"Switch to light mode":"Switch to dark mode";}
+        Tool{x:parent.width - 11px - Metrics.tool - Metrics.step;y:parent.height - 60px;glyph:"settings";command:"settings";hint:"Settings (Ctrl+,)";}
+        Tool{x:parent.width - 11px - Metrics.tool;y:parent.height - 60px;glyph:Theme.night?"sun":"moon";command:"dark";hint:Theme.night?"Switch to light mode":"Switch to dark mode";}
         Rectangle{x:parent.width - 1px;y:0;width:1px;height:parent.height;background:Theme.line;}
     }
     if root.notice!="" : Rectangle {
@@ -822,7 +825,7 @@ export component LetterWindow inherits Window {
         Button {x:parent.width - self.width - 26px;y:parent.height - 62px;text:"Disconnect";command:"confirm-disconnect";hint:"Disconnect this account from Letter on this computer";enabled:!root.deleting;}
     }
     if root.panel=="image-menu" : ImageMenu {
-        x:min(root.width - self.width - 14px,pane.x + pane.image-x - 16px);y:45px;
+        x:min(root.width - self.width - 14px,pane.x + reader-bar.x + reader-bar.image-x - 16px);y:Metrics.popup-y;
         status:root.image-status;route:root.image-route;sender:root.image-sender;busy:root.opening;
         caution:root.caution;off:root.images-off;missing:!root.images-pending && (root.images-missing || root.image-alert!="");
     }
@@ -854,7 +857,7 @@ export component LetterWindow inherits Window {
         Button {x:parent.width - self.width - 26px;y:parent.height - 61px;text:root.panel=="link" ? "Open link" : "Done";command:root.panel=="link" ? "open-link":"cancel";hint:root.panel=="link"?"Open this address in your browser":"Close (Esc)";primary:true;}
     }
     if root.panel=="filters" : PopupCard {
-        x:mailbox.x + mailbox.width - self.width - 18px;y:121px;width:216px;height:241px;
+        x:mailbox.x + filter-field.x + filter-field.width - self.width;y:filter-field.y + filter-field.height + 4px;width:216px;height:241px;
         for filter-name[i] in ["All","Unread","Flagged","Pinned"] : MenuItem {
             x:7px;y:7px + i * 36px;width:202px;text:filter-name;shortcut:i==1?"Shift+U":"";chosen:root.filter==filter-name;command:"filter:" + filter-name;}
         Rule{x:14px;y:156px;width:parent.width - 28px;}
@@ -893,22 +896,12 @@ export component LetterWindow inherits Window {
             for result[i] in root.search-results:MenuItem{x:0;y:i * 40px;width:358px;chosen:result.selected;text:result.label;shortcut:result.description;command:"search-tab:" + i;enabled:!root.changing;}
         }
     }
-    if root.panel=="more-actions" : PopupCard {
-        x:min(root.width - self.width - 14px,pane.x + pane.more-x - 18px);y:45px;width:274px;height:518px;
-        MenuItem{x:7px;y:7px;width:260px;glyph:"reply";text:"Reply";shortcut:"R";command:"reply";enabled:root.ready&&!root.draft-mail;}
-        MenuItem{x:7px;y:43px;width:260px;glyph:"reply-all";text:"Reply all";shortcut:"Shift+R";command:"replyAll";enabled:root.ready&&!root.draft-mail;}
-        MenuItem{x:7px;y:79px;width:260px;glyph:"forward";text:"Forward";shortcut:"Shift+F";command:"forward";enabled:root.ready&&!root.draft-mail;}
-        MenuItem{x:7px;y:115px;width:260px;glyph:"pin";text:root.mail.pinned?"Unpin from Letter":"Pin in Letter";shortcut:"P";command:"pin";}
-        MenuItem{x:7px;y:151px;width:260px;glyph:"flag";text:root.mail.starred?"Remove flag":"Flag";shortcut:"F";command:"star";}
-        MenuItem{x:7px;y:187px;width:260px;glyph:"read";text:root.mail.unread?"Mark as read":"Mark as unread";shortcut:"U";command:"read";}
-        MenuItem{x:7px;y:223px;width:260px;glyph:"folder";text:"Move to folder";shortcut:"M";command:"move-to";}
-        MenuItem{x:7px;y:259px;width:260px;glyph:root.mail.junk?"not-junk":"junk";text:root.mail.junk?"Report as not junk":"Report junk";command:"report-junk";enabled:root.ready && root.mail.can-report && !root.changing;}
-        MenuItem{x:7px;y:295px;width:260px;glyph:"roomy";text:root.display-mode=="simple"?"Show formatted message":"Show simplified text";command:"simple";enabled:root.has-html;}
-        MenuItem{x:7px;y:331px;width:260px;glyph:"sun";text:root.raw-paper?"Match Letter theme":"Use original colors";command:"original";enabled:root.has-html && root.display-mode!="simple";}
-        MenuItem{x:7px;y:367px;width:260px;glyph:"copy";text:"Select or copy text";command:"copy-body";enabled:root.ready;}
-        MenuItem{x:7px;y:403px;width:260px;glyph:"refresh";text:"Refresh folder";shortcut:"F5";command:"refresh";enabled:!root.busy;}
-        MenuItem{x:7px;y:439px;width:260px;glyph:"external";text:"Open in Outlook";command:"outlook";enabled:root.has-outlook;}
-        MenuItem{x:7px;y:475px;width:260px;glyph:"shield";text:"Message privacy";command:"privacy";}
+    if root.panel=="more-actions" : ReaderMenu {
+        x:min(root.width - self.width - 14px,pane.x + reader-bar.x + reader-bar.more-x - 18px);y:Metrics.popup-y;
+        actions:root.toolbar.menu;available:root.height - self.y - 12px;
+    }
+    if root.panel=="toolbar" || root.panel=="appearance-toolbar" : ToolbarPicker {
+        choices:root.toolbar.choices;
     }
     if root.panel=="connect" : PopupCard {
         width:510px;height:291px;border-radius:14px;
@@ -1007,10 +1000,10 @@ export component LetterWindow inherits Window {
             content-width:self.width;content-height:root.uploads.length * 37px;
             for file[i] in root.uploads : Rectangle {
                 x:0;y:i * 37px;width:upload-list.width;height:34px;background:Theme.middle;border-radius:6px;
-                Icon {x:10px;y:9px;glyph:"clip";width:16px;}
+                Icon {x:10px;y:Metrics.pad;glyph:"clip";}
                 Selectable {x:36px;width:parent.width - 187px;height:parent.height;text:file.name;font-size:13px;Tooltip { text:Theme.tip(file.name); }}
                 Selectable {x:parent.width - 147px;width:102px;height:parent.height;horizontal-alignment:right;text:file.size;font-size:12px;ink:Theme.dim;}
-                Tool {x:parent.width - 34px;y:0;glyph:"close";hint:"Remove attachment  ·  " + file.name;size:15px;command:"remove:\{i}";enabled:!root.sending && !root.attaching;}
+                Tool {x:parent.width - 34px;y:0;glyph:"close";hint:"Remove attachment  ·  " + file.name;command:"remove:\{i}";enabled:!root.sending && !root.attaching;}
             }
         }
         ScrollRail{x:parent.width - 18px;y:upload-list.y;height:upload-list.height;extent:upload-list.content-height;offset<=>upload-list.content-y;}

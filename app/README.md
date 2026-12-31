@@ -26,7 +26,9 @@ Hover over a row for quick actions. The dot changes read status without opening 
 
 Use the selection toolbar to archive, delete, move, mark read or unread, flag, or pin. **Ctrl+Z** undoes the whole group move while the notice is visible. **Esc** during a group action stops after the current message. Actions stay within the current account and apply only to selected rows. New results and hidden rows are excluded.
 
-In the reading pane, hover over a single-line subject to see its full text. **More** contains additional message actions, including Reply all, Forward, Move, Pin and Flag.
+In the reading pane, hover over the subject to see its full text. Press **J** for the next message or **K** for the previous one.
+
+Choose **… → Customize toolbar** in a message or **Settings → Appearance → Customize toolbar**. Check the buttons you want on the left. Hidden actions and buttons that don’t fit stay in **…**. Letter remembers your choices on this computer across all accounts. **Restore defaults** brings back Archive, Delete, Report junk and Image options when applicable.
 
 ## Sync Letter across computers
 
@@ -46,13 +48,13 @@ Hover over a button to see its action and any keyboard shortcut. Drag across mes
 
 Click the avatar or the arrow beside the sender address to see message details, including the full subject. You can select the subject, name, address and timestamp directly. Attachments start folded on every message. Select the paperclip and count to show the files. Drag over a filename or size to select it. Choose **Save** on the right to download the file. A warning on the folded row means at least one file needs checking.
 
-Select the octagon beside Delete to **Report junk**. Letter asks [Microsoft to report and move the message](https://learn.microsoft.com/en-us/graph/api/message-reportmessage?view=graph-rest-1.0). In Junk Email the same button reports **Not junk** and moves the email to Inbox. If Outlook takes time to show the move, Letter checks the folder automatically without repeating the report.
+Select **Report junk** on the toolbar or in **…**. Letter asks [Microsoft to report and move the message](https://learn.microsoft.com/en-us/graph/api/message-reportmessage?view=graph-rest-1.0). In Junk Email the same button reports **Not junk** and moves the email to Inbox. If Outlook takes time to show the move, Letter checks the folder automatically without repeating the report.
 
 **Ctrl+Z** during the notice sends a correction and requests a move back to the original folder. Microsoft can retain earlier feedback. For filing alone, use **Move to folder**. Sample mail stays offline.
 
-The reader’s **…** menu includes reply all, forward, move, original colors, simplified text, **Select or copy text** and **Open in Outlook**. The native Qt reader lays out mail without an embedded browser. It adapts tables, images and text to the available width. In a narrow pane, a single wide record can appear in groups with the headings above each value. Very wide tables can scroll horizontally.
+By default, **…** includes Reply all, Forward, Move to folder, **Select or copy text** and **Open in Outlook**. The native Qt reader lays out mail without an embedded browser. It adapts tables, images and text to the available width. In a narrow pane, a single wide record can appear in groups with the headings above each value. Very wide tables can scroll horizontally.
 
-Use **… → Use original colors** for the sender’s palette or **… → Show simplified text** for larger text. The native reader supports a subset of HTML and CSS. Sender fonts, animations and external pictures can differ from Outlook. If a layout fails, **Read as text** opens a text version.
+Choose **Use original colors** for the sender’s palette or **Show simplified text** for larger text. Both are in **…** by default. The native reader supports a subset of HTML and CSS. Sender fonts, animations and external pictures can differ from Outlook. If a layout fails, **Read as text** opens a text version.
 
 Long links displayed as literal Microsoft Safe Links may show the destination domain and **via Microsoft Safe Links**. Opening a link still uses the original Microsoft URL. **Select or copy text** keeps the full address. Review a link before opening it in the system browser. Save supported attachments to a new local file. Use Outlook for attached messages, unsupported items and server drafts.
 
@@ -112,7 +114,7 @@ Click the shield beside the sender or choose **More actions → Message privacy*
 - Rust runs the Slint interface. A Qt Gui worker draws mail. The .NET 10 mailbox component runs in-process using the existing MSAL, Graph and protected storage code. It keeps its profile under `%LOCALAPPDATA%\LetterHybrid`.
 - The reader has no script engine or network URL loader. It accepts restricted drawing instructions and local raster images. Embedded pictures and text appear independently of external requests.
 - **VPN by default.** Each message opens immediately. Letter requests up to 20 eligible external images in the background through the verified ExpressVPN worker at `C:\Letter\Letter.Images.exe`. If the worker or tunnel is unavailable, images pause. A failed VPN request never triggers a direct request.
-- The picture icon in the reader toolbar opens the image menu. It shows the current route, **Retry via VPN** when available, and sender controls. **Load images directly this time** downloads missing pictures directly for this message only. If the VPN already loaded every picture, this requests fresh copies directly. Changing the layout or theme keeps the choice. Opening another message ends it, even if the sender is the same. Reopening the first message uses the VPN again.
+- The picture icon opens the image menu. If the button is hidden, choose **… → Image options**. The menu shows the current route, **Retry via VPN** when available, and sender controls. **Load images directly this time** downloads missing pictures directly for this message only. If the VPN already loaded every picture, this requests fresh copies directly. Changing the layout or theme keeps the choice. Opening another message ends it, even if the sender is the same. Reopening the first message uses the VPN again.
 - **Always load images from this sender** enables direct downloads now and for future mail from that exact From address in this receiving account. Use **Use VPN for this sender** or remove the address under **Settings → Images** to undo it. Sender addresses can be forged. Letter pauses automatic direct loading for messages with sender, link or attachment warnings.
 - Both routes skip suspected tracking pixels before download. The shield counts distinct blocked URLs in the displayed message.
 - **Settings → Images → Allow external images** controls all accounts, including saved senders. Turn it off to block every external picture request. Sample mail stays offline.

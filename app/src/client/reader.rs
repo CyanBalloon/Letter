@@ -57,7 +57,7 @@ impl Client {
         self.ui.set_hide_list(false);
         if matches!(
             self.ui.get_panel().as_str(),
-            "link" | "details" | "copy" | "move" | "more-actions" | "privacy" | "image-menu"
+            "link" | "details" | "copy" | "move" | "more-actions" | "toolbar" | "privacy" | "image-menu"
         ) {
             self.popup("");
         }

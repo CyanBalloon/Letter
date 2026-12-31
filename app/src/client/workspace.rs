@@ -70,6 +70,7 @@ impl Client {
         colors.set_palette_index(palette as i32);
         self.ui.set_theme_choice(theme.into());
         self.ui.set_layout_choice(s(p, "layout").into());
+        self.apply_toolbar();
         self.ui.set_compact(self.opt("singleLine"));
         self.ui.set_show_counts(self.opt("showCounts"));
         self.ui.set_addresses(self.opt("addresses"));

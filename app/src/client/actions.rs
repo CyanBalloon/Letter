@@ -45,7 +45,11 @@ impl Client {
             self.ui.set_overlay("".into());
             return;
         }
-        if matches!(self.ui.get_panel().as_str(), "image-menu" | "privacy") {
+        if self.ui.get_panel() == "appearance-toolbar" {
+            self.popup("appearance");
+            return;
+        }
+        if matches!(self.ui.get_panel().as_str(), "image-menu" | "privacy" | "more-actions" | "toolbar") {
             self.popup("");
             if self.ui.get_quick() {
                 self.ui.invoke_start_quick();
@@ -222,6 +226,9 @@ impl Client {
                     | "refresh"
                     | "undo"
                     | "privacy"
+                    | "more-actions"
+                    | "toolbar"
+                    | "toolbar-toggle"
                     | "image-menu"
                     | "load-images"
                     | "retry-images"
@@ -280,6 +287,10 @@ impl Client {
                 let dest = self.browse.relocated.clone();
                 self.notice("");
                 self.choose_folder(dest);
+            }
+            "toolbar" => self.popup(if panel == "appearance" { "appearance-toolbar" } else { "toolbar" }),
+            "toolbar-toggle" if matches!(panel.as_str(), "toolbar" | "appearance-toolbar") => {
+                self.change_toolbar(arg);
             }
             "image-menu" if self.ui.get_ready() => self.popup(kind),
             "privacy" => {

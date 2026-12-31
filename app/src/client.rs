@@ -20,6 +20,7 @@ mod search;
 mod selection;
 mod settings;
 mod sync;
+mod toolbar;
 mod workspace;
 
 fn s<'a>(value: &'a Value, field: &str) -> &'a str {
@@ -205,6 +206,7 @@ pub struct Client {
 impl Client {
     pub fn new(ui: LetterWindow, renderer: Rc<Queue>, transport: Transport) -> Self {
         ui.global::<Theme>().set_night(true);
+        ui.on_arrange_toolbar(toolbar::arrange);
         ui.set_mail(Message {
             idx: -1,
             ..Default::default()

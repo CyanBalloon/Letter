@@ -2,6 +2,31 @@
 use super::*;
 use slint::platform::Key;
 
+// At the end of a line ending in punctuation, the last painted pixel should
+// sit just behind the caret. Include any scaling applied by the Slint Image.
+fn check_caret(ui: &LetterWindow) {
+    let editor = ui.global::<ComposeTools>();
+    let pixels = editor.get_page().to_rgba8_premultiplied().unwrap();
+    let width = pixels.width() as usize;
+    let scale_y = pixels.height() as f32 / ui.get_editor_height() as f32;
+    let top = (editor.get_caret_y() * scale_y).round() as usize;
+    let bottom = ((editor.get_caret_y() + editor.get_caret_height()) * scale_y).round() as usize;
+    let right = pixels
+        .as_slice()
+        .chunks_exact(width)
+        .take(bottom)
+        .skip(top)
+        .filter_map(|row| row.iter().rposition(|p| p.a > 64))
+        .max()
+        .expect("No text on the caret line");
+    let edge = (right + 1) as f32 * ui.get_editor_width() as f32 / width as f32;
+    let gap = editor.get_caret_x() - edge;
+    assert!(
+        (-0.75..=4.).contains(&gap),
+        "Caret and painted text differ by {gap} px"
+    );
+}
+
 pub(super) fn run(
     i: usize,
     app: &mut client::Client,
@@ -34,6 +59,16 @@ pub(super) fn run(
         240 if ui.get_quick() && closed => {
             assert_eq!(ui.get_signature_name(), "Personal");
             ui.invoke_start_quick();
+            type_text("Hi there,\n\nSure thing, thanks!");
+            shoot("caret");
+            check_caret(&ui);
+            // Click just before the painted exclamation mark and insert there.
+            let x = edit.get_caret_x() - 4.;
+            let y = edit.get_caret_y() + edit.get_caret_height() * 0.5;
+            edit.invoke_command("click".into(), "".into(), x, y, false);
+            type_text(" again");
+            assert_eq!(ui.get_prose(), "Hi there,\n\nSure thing, thanks again!");
+            ctrl("a");
             type_text("Hi Maya,\n\n");
             ctrl("b");
             assert!(edit.get_bold());
@@ -43,12 +78,14 @@ pub(super) fn run(
             assert_eq!(ui.get_prose(), "Hi Maya,\n\nGreat news! We have a date.");
             assert_eq!(fmt()["runs"][0]["start"], 10);
             assert_eq!(fmt()["runs"][0]["length"], 11);
+            check_caret(&ui);
             shoot("quick");
             app.action("expand-editor");
         }
         241 if editing => {
             assert!(ui.get_reply() && !ui.get_recipient_hint());
             assert!(ui.get_prose().starts_with("Hi Maya,"));
+            check_caret(&ui);
             assert_eq!(fmt()["runs"][0]["style"], 1);
             tap(&ui, left + 416., top + 113.);
             assert!(ui.get_recipient_hint());

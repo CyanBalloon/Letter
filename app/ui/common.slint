@@ -16,6 +16,24 @@ export struct BoxEntry { idx:int, title: string, glyph: string, count: string, d
 export struct IdentityRow { name:string, address:string, initials:string, selected:bool, count:string }
 export struct FileRow { name:string, size:string, enabled:bool, warning:string, extension:string }
 export struct NamedOption {label:string, value:string, selected:bool, description:string}
+// Shared geometry for the three main columns and every icon button.
+// Status indicators and disclosure marks can be smaller than action icons.
+export global Metrics {
+    out property<length> icon:18px;
+    out property<length> tool:34px;
+    out property<length> step:tool + 2px;
+    out property<length> pad:(tool - icon)/2;
+    out property<length> inset:18px;
+    out property<length> header:60px;
+    out property<length> tool-y:(header - tool)/2;
+    out property<length> popup-y:tool-y + tool + 4px;
+    out property<length> field-y:header + 2px;
+    out property<length> field:40px;
+    out property<length> list-y:field-y + field + 14px;
+    out property<length> section:36px;
+    // The serif face has a slightly higher optical center than Inter.
+    out property<length> serif-offset:2px;
+}
 export global Theme {
     in property <bool> night;
     in property<int> palette-index;
@@ -94,10 +112,11 @@ export component Caption inherits Label {
 export component Icon inherits Image {
     in property <string> glyph;
     in property <string> hue: Theme.tone;
-    width: 18px; height: self.width;
+    width: Metrics.icon; height: self.width;
     source: Theme.asset("icons/\{hue}/\{glyph}.svg");
     image-fit: contain;
-    colorize: hue==Theme.green ? Theme.accent : hue==Theme.tone ? Theme.ink : transparent;
+    in property<color> ink:transparent;
+    colorize: ink!=transparent ? ink : hue==Theme.green ? Theme.accent : hue==Theme.tone ? Theme.ink : transparent;
 }
 // A reserved edge keeps long lists reachable without covering row text.
 export component ScrollRail inherits Rectangle {
@@ -151,7 +170,7 @@ export component Tool inherits Rectangle {
     in property<int> row-index:-1;
     in property <string> glyph;
     in property <string> hue: Theme.tone;
-    in property <length> size: 18px;
+    in property <color> icon-color:transparent;
     in property <bool> active;
     in property <bool> enabled: true;
     in property <string> command;
@@ -160,7 +179,7 @@ export component Tool inherits Rectangle {
     out property<bool> focused:key-target.has-focus;
     out property<bool> over:tap.has-hover || key-target.has-focus;
     callback clicked;
-    width: 34px; height: 34px; border-radius: 7px;
+    width: Metrics.tool; height: Metrics.tool; border-radius: 7px;
     accessible-role: button;
     accessible-label: hint;
     accessible-enabled:root.enabled;
@@ -176,7 +195,7 @@ export component Tool inherits Rectangle {
     }
     opacity: enabled ? 1 : 0.33;
     background: tap.has-hover && enabled ? Theme.hover : active ? Theme.tint : transparent;
-    Icon { x:(parent.width - self.width)/2; y:(parent.height - self.width)/2; width:root.size; glyph:root.glyph; hue:root.hue; }
+    Icon { x:Metrics.pad;y:Metrics.pad;glyph:root.glyph;hue:root.hue;ink:root.icon-color; }
     tap := RowTap {
         row-index:root.row-index;enabled:root.enabled; mouse-cursor:pointer;
         activated => {
@@ -273,7 +292,7 @@ export component MenuItem inherits Rectangle {
     accessible-role:button;accessible-label:root.text;
     accessible-enabled:root.enabled;
     accessible-action-default=>{if(root.enabled){Theme.action(root.command);}}
-    if root.glyph!="" : Icon {x:10px;y:10px;width:16px;glyph:root.glyph;}
+    if root.glyph!="" : Icon {x:9px;y:(parent.height - self.height)/2;glyph:root.glyph;}
     Label {x:root.glyph=="" ? 12px : 36px;y:0;height:parent.height;width:parent.width - self.x - (root.shortcut=="" ? 12px : 88px);
         text:root.text;color:root.chosen ? Theme.accent : Theme.ink;font-size:13px;}
     if root.shortcut!="" : Label {x:parent.width - 87px;y:0;height:parent.height;width:74px;text:root.shortcut;color:Theme.dim;font-size:12px;horizontal-alignment:right;}
@@ -297,13 +316,13 @@ export component FolderRow inherits Rectangle {
     property<bool> show-pin:can-pin && (manager||entry.pinned||hot.has-hover||over.has-hover);
     property<length> indent:min(4,entry.depth) * 12px;
     property<string> ref:"\{entry.owner}:\{entry.idx}";
-    property<length> reserved:manager && !entry.section ? (favored ? 134px : 70px) :
+    property<length> reserved:manager && !entry.section ? (favored ? 4 * Metrics.step : 2 * Metrics.step) :
         show-pin || account-row || entry.section ? 34px : entry.count!="" ? 47px : 10px;
     height:favored ? 54px : 38px;border-radius:8px;
     accessible-role:button;accessible-label:entry.title;
     accessible-action-default=>{if(hot.enabled){hot.clicked();}else if(over.enabled){over.clicked();}}
     background:entry.active && sidebar && !account-row ? Theme.tint : hot.has-hover ? Theme.hover : transparent;
-    Icon {x:12px + root.indent;y:(parent.height - self.width)/2;width:root.account-row ? 15px : 18px;
+    Icon {x:12px + root.indent;y:(parent.height - self.width)/2;width:Metrics.icon;
           glyph:root.account-row ? (root.entry.opened ? "down":"right") : root.entry.glyph;
           hue:root.entry.active && root.sidebar && !root.account-row ? Theme.green : Theme.tone;}
     if root.favored : Label {x:42px;y:6px;width:parent.width - self.x - root.reserved;height:17px;
@@ -324,18 +343,18 @@ export component FolderRow inherits Rectangle {
             "custom:\{root.entry.owner}" : root.context=="move" ? "move-folder:" + root.ref : "go:" + root.ref);}
         Tooltip { text:Theme.tip(root.entry.account=="" ? root.entry.title : root.entry.account + "  ·  " + root.entry.title); }
     }
-    over := TouchArea {x:parent.width - 34px;y:0;width:34px;height:parent.height;
+    over := TouchArea {x:parent.width - Metrics.tool;y:(parent.height - self.height)/2;width:Metrics.tool;height:Metrics.tool;
         enabled:root.can-pin||root.account-row||(root.manager && root.favored);
         mouse-cursor:pointer;
         clicked=>{Theme.action(root.account-row ? "edit-account:\{root.entry.owner}":root.entry.idx<0?"unpin-missing:\{root.entry.order}":"favorite:" + root.ref);}
         Tooltip { text:Theme.tip(root.account-row ? "Manage account" : root.entry.pinned ? "Remove from Favorites":"Add to Favorites"); }
     }
     if root.show-pin || root.account-row || (root.manager && root.favored) : Icon {
-        x:parent.width - 25px;y:(parent.height - self.width)/2;width:16px;
+        x:over.x + Metrics.pad;y:(parent.height - self.width)/2;
         glyph:root.account-row ? "dots" : root.entry.pinned ? "star-fill" : "star";
         hue:root.entry.pinned ? Theme.green : Theme.tone;
     }
-    if root.manager && !root.entry.section && root.entry.idx>=0 : Tool {x:parent.width - 68px;y:(parent.height - self.height)/2;glyph:"edit";size:16px;command:"rename:" + root.ref;hint:"Rename folder";}
-    if root.manager && root.favored : Tool {x:parent.width - 100px;y:(parent.height - self.height)/2;glyph:"down";size:15px;command:"lower:\{root.entry.order}";hint:"Move down";}
-    if root.manager && root.favored : Tool {x:parent.width - 132px;y:(parent.height - self.height)/2;glyph:"up";size:15px;command:"raise:\{root.entry.order}";hint:"Move up";enabled:root.entry.order>0;}
+    if root.manager && !root.entry.section && root.entry.idx>=0 : Tool {x:over.x - Metrics.step;y:over.y;glyph:"edit";command:"rename:" + root.ref;hint:"Rename folder";}
+    if root.manager && root.favored : Tool {x:over.x - 2 * Metrics.step;y:over.y;glyph:"down";command:"lower:\{root.entry.order}";hint:"Move down";}
+    if root.manager && root.favored : Tool {x:over.x - 3 * Metrics.step;y:over.y;glyph:"up";command:"raise:\{root.entry.order}";hint:"Move up";enabled:root.entry.order>0;}
 }

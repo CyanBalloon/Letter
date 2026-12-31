@@ -1,0 +1,148 @@
+import { Theme, Metrics, Message, Label, Icon, Tool, Button, MenuItem, PopupCard, Rule, ScrollRail } from "common.slint";
+import { ImageOptions } from "images.slint";
+
+export struct ReaderAction {
+    command:string, title:string, glyph:string, label:string, shortcut:string, hint:string,
+    enabled:bool, applicable:bool, chosen:bool,
+}
+export struct ToolbarLayout {
+    choices:[ReaderAction], buttons:[ReaderAction], menu:[ReaderAction], image-slot:int, has-reply:bool,
+}
+
+// One catalog supplies the toolbar, the overflow menu and the picker. Titles
+// stay stable in the picker while labels and shortcuts describe the next action.
+export component ReaderBar inherits Rectangle {
+    in property<Message> mail;
+    in property<ToolbarLayout> layout;
+    in property<bool> ready;
+    in property<bool> changing;
+    in property<bool> busy;
+    in property<bool> draft;
+    in property<bool> formatted;
+    in property<bool> simple;
+    in property<bool> original;
+    in property<bool> has-outlook;
+    in property<bool> show-images;
+    in property<string> image-status;
+    in property<bool> direct;
+    in property<bool> attention;
+    in property<string> panel;
+    private property<bool> can-reply:ready && !draft;
+    out property<int> capacity:max(0,floor(self.width / Metrics.step) - 1);
+    out property<length> more-x:self.layout.buttons.length * Metrics.step;
+    out property<length> image-x:self.layout.image-slot>=0 ? self.layout.image-slot * Metrics.step : self.more-x;
+    height:Metrics.tool;
+
+    pure function item(cmd:string, title:string, glyph:string, key:string, enabled:bool, label:string) -> ReaderAction {
+        let text = label=="" ? title : label;
+        return {
+            command:cmd, title:title, glyph:glyph, label:text, shortcut:key, enabled:enabled, chosen:false,
+            applicable:cmd=="report-junk" ? root.mail.can-report : cmd=="image-menu" ? root.show-images : true,
+            hint:cmd=="report-junk" ? (root.mail.junk ? "Report as not junk and move to Inbox":"Report junk and move to Junk Email")
+                : cmd=="image-menu" ? root.image-status + "  ·  Image options" : text + (key=="" ? "" : " (" + key + ")"),
+        };
+    }
+    out property<[ReaderAction]> actions:[
+        root.item("archive","Archive",mail.archived?"inbox":"archive","A",!changing,mail.archived?"Return to Inbox":""),
+        root.item("trash","Delete","trash","Delete",!changing && !mail.deleted,"Move to Deleted Items"),
+        root.item("report-junk","Report junk",mail.junk?"not-junk":"junk","",ready && !changing,mail.junk?"Report as not junk":""),
+        root.item("image-menu","Image options","picture","",ready,""),
+        root.item("reply","Reply","reply","R",can-reply,""),
+        root.item("replyAll","Reply all","reply-all","Shift+R",can-reply,""),
+        root.item("forward","Forward","forward","Shift+F",can-reply,""),
+        root.item("pin","Pin",mail.pinned?"pin-fill":"pin","P",!changing,mail.pinned?"Unpin from Letter":"Pin in Letter"),
+        root.item("star","Flag",mail.starred?"flag-fill":"flag","F",!changing,mail.starred?"Remove flag":""),
+        root.item("read","Mark read or unread",mail.unread?"read":"unread","U",!changing,mail.unread?"Mark as read":"Mark as unread"),
+        root.item("move-to","Move to folder","folder","M",ready && !changing,""),
+        root.item("simple","Simplified text","roomy","",formatted,simple?"Show formatted message":"Show simplified text"),
+        root.item("original","Original colors","sun","",formatted && !simple,original?"Match Letter theme":"Use original colors"),
+        root.item("copy-body","Select or copy text","copy","",ready,""),
+        root.item("refresh","Refresh folder","refresh","F5",!busy,""),
+        root.item("outlook","Open in Outlook","external","",has-outlook,""),
+        root.item("privacy","Message privacy","shield","",true,""),
+    ];
+
+    for button[i] in root.layout.buttons : Rectangle {
+        x:i * Metrics.step;y:0;width:Metrics.tool;height:Metrics.tool;
+        if button.command=="image-menu" : ImageOptions {
+            x:0;y:0;status:root.image-status;active:root.panel=="image-menu";
+            direct:root.direct;attention:root.attention;enabled:button.enabled;
+        }
+        if button.command!="image-menu" : Tool {
+            x:0;y:0;glyph:button.glyph;hint:button.hint;command:button.command;enabled:button.enabled;tab-stop:true;
+            hue:button.glyph=="pin-fill"?Theme.green:button.glyph=="flag-fill"?Theme.gold:Theme.tone;
+            active:(button.command=="simple" && root.simple) || (button.command=="original" && root.original);
+        }
+    }
+    Tool {
+        x:root.more-x;y:0;glyph:"dots";hint:"More actions";command:"more-actions";tab-stop:true;active:root.panel=="more-actions";
+        if root.show-images && root.layout.image-slot<0 && (root.attention || root.direct) : Rectangle {
+            x:23px;y:5px;width:8px;height:8px;border-radius:4px;background:root.attention?Theme.warn:Theme.unread;
+            border-width:1px;border-color:Theme.paper;
+        }
+    }
+}
+
+export component ReaderMenu inherits PopupCard {
+    in property<[ReaderAction]> actions;
+    in property<length> available;
+    width:292px;height:root.actions.length==0 ? 50px : min(root.available,60px + root.actions.length * 36px);
+    MenuItem{x:7px;y:7px;width:root.width - 14px;glyph:"settings";text:"Customize toolbar";command:"toolbar";}
+    if root.actions.length>0 : Rule{x:14px;y:47px;width:root.width - 28px;}
+    items := Flickable {
+        x:7px;y:53px;width:root.width - 14px;height:max(0px,root.height - self.y - 7px);
+        mouse-drag-pan-enabled:false;content-width:self.width;content-height:root.actions.length * 36px;
+        for item[i] in root.actions : MenuItem {
+            x:0;y:i * 36px;width:items.width - (items.content-height>items.height ? 8px:0px);
+            text:item.label;glyph:item.glyph;command:item.command;shortcut:item.shortcut;hint:item.hint;enabled:item.enabled;
+        }
+    }
+    ScrollRail{x:root.width - 12px;y:items.y;height:items.height;extent:items.content-height;offset<=>items.content-y;}
+}
+
+component ToolbarChoice inherits Rectangle {
+    in property<ReaderAction> item;
+    height:37px;border-radius:7px;
+    background:tap.has-hover ? Theme.hover : transparent;
+    accessible-role:checkbox;accessible-label:item.title;accessible-checked:item.chosen;
+    accessible-action-default=>{tap.clicked();}
+    border-width:focus.has-focus?1px:0px;border-color:Theme.accent;
+    focus:=FocusScope {
+        width:0px;
+        key-pressed(event)=>{
+            if(event.text==Key.Space || event.text==Key.Return){if(!event.repeat){tap.clicked();}return accept;}
+            return reject;
+        }
+    }
+    Rectangle {
+        x:9px;y:10px;width:17px;height:17px;border-radius:5px;
+        background:root.item.chosen ? Theme.primary : transparent;
+        border-width:1px;border-color:root.item.chosen ? Theme.primary : Theme.faint;
+        if root.item.chosen : Path {
+            x:4px;y:5px;width:9px;height:7px;stroke:white;stroke-width:1.8px;commands:"M0 3 L3 6 L9 0";
+        }
+    }
+    Icon{x:39px;y:(parent.height - self.height)/2;glyph:root.item.glyph;colorize:root.item.chosen?Theme.accent:Theme.dim;}
+    Label{x:66px;y:0;width:parent.width - 72px;height:parent.height;text:root.item.title;font-size:13px;}
+    tap:=TouchArea {
+        mouse-cursor:pointer;clicked=>{Theme.action("toolbar-toggle:" + root.item.command);}
+        Tooltip{text:Theme.tip((root.item.chosen ? "Hide " : "Show ") + root.item.title + " on the toolbar");}
+    }
+}
+
+export component ToolbarPicker inherits PopupCard {
+    in property<[ReaderAction]> choices;
+    private property<int> rows:ceil(root.choices.length / 2);
+    width:534px;height:155px + self.rows * 38px;border-radius:14px;
+    Label{x:25px;y:15px;height:38px;width:parent.width - 85px;font-family:"Letter Serif";font-size:26px;text:"Customize toolbar";}
+    Tool{x:parent.width - 51px;y:15px;glyph:"close";hint:"Close (Esc)";command:"cancel";}
+    Label{x:25px;y:53px;height:22px;width:parent.width - 50px;font-size:13px;color:Theme.dim;
+        text:"Choose which buttons to show. Other actions stay in More (…).";}
+    for item[i] in root.choices : ToolbarChoice {
+        x:16px + floor(i / root.rows) * 255px;y:87px + mod(i,root.rows) * 38px;
+        width:246px;item:item;
+    }
+    Rule{x:24px;y:parent.height - 62px;width:parent.width - 48px;}
+    Button{x:12px;y:parent.height - 50px;text:"Restore defaults";quiet:true;command:"toolbar-toggle:defaults";hint:"Restore the original toolbar buttons";}
+    Button{x:parent.width - 106px;y:parent.height - 50px;width:82px;text:"Done";command:"cancel";primary:true;hint:"Done (Esc)";}
+}

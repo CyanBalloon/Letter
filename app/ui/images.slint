@@ -1,36 +1,17 @@
 import {Theme, Label, Selectable, Icon, Tool, Button, Rule, Toggle, PopupCard, MenuItem} from "common.slint";
 
-// A stable toolbar position keeps the controls out of the message layout even
-// when a slow image changes the route or the number of missing pictures.
-export component ImageOptions inherits Rectangle {
+// A route change only updates the badge, never the button size.
+export component ImageOptions inherits Tool {
     in property<string> status;
-    in property<bool> available;
     in property<bool> attention;
     in property<bool> direct;
-    in property<bool> active;
-    width:43px;height:34px;border-radius:7px;
-    accessible-role:button;accessible-enabled:available;accessible-label:root.status + " · Image options";
-    accessible-action-default=>{if(root.available){Theme.action("image-menu");}}
-    background:(tap.has-hover && available) || focus.has-focus ? Theme.hover : active ? Theme.tint : transparent;
-    opacity:root.available?1:0.33;
-    focus := FocusScope {
-        enabled:root.available;width:0px;
-        key-pressed(event)=>{
-            if(event.text==Key.Return || event.text==Key.Space){
-                if(!event.repeat){Theme.action("image-menu");}
-                return accept;
-            }
-            return reject;
-        }
+    glyph:"picture";command:"image-menu";tab-stop:true;
+    icon-color:root.attention ? Theme.warn : root.direct ? Theme.unread : Theme.ink;
+    hint:root.status + "  ·  Image options";
+    if root.attention || root.direct : Rectangle {
+        x:root.width - 12px;y:4px;width:8px;height:8px;border-radius:4px;
+        background:root.attention?Theme.warn:Theme.unread;border-width:1px;border-color:Theme.paper;
     }
-    Icon{x:7px;y:8px;width:18px;glyph:"picture";colorize:root.attention?Theme.warn:root.direct?Theme.unread:Theme.dim;}
-    Icon{x:27px;y:12px;width:11px;glyph:"down";colorize:Theme.dim;}
-    if root.attention || root.direct: Rectangle{
-        x:19px;y:5px;width:8px;height:8px;border-radius:4px;background:root.attention?Theme.warn:Theme.unread;
-        border-width:1px;border-color:Theme.paper;
-    }
-    tap:=TouchArea{enabled:root.available;mouse-cursor:pointer;clicked=>{Theme.action("image-menu");}}
-    Tooltip { text:Theme.tip(root.available?root.status + "  ·  Image options":"No external images"); }
 }
 
 export component ImageMenu inherits PopupCard {

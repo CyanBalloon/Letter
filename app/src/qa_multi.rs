@@ -34,7 +34,7 @@ pub(super) fn run(
     out: &std::path::Path,
     rail: f32,
     paper: f32,
-    hint_before: &RefCell<Vec<u8>>,
+    baseline: &RefCell<Vec<u8>>,
 ) -> bool {
     let ui = app.ui.clone_strong();
     if ui.get_busy() || ui.get_changing() || ui.get_opening() || ui.get_waiting() {
@@ -56,13 +56,40 @@ pub(super) fn run(
             assert_eq!(ui.get_position(), 0);
         }
     };
+    let metrics = ui.global::<Metrics>();
     let row_y = |pos: usize| {
         let groups = rows
             .iter()
             .take(pos + 1)
             .filter(|m| !m.heading.is_empty())
             .count();
-        133. + groups as f32 * 36. + pos as f32 * if ui.get_compact() { 46. } else { 98. } + 21.
+        metrics.get_list_y()
+            + groups as f32 * metrics.get_section()
+            + pos as f32 * if ui.get_compact() { 46. } else { 98. }
+            + 21.
+    };
+    // Compare the same text with the same highlight on either side of a
+    // modifier click. Leave the checkbox, unread dot and hover tools outside.
+    let text_pixels = |row| {
+        let frame = ui.window().take_snapshot().unwrap();
+        let scale = ui.window().scale_factor();
+        let y = row_y(row) - 21.;
+        let px = |n: f32| (n * scale).round() as usize;
+        let left = 4 * px(rail + 30.);
+        let right = 4 * px(rail + 175.);
+        frame
+            .as_bytes()
+            .chunks_exact(4 * frame.width() as usize)
+            .take(px(y + if ui.get_compact() { 38. } else { 87. }))
+            .skip(px(y + 6.))
+            .flat_map(|scan| scan[left..right].iter().copied())
+            .collect::<Vec<_>>()
+    };
+    let check_position = |row| {
+        assert!(
+            *baseline.borrow() == text_pixels(row),
+            "Message text shifted at step {i}"
+        );
     };
     let click = |pos, ctrl, shift| modified_click(&ui, rail + 96., row_y(pos), ctrl, shift);
     let esc = || press(&ui, Key::Escape, false, false);
@@ -84,13 +111,17 @@ pub(super) fn run(
             assert_eq!(ui.get_message_top(), top);
             assert!(top < 159, "message top {top}");
             shot("one-line");
-            hover(&ui, paper + 84., 66.);
+            hover(
+                &ui,
+                paper + 84.,
+                metrics.get_field_y() + metrics.get_field() / 2.,
+            );
         }
-        301 => *hint_before.borrow_mut() = ui.window().take_snapshot().unwrap().as_bytes().to_vec(),
+        301 => *baseline.borrow_mut() = ui.window().take_snapshot().unwrap().as_bytes().to_vec(),
         302..=305 => {}
         306 => {
             let frame = ui.window().take_snapshot().unwrap();
-            let before = hint_before.borrow();
+            let before = baseline.borrow();
             let changed = frame
                 .as_bytes()
                 .chunks_exact(4)
@@ -99,10 +130,13 @@ pub(super) fn run(
                 .count();
             shot("full-title");
             assert!(changed > 1000, "Subject hover never appeared");
+            drop(before);
+            *baseline.borrow_mut() = text_pixels(0);
             click(2, true, false);
         }
         307 => {
             check(&[0, 2]);
+            check_position(0);
             click(0, true, false);
         }
         308 => {
@@ -112,6 +146,7 @@ pub(super) fn run(
         309 => {
             check(&[0, 1, 2, 3, 4]);
             assert_eq!(rows.iter().filter(|r| r.unread).count(), 3);
+            check_position(0);
             shot("selection");
             click(6, true, false);
         }
@@ -183,8 +218,14 @@ pub(super) fn run(
             assert!(rows.iter().take(2).all(|r| r.starred));
             assert_eq!(rows.iter().filter(|r| r.starred).count(), 3);
             let width = ui.get_list_pixels() as f32;
-            let slot = if width < 370. { 29. } else { 35. };
-            tap(&ui, rail + width - 12. - 5.5 * slot, 32.);
+            tap(
+                &ui,
+                rail + width
+                    - metrics.get_inset()
+                    - 5. * metrics.get_step()
+                    - metrics.get_tool() / 2.,
+                metrics.get_header() / 2.,
+            );
         }
         324 => {
             check(&[]);
@@ -215,14 +256,18 @@ pub(super) fn run(
         }
         327 => {
             assert!(!ui.get_compact());
+            *baseline.borrow_mut() = text_pixels(1);
             click(0, true, false);
         }
         328 => {
             check(&[0]);
+            check_position(1);
+            *baseline.borrow_mut() = text_pixels(0);
             click(2, false, true);
         }
         329 => {
             check(&[0, 1, 2]);
+            check_position(0);
             shot("previews");
             press(&ui, Key::Delete, false, false);
         }

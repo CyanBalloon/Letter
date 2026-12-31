@@ -5,6 +5,8 @@ use super::*;
 mod formatting;
 #[path = "qa_multi.rs"]
 mod multi;
+#[path = "qa_toolbar.rs"]
+mod toolbar;
 use slint::{Model, Timer, TimerMode};
 use std::{cell::Cell, fs, path::PathBuf};
 
@@ -190,10 +192,12 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
             let closed=panel.is_empty()&&idle;
             let rail=if width>=1320.{242.}else if width>=1100.{224.}else if width>=940.{208.}else{0.};
             let pane=rail+if ui.get_split(){ui.get_list_pixels() as f32+9.}else{0.};
-            let span=35.;
-            let tools=pane+if width-pane<620.{16.}else{34.}+if ui.get_split(){0.}else{39.};
-            let images=tools+span*(if ui.get_mail().can_report {3.}else{2.})+18.;
-            let paper=pane+((width-pane-ui.get_reader_width() as f32)/2.).max(0.);
+            let metrics=ui.global::<Metrics>();
+            let span=metrics.get_step();
+            let paper=pane+((width-pane-ui.get_reader_width() as f32)/2.).max(0.).round();
+            let tools=paper-metrics.get_pad()+if ui.get_split(){0.}else{span};
+            let images=tools+span*(if ui.get_mail().can_report {3.}else{2.})+metrics.get_tool()/2.;
+            let tool_y=metrics.get_header()/2.;
             let chosen=|label:&str|ui.get_folders().iter().find(|f|f.title==label).unwrap();
             let loc=|kind:&str,f:BoxEntry|format!("{kind}:{}:{}",f.owner,f.idx);
             match i{
@@ -215,6 +219,12 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                         ui.set_signature_text("Alex Reed\nField Notes & Photography".into());
                         app.action("sig-save");app.action("cancel");
                         app.action("quick");step.set(240);return;
+                    }
+                    if std::env::var_os("LETTER_TOOLBAR_CHECK").is_some(){
+                        app.action("layout-set:side");
+                        if width==1080.{ui.invoke_resize_list(width);}
+                        app.action("open:4");
+                        step.set(260);return;
                     }
                     if std::env::var_os("LETTER_READER_CHECK").is_some(){
                         app.action("layout-set:side");
@@ -442,7 +452,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     assert_eq!(transport::test_tray(1),1);
                     app.action("dismiss");ui.invoke_end_input();ui.invoke_reset_list();
                     let side=if width<940.{0.}else if width>=1320.{242.}else if width>=1100.{224.}else{208.};
-                    hover(&ui,side+112.,190.);
+                    hover(&ui,side+112.,173.);
                 }
                 75=>{shot("row-hover");press(&ui,"c",false,false);}
                 76 if !ui.get_compact()=>{shot("preview-hover");press(&ui,"c",false,false);}
@@ -629,7 +639,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 125 if rendered&&ui.get_image_alert()=="Images paused"=>{
                     assert_eq!(ui.get_image_route(),"vpn");
                     assert_eq!(ui.get_image_sender(),"person0@example.invalid");
-                    assert!(!ui.get_tunnel());shot("images-paused");tap(&ui,images,25.);
+                    assert!(!ui.get_tunnel());shot("images-paused");tap(&ui,images,tool_y);
                 }
                 126 if panel=="image-menu"=>{
                     shot("image-options");app.action("load-images");
@@ -813,11 +823,11 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 171 if ui.get_files_expanded() => {
                     assert!(ui.get_message_top()>270);
-                    shot("files");tap(&ui,images,25.);
+                    shot("files");tap(&ui,images,tool_y);
                 }
                 172 if panel=="image-menu" => {
                     assert_eq!(ui.get_image_route(),"vpn");
-                    shot("images");tap(&ui,(images-34.).min(width-356.)+90.,147.);
+                    shot("images");tap(&ui,(images-33.).min(width-356.)+90.,metrics.get_popup_y()+102.);
                 }
                 173 if closed && rendered && ui.get_image_route()=="once" && !ui.get_images_pending() => {
                     assert!(ui.get_files_expanded());
@@ -832,7 +842,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 175 if rendered && ui.get_files().row_count()==1 && closed => {
                     assert!(!ui.get_files_expanded() && ui.get_file_summary().starts_with("1 attachment "));
                     assert!(ui.get_message_top()<=198);shot("single");
-                    tap(&ui,tools+span*2.5,25.);
+                    tap(&ui,tools+span*2.5,tool_y);
                 }
                 176 if closed && ui.get_can_undo() && rows.row_count()==7 => {
                     assert!(ui.get_notice().contains("Reported as junk"));
@@ -851,7 +861,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 180 if closed && rendered && !ui.get_images_pending() => {
                     assert!(ui.get_mail().junk && ui.get_mail().can_report);
-                    shot("junk");tap(&ui,tools+span*2.5,25.);
+                    shot("junk");tap(&ui,tools+span*2.5,tool_y);
                 }
                 181 if closed && ui.get_can_undo() && ui.get_notice().contains("Reported as not junk") => {
                     press(&ui,"z",true,false);
@@ -882,7 +892,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 185 if ui.get_quick() && closed => {
                     ui.invoke_load_editor("Keep writing".into(),"".into());app.action("typed");
-                    tap(&ui,images,25.);
+                    tap(&ui,images,tool_y);
                 }
                 186 if panel=="image-menu" && ui.get_quick() => {
                     press(&ui,slint::platform::Key::Escape,false,false);
@@ -896,7 +906,8 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 190 if closed && rendered => {
                     shot("ready");
-                    drag(&ui,paper+2.,75.,paper+165.,75.);
+                    let subject_y=metrics.get_field_y()+metrics.get_field()/2.;
+                    drag(&ui,paper+2.,subject_y,paper+165.,subject_y);
                     assert!(ui.get_header_selected()&&!ui.get_has_body_selection());
                     shot("subject");
                     press(&ui,"a",true,false);
@@ -956,11 +967,11 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     shot("preview");app.action("cancel");
                 }
                 196 if closed && rendered => {
-                    let (left, y) = if ui.get_reader_width()<490 {(49.,116.)} else {(134.,104.)};
+                    let (left, y) = if ui.get_reader_width()<490 {(53.,130.)} else {(138.,119.)};
                     drag(&ui,paper+left,y,paper+left+95.,y);
                     assert!(ui.get_header_selected()&&!ui.get_has_body_selection());
                     shot("address");
-                    tap(&ui,paper+12.,101.);
+                    tap(&ui,paper+12.,119.);
                 }
                 197 if panel=="details" => {
                     shot("details");app.action("cancel");app.action("open:1");
@@ -1014,6 +1025,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     fs::write(out.join("passed"),"Tooltips, subject, sender, formatted and plain mail selections, Ctrl+A/C, context menu, Esc, link preview and details passed with fixture mail").unwrap();
                     let _=slint::quit_event_loop();
                 }
+                260..=282 => {if !toolbar::run(i,app,&out,width,height,tools){return;}}
                 300..=345 => {if !multi::run(i,app,&out,rail,paper,&hint_before){return;}}
                 240..=255 => {if !formatting::run(i,app,&out,width,height){return;}}
                 _=>return,

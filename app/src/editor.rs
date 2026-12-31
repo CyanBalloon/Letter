@@ -78,9 +78,15 @@ impl Editor {
         }
         let tools = ui.global::<ComposeTools>();
         let theme = ui.global::<Theme>();
-        let scale = ui.window().scale_factor().clamp(0.5, 8.);
-        let width = ui.get_editor_width().clamp(1, 800);
-        let height = ui.get_editor_height().clamp(1, 750);
+        // Qt paints and hit-tests in the same logical coordinates Slint uses
+        // for the caret. Limit only the raster resolution, never the layout.
+        let width = ui.get_editor_width().max(1);
+        let height = ui.get_editor_height().max(1);
+        let scale = ui
+            .window()
+            .scale_factor()
+            .clamp(0.5, 8.)
+            .min(8192. / width.max(height) as f32);
         let mut input = json!({"cmd":cmd,"text":text,"x":x,"y":y,"extend":extend,
             "width":width,"height":height,"ink":hex(theme.get_ink()),
             "accent":hex(theme.get_accent()),"contrast":hex(theme.get_paper())});

@@ -43,6 +43,7 @@ internal sealed class MailDocument
     }
     readonly LetterBody body;
     readonly bool dark, original, showQuotes, serif;
+    readonly Tone readerPaper, readerInk, readerAccent;
     readonly int readerSize;
     internal bool HasQuotes { get; private set; }
     internal string Text { get; private set; } = "";
@@ -77,7 +78,7 @@ internal sealed class MailDocument
     internal string[] Links => links.ToArray();
     internal bool Truncated { get; private set; }
     internal int Count => images.Count(img => img != null);
-    internal MailDocument(LetterBody body, bool dark, int width, string display = "formatted", int size = 18, bool serif = false, bool quotes = false, string account = "")
+    internal MailDocument(LetterBody body, bool dark, int width, string display = "formatted", int size = 18, bool serif = false, bool quotes = false, string account = "", ReaderColors? colors = null)
     {
         this.body = body;
         own = MailSafety.Domain(account);
@@ -85,6 +86,11 @@ internal sealed class MailDocument
         original = display == "original"; showQuotes = quotes;
         this.dark = dark && !original; this.width = width;
         this.serif = serif; readerSize = Math.Clamp(size, 16, 29);
+        // Use the exact frame surface for unstyled text and white HTML
+        // backgrounds. Preserve explicit, legible sender styling.
+        readerPaper = original ? new(255, 255, 255) : colors == null ? Tone.Paper(this.dark) : Tone.FromArgb(colors.Paper);
+        readerInk = original ? new(0, 0, 0) : colors == null ? Tone.Ink(this.dark) : Tone.FromArgb(colors.Ink).Legible(readerPaper, this.dark);
+        readerAccent = original || colors == null ? this.dark ? new(130, 178, 255) : new(0, 83, 180) : Tone.FromArgb(colors.Accent);
         if (!string.IsNullOrEmpty(body.Html) && body.Html.Length <= 2_000_000)
         {
             try
@@ -105,8 +111,7 @@ internal sealed class MailDocument
                     {
                         // Give layout its own CSS budget. Plain-text extraction is independently bounded.
                         css = new Presentation(doc, width, this.dark);
-                        root = Walk(doc.Body, original ? new Tone(255, 255, 255) : Tone.Paper(this.dark),
-                            original ? new Tone(0, 0, 0) : Tone.Ink(this.dark), 0);
+                        root = Walk(doc.Body, readerPaper, readerInk, 0);
                         foreach (var (source, box) in backgrounds)
                             if (remote.TryGetValue(source, out int slot) && screen.Allows(source))
                             {
@@ -139,7 +144,6 @@ internal sealed class MailDocument
         return url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) || MailSafety.Allowed(url) ||
             url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && MailSafety.Allowed("https://" + url[7..]);
     }
-    Tone LinkColor => dark ? new Tone(130, 178, 255) : new Tone(0, 83, 180);
     int Link(string url, string caption) => Link(url, MailSafety.InspectLink(url, caption, own));
     int Link(string url, LinkHint hint)
     {
@@ -271,13 +275,13 @@ internal sealed class MailDocument
                 }
                 int link = Link(url, annotated ? caption : "");
                 if (before.Length > 0) list.Add(before);
-                list.Add(new { t = "a", link, s = new Dictionary<string, string> { { "color", dark ? "#acd8be" : "#276248" }, { "text-decoration-line", "underline" } }, c = new[] { caption } });
+                list.Add(new { t = "a", link, s = new Dictionary<string, string> { { "color", readerAccent.Legible(readerPaper, dark).ToString() }, { "text-decoration-line", "underline" } }, c = new[] { caption } });
                 start = match.Index + url.Length + (annotated ? 1 : 0);
             }
             if (start < text.Length) list.Add(text[start..]);
         }
         if (paragraphs.Length > 3000) Truncated = true;
-        return new { t = "body", plainText = true, s = new Dictionary<string, string> { { "color", Tone.Ink(dark).ToString() }, { "font-size", readerSize + "px" }, { "font-family", serif ? "Letter Serif" : "Letter Sans" }, { "line-height", (int)Math.Ceiling(readerSize * 1.52) + "px" } }, c = list };
+        return new { t = "body", plainText = true, s = new Dictionary<string, string> { { "color", readerInk.ToString() }, { "font-size", readerSize + "px" }, { "font-family", serif ? "Letter Serif" : "Letter Sans" }, { "line-height", (int)Math.Ceiling(readerSize * 1.52) + "px" } }, c = list };
     }
     int Allocate(string? source)
     {
@@ -386,7 +390,7 @@ internal sealed class MailDocument
             if (left > 0 && !char.IsWhiteSpace(data[left - 1])) caption = " " + caption;
             if (right + 1 < data.Length && char.IsLetterOrDigit(data[right + 1])) caption += " ";
             parts.Add(new { t = "a", link, s = new Dictionary<string, string> {
-                ["color"] = LinkColor.Legible(paper, dark).ToString(), ["text-decoration-line"] = "underline"
+                ["color"] = readerAccent.Legible(paper, dark).ToString(), ["text-decoration-line"] = "underline"
             }, c = new[] { caption } });
             start = right + 1;
             nodes += 2;
@@ -460,7 +464,7 @@ internal sealed class MailDocument
             s.TryAdd("font-family", "Segoe UI, Arial, sans-serif");
         }
         var bg = Tone.Over(s.GetValueOrDefault("background-color") ?? LegacyColor(el, "bgcolor"), parent);
-        if (!original) bg = bg?.Panel(dark);
+        if (!original) bg = bg?.Panel(dark, readerPaper);
         if (bg != null) s["background-color"] = bg.Value.ToString(); else s.Remove("background-color");
         Tone paper = bg ?? parent;
         var declared = Tone.Over(s.GetValueOrDefault("color") ?? LegacyColor(el, "color"), paper);
@@ -469,7 +473,7 @@ internal sealed class MailDocument
         {
             label = new StringBuilder();
             s.TryAdd("text-decoration-line", "underline");
-            if (declared == null && s["text-decoration-line"] == "underline") declared = LinkColor;
+            if (declared == null && s["text-decoration-line"] == "underline") declared = readerAccent;
         }
         else href = null;
         Tone ink = original ? declared ?? foreground : (declared ?? foreground).Legible(paper, dark);
@@ -567,7 +571,7 @@ internal sealed class MailDocument
         string empty = images.Count > 0 ? "This message contains images that haven’t loaded."
             : Text.Length > 0 ? "No visible content. Choose “Show simplified text” in the message menu."
             : "This message has no body text.";
-        string json = JsonSerializer.Serialize(new { root, images, empty, paper = dark ? Tone.Paper(true).ToString() : null }, Json);
+        string json = JsonSerializer.Serialize(new { root, images, empty, paper = dark ? readerPaper.ToString() : null }, Json);
         if (json.Length > 26000000) throw new LetterException("This message is too large for the reader.");
         return json;
     }

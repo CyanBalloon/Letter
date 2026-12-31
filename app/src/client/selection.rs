@@ -61,7 +61,7 @@ impl Client {
     pub(super) fn pick_rows(&mut self, mode: &str, idx: usize) {
         if !self.ui.get_showing_list()
             || self.visible.is_empty()
-            || (self.ui.get_changing() && s(&self.browse.change, "kind") != "auto")
+            || self.ui.get_changing()
         {
             return;
         }

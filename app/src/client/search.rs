@@ -203,6 +203,8 @@ impl Client {
             return;
         }
         self.unselect();
+        self.listing_id = self.listing_id.wrapping_add(1);
+        self.browse.rebuild = false;
         self.query = next;
         self.browse.criteria = criteria;
         self.items.clear();

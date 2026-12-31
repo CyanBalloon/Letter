@@ -55,6 +55,8 @@ if __name__=="__main__":
     p.add_argument("scale",type=float,nargs="?",default=1)
     p.add_argument("--features",action="store_true",help="Exercise cross-account search and compose features on a fresh mailbox")
     p.add_argument("--reader",action="store_true",help="Check reader layout, image menu and junk reporting with synthetic messages")
+    p.add_argument("--reading-pane",action="store_true",help="Exercise the framed reader at every palette and brightness")
+    p.add_argument("--activity",action="store_true",help="Pause reports, reads and images to check the loading transition and background actions")
     p.add_argument("--toolbar",action="store_true",help="Check reader toolbar customization, overflow and saved preferences")
     p.add_argument("--multi",action="store_true",help="Check message selection, batch actions, group undo and subject hover")
     p.add_argument("--selection",action="store_true",help="Check native text selection, clipboard routing and link gestures")
@@ -64,6 +66,10 @@ if __name__=="__main__":
     if a.features: os.environ["LETTER_FEATURE_CHECK"]="1"
     os.environ.pop("LETTER_READER_CHECK", None)
     if a.reader: os.environ["LETTER_READER_CHECK"]="1"
+    os.environ.pop("LETTER_PANE_CHECK", None)
+    if a.reading_pane: os.environ["LETTER_PANE_CHECK"]="1"
+    os.environ.pop("LETTER_ACTIVITY_CHECK", None)
+    if a.activity: os.environ["LETTER_ACTIVITY_CHECK"]="1"
     os.environ.pop("LETTER_TOOLBAR_CHECK", None)
     if a.toolbar: os.environ["LETTER_TOOLBAR_CHECK"]="1"
     os.environ.pop("LETTER_MULTI_CHECK", None)

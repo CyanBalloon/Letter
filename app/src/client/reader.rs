@@ -109,9 +109,13 @@ impl Client {
             self.ui.set_waiting(true);
         }
         self.scene_width = self.ui.get_reader_width().clamp(260, 940);
+        let theme = self.ui.global::<Theme>();
+        let palette = theme.get_colors();
         self.request(json!({"op":"read","key":self.selected,"cached":cached,"imageAction":action,
             "width":self.scene_width,"images":self.ui.get_private_pictures(),"display":self.ui.get_display_mode().as_str(),
-            "size":self.ui.get_font_size_pref(),"serif":self.ui.get_serif(),"quotes":self.ui.get_quotes(),"dark":self.ui.global::<Theme>().get_night()}));
+            "size":self.ui.get_font_size_pref(),"serif":self.ui.get_serif(),"quotes":self.ui.get_quotes(),"dark":theme.get_night(),
+            "colors":{"paper":palette.paper.as_argb_encoded(),"ink":palette.ink.as_argb_encoded(),
+                "accent":palette.accent.as_argb_encoded()}}));
     }
     pub fn resize_reader(&mut self) {
         let width = self.ui.get_reader_width();

@@ -2,6 +2,7 @@ use super::*;
 
 impl Client {
     pub(super) fn reset_page(&mut self) {
+        self.listing_id = self.listing_id.wrapping_add(1);
         self.search.stop();
         self.query.clear();
         self.ui.set_query("".into());
@@ -62,7 +63,7 @@ impl Client {
             return;
         }
         if op == "more" {
-            if self.ui.get_busy() {
+            if self.ui.get_busy() || self.changes.filing(&self.id) {
                 self.browse.queued = true;
                 return;
             }
@@ -90,7 +91,9 @@ impl Client {
             self.ui.set_placeholder("Loading messages…".into());
         }
         self.browse.patches.clear();
-        self.browse.hidden.clear();
+        if !self.changes.filing(&self.id) {
+            self.browse.hidden.clear();
+        }
         let ids = if op == "more" {
             self.items.iter().map(|m| s(m, "id")).collect::<Vec<_>>()
         } else {
@@ -124,10 +127,11 @@ impl Client {
         if append {
             seen.extend(self.items.iter().map(|v| s(v, "id").to_owned()));
         }
-        incoming.retain(|m| {
+        incoming.retain_mut(|m| {
             (s(m, "folder") == self.folder || self.wide_search() && !s(m, "folder").is_empty())
                 && !s(m, "id").is_empty()
                 && !self.browse.hidden.contains(s(m, "id"))
+                && self.changes.apply(&self.id, m)
                 && seen.insert(s(m, "id").to_owned())
         });
         for item in &mut incoming {
@@ -216,6 +220,10 @@ impl Client {
                 "{arrived} new {}",
                 if arrived == 1 { "message" } else { "messages" }
             ));
+        }
+        if self.changes.filing(&self.id) {
+            // A continuation fetched before a move has stale offsets.
+            return;
         }
         if let Some(plan) = self.browse.advance.take() {
             self.advance(plan);
@@ -333,7 +341,9 @@ impl Client {
         }
         let missing = list(&v["missing"]);
         for id in missing.iter().filter_map(Value::as_str) {
-            self.pin_set(id, None);
+            if !self.changes.moving(&self.id, id) {
+                self.pin_set(id, None);
+            }
         }
         if !missing.is_empty() {
             self.prefs();
@@ -347,6 +357,9 @@ impl Client {
             {
                 found.insert(id.to_owned());
                 let mut extra = item.clone();
+                if !self.changes.apply(&self.id, &mut extra) {
+                    continue;
+                }
                 extra["supplement"] = json!(true);
                 if let Some(existing) = self.items.iter_mut().find(|m| s(m, "id") == id) {
                     if flag(existing, "supplement") {
@@ -679,12 +692,14 @@ impl Client {
                 json!({"op":"move","key":id,"source":s(item,"folder"),"destination":dest})
             }
         };
-        self.browse.change = json!({"kind":kind,"item":item,"pinned":self.pinned(id),"destination":job["destination"],"report":job["mode"]});
+        let saved = json!({"kind":kind,"item":item,"index":idx,"pinned":self.pinned(id),"localPin":self.local_pin(id),
+            "destination":job["destination"],"report":job["mode"]});
         if kind == "auto" {
             self.browse.auto_read = id.to_owned();
+        } else if kind == "read" && self.browse.auto_read == id {
+            self.browse.auto_read.clear();
         }
-        self.ui.set_changing(true);
-        self.request(job);
+        self.queue_change(job, saved);
     }
     pub(super) fn auto_mark(&mut self) {
         if self.ui.get_mark_read()
@@ -696,73 +711,8 @@ impl Client {
             self.change("auto", None, "");
         }
     }
-    pub(super) fn changed(&mut self, op: &str, id: &str, v: Value) {
-        let change = self.browse.change.take();
-        let kind = s(&change, "kind").to_owned();
-        self.ui.set_changing(false);
-        if kind == "undo" {
-            let mut item = change["item"].clone();
-            let new_id = if s(&v, "id").is_empty() {
-                s(&item, "id").to_owned()
-            } else {
-                s(&v, "id").to_owned()
-            };
-            self.browse.undo = None;
-            self.browse.hidden.remove(&new_id);
-            item["id"] = json!(new_id);
-            if let Some(pin) = change["localPin"].as_bool() {
-                self.pin_in(s(&item, "folder"), &new_id, Some(pin));
-                self.prefs();
-            } else if flag(&change, "pinned") {
-                self.browse.pins.insert(new_id.clone());
-            }
-            if !new_id.is_empty() && !self.items.iter().any(|v| s(v, "id") == new_id) {
-                self.items.push(item);
-            }
-            self.notice(if s(&change, "report").is_empty() {
-                "Move undone."
-            } else if self.ui.get_demo() {
-                "Sample message restored."
-            } else {
-                "Report corrected and message restored."
-            });
-            self.rows();
-            self.page("list");
-        } else if matches!(op, "move" | "report") {
-            let prefix = match (s(&change, "report"), self.ui.get_demo()) {
-                ("junk", false) => "Reported as junk. ",
-                ("notJunk", false) => "Reported as not junk. ",
-                _ => "",
-            };
-            self.removed(change, id, s(&v, "id"), s(&v, "destination"), prefix);
-        } else if let Some(idx) = self.items.iter().position(|m| s(m, "id") == id) {
-            if let Some(value) = v["read"].as_bool() {
-                self.items[idx]["read"] = json!(value);
-                if kind != "auto" && self.browse.auto_read == id {
-                    self.browse.auto_read.clear();
-                }
-            }
-            if let Some(value) = v["flag"].as_bool() {
-                self.items[idx]["flagged"] = json!(value);
-            }
-            self.browse
-                .patches
-                .insert(id.to_owned(), self.items[idx].clone());
-            self.rows();
-        }
-        if kind == "auto" && id != self.selected {
-            self.auto_mark();
-        }
-        self.sync_tree();
-    }
-    pub(super) fn removed(
-        &mut self,
-        mut saved: Value,
-        id: &str,
-        moved: &str,
-        dest: &str,
-        prefix: &str,
-    ) {
+    // Advance at the time of the gesture, never from a late network reply.
+    pub(super) fn hide_filed_row(&mut self, id: &str, dest: &str, report: bool) {
         let active = self.selected == id;
         let should_advance = (active || self.selected.is_empty())
             && self.ui.get_split()
@@ -770,7 +720,7 @@ impl Client {
             && self.ui.get_panel().is_empty()
             && (dest == self.destination("archive")
                 || dest == self.destination("deleteditems")
-                || !s(&saved, "report").is_empty());
+                || report);
         let pos = self
             .visible
             .iter()
@@ -795,18 +745,27 @@ impl Client {
                 });
             }
         }
-        saved["localPin"] = json!(self.local_pin(id));
         if active {
             self.unselect();
-        }
-        if saved["localPin"].is_boolean() {
-            self.pin_in(s(&saved["item"], "folder"), id, None);
-            self.prefs();
         }
         self.items.retain(|m| s(m, "id") != id);
         self.browse.hidden.insert(id.to_owned());
         self.browse.pins.remove(id);
         self.rows();
+        if let Some(next) = next
+            && let Some(idx) = self.items.iter().position(|v| s(v, "id") == next)
+        {
+            self.open(idx, true);
+        } else if let Some(plan) = plan {
+            if plan.may_fetch_more {
+                self.browse.advance = Some(plan);
+            } else {
+                self.advance(plan);
+            }
+        }
+    }
+
+    pub(super) fn offer_undo(&mut self, mut saved: Value, moved: &str, dest: &str, prefix: &str) {
         let title = self
             .tree
             .iter()
@@ -819,14 +778,25 @@ impl Client {
             self.browse.undo = Some(batch::Undo::Single(saved));
             self.ui.set_can_undo(true);
         }
-        // A move shifts Outlook's offsets. Refresh loaded pages before using
-        // any continuation, even if the reader is closed or on a different row.
-        if let Some(next) = next
-            && let Some(idx) = self.items.iter().position(|v| s(v, "id") == next)
-        {
-            self.open(idx, true);
+    }
+
+    // Send-and-archive arrives already confirmed by the compose workflow.
+    pub(super) fn removed(
+        &mut self,
+        mut saved: Value,
+        id: &str,
+        moved: &str,
+        dest: &str,
+        prefix: &str,
+    ) {
+        saved["localPin"] = json!(self.local_pin(id));
+        saved["index"] = json!(self.items.iter().position(|item| s(item, "id") == id));
+        if saved["localPin"].is_boolean() {
+            self.pin_in(s(&saved["item"], "folder"), id, None);
+            self.prefs();
         }
-        self.browse.advance = plan;
+        self.hide_filed_row(id, dest, false);
+        self.offer_undo(saved, moved, dest, prefix);
         self.page("list");
         self.browse.hidden.insert(id.to_owned());
     }
@@ -885,9 +855,8 @@ impl Client {
             job["op"] = json!("report");
             job["mode"] = json!(correction);
         }
-        self.browse.change = saved;
-        self.browse.change["kind"] = json!("undo");
-        self.ui.set_changing(true);
-        self.request(job);
+        let mut saved = saved;
+        saved["kind"] = json!("undo");
+        self.queue_change(job, saved);
     }
 }

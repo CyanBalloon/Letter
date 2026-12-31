@@ -534,6 +534,11 @@ impl Client {
                 && let Some(item) = self.items.iter().find(|m| s(m, "id") == id)
             {
                 let state = json!({"item":item,"pinned":self.pinned(id)});
+                if !flag(item, "read") {
+                    let account = self.id.clone();
+                    self.unread_delta(&account, source, -1);
+                    self.unread_delta(&account, s(moved, "folder"), 1);
+                }
                 self.removed(
                     state,
                     id,
@@ -551,7 +556,6 @@ impl Client {
                     "{text} A draft may remain. Check Sent Items before sending again."
                 ));
             }
-            self.request(json!({"op":"folders","account":self.writing.sender}));
             if self.id == self.writing.sender
                 && matches!(self.role.as_str(), "sentitems" | "drafts")
             {
@@ -576,7 +580,7 @@ impl Client {
         {
             return false;
         }
-        if self.download || self.ui.get_changing() {
+        if self.download || self.ui.get_changing() || !self.changes.is_empty() {
             self.notice("Please wait for the current action to finish.");
             return false;
         }

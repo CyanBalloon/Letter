@@ -12,7 +12,8 @@ internal record Request(long N, string Op, string Account = "", string Folder = 
     Draft? Draft = null, string[]? Files = null, int Index = -1, string Path = "", bool? Compact = null,
     JsonObject? Options = null, string Mode = "new", int Depth = 1, string Filter = "All", string[]? Ids = null, bool Discover = true,
     bool Images = true, string Display = "formatted", int Size = 18, bool Serif = false, bool Quotes = false, bool Archive = false, string Source = "", string Anchor = "", bool AnchorPinned = false,
-    string ImageAction = "", SearchOptions? Criteria = null, string SentFolder = "", string DraftFolder = "");
+    string ImageAction = "", SearchOptions? Criteria = null, string SentFolder = "", string DraftFolder = "",
+    ReaderColors? Colors = null);
 
 internal sealed record Draft(string Mode, string Original, string To, string Cc, string Bcc, string Subject, string Text, string ReplyAddress = "", StoredUpload[]? Attachments = null, string Signature = "", bool HadFiles = false, string Folder = "", StoredUpload[]? ProtectedFiles = null, ComposeFormat? Formatting = null, string ExtraTo = "");
 internal sealed record StoredUpload(string Id, long Size, Upload File, bool Local = false);
@@ -31,6 +32,7 @@ internal sealed partial class MailEngine
     readonly IImageSource? direct;
     readonly PictureMemory pictureMemory = new();
     readonly MessageCursors cursors = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, GraphMailbox.Session> sessions = new();
     readonly CancellationTokenSource lifetime = new();
     readonly object gate = new();
     CancellationTokenSource? reader, listing;
@@ -83,7 +85,7 @@ internal sealed partial class MailEngine
             }
         }
         var access = await auth.Access(id, ct);
-        return new GraphMailbox(http, access, ct, id, cursors);
+        return new GraphMailbox(http, access, ct, id, cursors, sessions.GetOrAdd(id, _ => new()));
     }
     object Start()
     {
@@ -203,7 +205,7 @@ internal sealed partial class MailEngine
             loaded = new Loaded(r.Account, body, new(), "pending");
         }
         ct.ThrowIfCancellationRequested();
-        var doc = new MailDocument(loaded.Body, r.Dark, r.Width, r.Display, r.Size, r.Serif, r.Quotes, Known(r.Account).Address);
+        var doc = new MailDocument(loaded.Body, r.Dark, r.Width, r.Display, r.Size, r.Serif, r.Quotes, Known(r.Account).Address, r.Colors);
         // A view change must never weaken an earlier warning and enable automatic direct requests.
         if (doc.Sender.Flagged || doc.LinkAlerts != 0 || loaded.Body.Files.Any(file => AttachmentSafety.Warning(file) != ""))
             loaded = loaded with { Caution = true };
@@ -459,6 +461,7 @@ internal sealed partial class MailEngine
                         throw new LetterException("Finish signing in or sending before disconnecting.");
                     lock (gate) preferenceSync.GetValueOrDefault(r.Account)?.Cancel();
                     await auth.Disconnect(r.Account, ct);
+                    sessions.TryRemove(r.Account, out _);
                     cursors.Forget(r.Account); pictureMemory.Clear(r.Account);
                     lock (gate)
                     {
@@ -627,7 +630,8 @@ internal sealed partial class MailEngine
     {
         LetterException l => (l.Code, l.Message),
         GraphError { Status: 401 } => ("auth", "Reconnect this Microsoft account from the account menu."),
-        GraphError g when g.Status is 403 or 404 or 413 or 429 or >= 500 => ("mail", g.Message),
+        GraphError { Status: 429 } g => ("throttled", g.Message),
+        GraphError g when g.Status is 403 or 404 or 413 or >= 500 => ("mail", g.Message),
         GraphError g => ("mail", "Outlook could not complete the request (" + g.Status + ")."),
         MsalException => ("auth", "Microsoft sign-in needs attention. Reconnect this account."),
         HttpRequestException or OperationCanceledException => ("network", "Could not reach Microsoft. Check the connection and refresh."),

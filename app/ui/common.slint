@@ -54,6 +54,11 @@ export global Theme {
     out property<color> chosen:colors.chosen;
     out property<color> hover:colors.hover;
     out property<color> unread:colors.unread;
+    // Keep the message on the palette's own paper. Recess the surrounding
+    // reader so the frame also reads clearly in the lighter palettes.
+    out property<color> reader-background:night ? side.darker(26%) : side;
+    out property<color> reader-edge:night ? line.brighter(36%) : line.darker(8%);
+    out property<color> reader-rule:accent.with-alpha(night ? 0.58 : 0.40);
     out property <string> tone: night ? "dark" : "ink";
     out property <string> green: night ? "mint" : "green";
     out property <string> gold: night ? "goldDark" : "gold";
@@ -99,11 +104,13 @@ export component Selectable inherits Rectangle {
             text:@markdown("\{root.text}");
         }
     }
-    // StyledText wraps at a word boundary. Draw an ellipsis when idle while
-    // leaving the original string available for selection and Copy all text.
+    // End-ellipsize only the idle display. Selection and copying still work
+    // on the original string, including a wrapped reader subject.
     if root.elide-end && !value.has-selection : Label {
         x:0;y:0;width:parent.width;height:parent.height;
         text:root.text;font-family:root.font-family;font-size:root.font-size;color:root.ink;
+        wrap:root.lines>1 ? word-wrap : no-wrap;max-lines:root.lines;
+        vertical-alignment:root.vertical-alignment;
     }
 }
 export component Caption inherits Label {

@@ -60,7 +60,9 @@ impl Batch {
                 }
                 let entry = &mut self.entries[self.done];
                 entry.moved_id = id.into();
-                entry.destination = s(response, "destination").into();
+                if matches!(self.action, Action::Move(_)) {
+                    entry.destination = s(response, "destination").into();
+                }
             }
             _ => {}
         }
@@ -153,12 +155,29 @@ impl Client {
         self.browse.advance = None;
         self.next_after_page = None;
         self.ui.set_changing(true);
-        self.next_batch_item(Batch {
+        let batch = Batch {
             action,
             entries,
             done: 0,
             stopping: false,
-        });
+        };
+        if self.changes.pending(&self.id) {
+            self.ui.set_batch_progress("Waiting for changes…".into());
+            self.browse.batch = Some(batch);
+        } else {
+            self.next_batch_item(batch);
+        }
+    }
+
+    pub(super) fn resume_batch(&mut self) {
+        if let Some(batch) = self.browse.batch.take() {
+            if batch.stopping {
+                self.ui.set_changing(false);
+                self.ui.set_batch_progress("".into());
+            } else {
+                self.next_batch_item(batch);
+            }
+        }
     }
 
     fn next_batch_item(&mut self, batch: Batch) {
@@ -194,6 +213,26 @@ impl Client {
         let mut undo = None;
         let mut save_pins = false;
         let mut reload = false;
+        let mut counts = HashMap::<&str, i64>::new();
+        for entry in &batch.entries {
+            let folder = s(&entry.item, "folder");
+            let read = flag(&entry.item, "read");
+            match batch.action {
+                Action::Read(value) => {
+                    *counts.entry(folder).or_default() += read as i64 - value as i64;
+                }
+                Action::Move(_) | Action::Restore if !read => {
+                    let direction = if matches!(batch.action, Action::Restore) { 1 } else { -1 };
+                    *counts.entry(folder).or_default() += direction;
+                    *counts.entry(&entry.destination).or_default() -= direction;
+                }
+                _ => {}
+            }
+        }
+        let account = self.id.clone();
+        for (folder, delta) in counts {
+            self.unread_delta(&account, folder, delta);
+        }
         let label = match batch.action {
             Action::Move(ref dest) => {
                 if done == total {
@@ -281,7 +320,7 @@ impl Client {
                     .extend(entries.iter().map(|e| s(&e.item, "id").to_owned()));
             }
         }
-        if done > 0 || reconcile {
+        if reconcile && s(event, "code") != "throttled" {
             self.sync_tree();
         }
         if s(event, "code") == "auth" {

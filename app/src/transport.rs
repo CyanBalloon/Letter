@@ -86,6 +86,14 @@ fn selection(initial: Option<&str>) -> Option<Vec<String>> {
     Some(paths)
 }
 pub fn save_path(filename: &str) -> Option<String> {
+    // The in-memory Graph fixture must never open a system file picker.
+    #[cfg(feature = "qa")]
+    if let Some(dir) = std::env::var_os("LETTER_TEST_DIR") {
+        return std::path::PathBuf::from(dir)
+            .join("fixture-attachment.bin")
+            .to_str()
+            .map(str::to_owned);
+    }
     selection(Some(filename))?.pop()
 }
 pub fn attachments() -> Vec<String> {

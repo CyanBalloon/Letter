@@ -216,7 +216,7 @@ impl Client {
                 self.ui.set_disconnect_email(self.address(&account).into());self.popup("disconnect");
             }
             "confirm-disconnect" if tab=="disconnect"&&!self.ui.get_demo()=>{
-                if self.download||self.ui.get_changing(){self.ui.set_error("Please wait for the current action to finish.".into());return;}
+                if self.download||self.ui.get_changing()||self.changes.pending(&account){self.ui.set_error("Please wait for the current action to finish.".into());return;}
                 self.ui.set_deleting(true);self.request(json!({"op":"disconnect","account":account}));
             }
             _=>{}

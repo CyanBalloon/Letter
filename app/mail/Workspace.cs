@@ -18,7 +18,7 @@ internal static class Workspace
         ["theme"] = p.Dark ? "dark" : "light",
         ["palette"] = "letter",
         ["size"] = 18,
-        ["serif"] = false,
+        ["serif"] = true,
         ["markRead"] = false,
         ["showCounts"] = true,
         ["privatePictures"] = true,

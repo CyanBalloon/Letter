@@ -30,7 +30,10 @@ internal sealed partial class GraphMailbox : IMailbox
         using var request = new HttpRequestMessage(HttpMethod.Get,
             Endpoint($"me/messages/{Escape(id)}/attachments/{Escape(file.Id)}/$value"));
         request.Headers.Authorization = new("Bearer",token);
+        using var lease = await traffic.Reserve(1, cancel);
         using var response = await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancel);
+        if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+            traffic.Throttle(response.Headers.RetryAfter, 0);
         if (!response.IsSuccessStatusCode) throw Error((int)response.StatusCode,"");
         if (response.Content.Headers.ContentLength is long actual && actual!=file.Size)
             throw new LetterException("The attachment size changed. Refresh the message and try again.");

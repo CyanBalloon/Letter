@@ -7,6 +7,17 @@ internal static partial class Checks
     static void LayoutChecks(LetterBody letter)
     {
         MailDocument Render(string html) => new(letter with { Html = html }, true, 559);
+        var harbor = new ReaderColors(0xff18273b, 0xffe6f0ff, 0xff9ecbff);
+        var iris = new ReaderColors(0xfffdfbff, 0xff2b2144, 0xff614295);
+        var themed = letter with { Html = "<body bgcolor='#ffffff'>Hello <a href='https://example.invalid/'>world</a></body>" };
+        string night = new MailDocument(themed, true, 559, colors: harbor).Scene();
+        Verify(night.Contains("#18273b") && night.Contains("#e6f0ff") && night.Contains("#9ecbff"));
+        string day = new MailDocument(themed, false, 559, colors: iris).Scene();
+        Verify(day.Contains("#fdfbff") && day.Contains("#2b2144") && day.Contains("#614295"));
+        string source = new MailDocument(themed, true, 559, "original", colors: harbor).Scene();
+        Verify(source.Contains("#ffffff") && !source.Contains("#18273b") && !source.Contains("#9ecbff"));
+        string plain = new MailDocument(themed, true, 559, "simple", serif: true, colors: harbor).Scene();
+        Verify(plain.Contains("Letter Serif") && plain.Contains("#e6f0ff"));
         const string avatar = "https://pictures.invalid/avatar.jpg";
         const string icon = "https://pictures.invalid/follow.png";
         const string box = """

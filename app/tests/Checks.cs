@@ -17,10 +17,16 @@ public static class TestHost
         {
             injectStudioArrival = true,
             reportSnapshot = true,
+            readingPane = Environment.GetEnvironmentVariable("LETTER_PANE_CHECK") == "1",
+            activity = Environment.GetEnvironmentVariable("LETTER_ACTIVITY_CHECK") == "1"
+                ? Environment.GetEnvironmentVariable("LETTER_TEST_DIR") : null,
             loseReportFor = "A-1-junkemail",
             failMoveFor = Environment.GetEnvironmentVariable("LETTER_MULTI_CHECK") == "1" ? "B-1" : null,
             echoSend = Environment.GetEnvironmentVariable("LETTER_FORMAT_CHECK") == "1"
         };
+        if (graph.activity is string folder)
+            vpn.beforeDownload = ct => File.Exists(Path.Combine(folder, "hold-pictures"))
+                ? graph.Hold("pictures", ct) : Task.CompletedTask;
         return new MailEngine(Local.MailHttp(graph), new MockUsers(), new Vault(path), vpn, direct: new MockPictures());
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -337,6 +343,8 @@ internal static partial class Checks
             graph.reportLost = false;
             Verify(graph.reports == 6 && graph.sends == 6 && graph.moves == 2);
             await CheckReportFolders();
+            await CheckTraffic();
+            await CheckFolderChanges();
 
             // Protected draft storage is scoped to sender, mode and immutable source.
             var prefs = Workspace.Defaults(new());

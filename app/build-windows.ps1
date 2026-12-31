@@ -111,6 +111,7 @@ try{
         caution='<path d="M12 2 20 5v6c0 5-3 9-8 11-5-2-8-6-8-11V5z"/><path d="M12 7v5m0 3v.2"/>'
         clip='<path d="m20 11-8.7 8.7a6 6 0 1 1-8.5-8.5l8.4-8.4a4 4 0 0 1 5.7 5.7l-8.4 8.4a2 2 0 0 1-2.8-2.8l8.1-8.1" transform="translate(1.5 .5)"/>'
         down='<path d="m6 9 6 6 6-6"/>'
+        download='<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>'
         forward='<path d="m15 5 6 6-6 6M21 11H9c-3.5 0-6 2.5-6 6v2"/>'
         refresh='<path d="M20 5v5h-5M4 19v-5h5M5 9a7.5 7.5 0 0 1 13-2l2 3M4 14l2 3a7.5 7.5 0 0 0 13-2"/>'
     }

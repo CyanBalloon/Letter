@@ -13,6 +13,7 @@ use std::{
 
 mod actions;
 mod batch;
+mod changes;
 mod compose;
 mod messages;
 mod reader;
@@ -134,7 +135,7 @@ struct Browse {
     picks: selection::Picks,
     batch: Option<batch::Batch>,
     undo: Option<batch::Undo>,
-    change: Value,
+    rebuild: bool,
     retry: String,
     auto_read: String,
     relocated: String,
@@ -165,6 +166,9 @@ struct Editor {
 pub struct Client {
     desk: Desk,
     browse: Browse,
+    changes: changes::Changes,
+    listing_id: u64,
+    syncing_folders: HashSet<String>,
     writing: Editor,
     pub ui: LetterWindow,
     pub transport: Transport,
@@ -217,6 +221,9 @@ impl Client {
             renderer,
             desk: Default::default(),
             browse: Default::default(),
+            changes: Default::default(),
+            listing_id: 0,
+            syncing_folders: HashSet::new(),
             writing: Default::default(),
             accounts: vec![],
             id: String::new(),
@@ -268,6 +275,9 @@ impl Client {
     fn request(&mut self, mut job: Value) {
         if job.get("account").is_none() {
             job["account"] = json!(self.id);
+        }
+        if s(&job, "op") == "folders" && !self.syncing_folders.insert(s(&job, "account").into()) {
+            return;
         }
         if job.get("folder").is_none() {
             job["folder"] = json!(if matches!(s(&job, "op"), "read" | "imageRule") {
@@ -372,6 +382,7 @@ impl Client {
         self.unselect();
         self.notice("");
         self.id = id;
+        self.change_status();
         self.desk.target = target;
         self.desk.restore_editor = false;
         self.writing = Editor::default();
@@ -397,8 +408,9 @@ impl Client {
             self.request(json!({"op":"drafts"}));
             if let Some(tree) = self.desk.trees.get(&self.id).cloned() {
                 self.select_tree(tree);
+            } else {
+                self.sync_tree();
             }
-            self.sync_tree();
         } else {
             self.ui
                 .set_placeholder("Connect a Microsoft account".into());
@@ -513,7 +525,11 @@ impl Client {
             self.queue_preferences(true);
         }
         let interval = if transport::in_tray() { 12 } else { 5 };
-        if self.ticks.is_multiple_of(interval) && !self.ui.get_busy() && !self.search.running() {
+        if self.ticks.is_multiple_of(interval)
+            && !self.ui.get_busy()
+            && !self.search.running()
+            && !self.changes.filing(&self.id)
+        {
             if !self.folder.is_empty() {
                 self.page("poll");
             }
@@ -526,6 +542,18 @@ impl Client {
     fn problem(&mut self, event: &Value) {
         let op = s(event, "op");
         let error = s(event, "message");
+        if s(event, "code") == "throttled" {
+            // The next scheduled poll retries quietly. Keep usable mail and
+            // any Undo notice on screen while the service cools down.
+            if op == "folders" && self.desk.trees.contains_key(s(event, "account")) {
+                return;
+            }
+            if op == "poll" && !self.items.is_empty() {
+                self.ui.set_busy(false);
+                self.ui.set_status("Sync delayed · Retrying automatically".into());
+                return;
+            }
+        }
         if op == "folders" {
             let id = s(event, "account");
             self.desk.failures.insert(id.to_string());
@@ -588,16 +616,6 @@ impl Client {
                     self.ui.set_failed(true);
                 }
             }
-            "move" | "update" | "report" => {
-                self.ui.set_changing(false);
-                self.browse.change = Value::Null;
-                // The report may already have moved the message. Reconcile
-                // the current view and counts without resubmitting feedback.
-                if op == "report" && matches!(s(event, "code"), "report" | "conflict") {
-                    self.page("list");
-                    self.sync_tree();
-                }
-            }
             "download" => self.download = false,
             "disconnect" => {
                 self.ui.set_deleting(false);
@@ -658,6 +676,13 @@ impl Client {
     }
 
     pub fn receive(&mut self, mut event: Value) {
+        // Single-message writes outlive the current list and must never be
+        // dropped by the latest-reader or latest-page filters below.
+        if matches!(s(&event, "op"), "update" | "move" | "report")
+            && self.finish_change(&event)
+        {
+            return;
+        }
         if self.latest.get(&Self::scope(&event)).copied() != Some(num(&event, "n")) {
             return;
         }
@@ -665,6 +690,9 @@ impl Client {
         let account = s(&event, "account");
         let op = s(&event, "op");
         let key = s(&event, "key");
+        if op == "folders" {
+            self.syncing_folders.remove(account);
+        }
         match op {
             "syncSettings" => {
                 self.preferences_ready(account, &event, value);
@@ -782,7 +810,6 @@ impl Client {
             "pins" => self.pin_results(value),
             "read" if flag(&value, "moved") => self.moved_elsewhere(s(&value, "destination")),
             "read" | "progress" | "pictures" => self.display(value),
-            "update" | "move" | "report" => self.changed(op, key, value),
             "download" => {
                 self.download = false;
                 self.notice("Attachment saved.");

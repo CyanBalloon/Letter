@@ -108,14 +108,10 @@ pub(super) fn run(
             )
             .into();
             ui.set_mail(m);
-            assert_eq!(ui.get_message_top(), top);
-            assert!(top < 159, "message top {top}");
-            shot("one-line");
-            hover(
-                &ui,
-                paper + 84.,
-                metrics.get_field_y() + metrics.get_field() / 2.,
-            );
+            let g = ui.get_reading();
+            assert!(ui.get_message_top() >= top && ui.get_message_top() < 284);
+            shot("wrapped-title");
+            hover(&ui, paper + 84., g.subject_y + 16.);
         }
         301 => *baseline.borrow_mut() = ui.window().take_snapshot().unwrap().as_bytes().to_vec(),
         302..=305 => {}

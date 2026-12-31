@@ -17,7 +17,8 @@ impl Client {
         }
     }
     pub fn focus_sync(&mut self) {
-        if self.last_check.elapsed().as_secs() < 3
+        if self.last_check.elapsed().as_secs() < 15
+            || self.changes.filing(&self.id)
             || self.ui.get_demo()
             || self.ui.get_loading()
             || self.ui.get_busy()
@@ -434,6 +435,10 @@ impl Client {
                 self.ui.set_show_update(false);
             }
             "check" | "download-update" | "install" if panel == "updates" => {
+                if kind == "install" && !self.changes.is_empty() {
+                    self.ui.set_update_text("Finish saving mailbox changes before restarting.".into());
+                    return;
+                }
                 if self.ui.get_update_checking() || self.download || self.ui.get_changing() {
                     return;
                 }

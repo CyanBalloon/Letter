@@ -14,6 +14,8 @@ Open `Letter.exe`. Choose **Settings → Accounts → Add account** to sign in w
 
 Click an account’s arrow for Inbox, Archive, Sent Items, Drafts, Junk Email and Deleted Items. **Custom Folders** contains the other Outlook and personal folders, including nested folders. Its expansion state is shared by the sidebar, Favorites and Move for that account.
 
+Letter loads the folder list once per account and asks Outlook for changes on subsequent checks where supported. It updates unread counts locally after confirmed actions. If Microsoft limits requests, Letter pauses that account’s requests and retries safe reads automatically. You can keep using other accounts.
+
 Use the star beside a folder or its heading to toggle a favorite. **+** by Favorites opens a manager for reordering, removing and renaming shortcuts. Letter names and message pins are local by default. Message pins are separate from flags and can include read-only Outlook hints when available.
 
 Type in the search box to search the current account. Click the magnifying glass or press **Ctrl+Shift+F** for sender, subject, an inclusive local date range and attachments. Choose **This folder** to narrow the scope. **All accounts** sends the query to each connected mailbox, then lets you switch between separate result lists using the account name under the search box. An empty search never combines inboxes. The folder beside each result determines where Archive, Move, Delete and Undo act. Use the **×** to clear search criteria.
@@ -26,9 +28,9 @@ Hover over a row for quick actions. The dot changes read status without opening 
 
 Use the selection toolbar to archive, delete, move, mark read or unread, flag, or pin. **Ctrl+Z** undoes the whole group move while the notice is visible. **Esc** during a group action stops after the current message. Actions stay within the current account and apply only to selected rows. New results and hidden rows are excluded.
 
-In the reading pane, hover over the subject to see its full text. Press **J** for the next message or **K** for the previous one.
+The sender and timestamp stay visible above the framed message as you scroll. Long subjects wrap. Hover over the subject or open the sender details to read the full text. Press **J** for the next message or **K** for the previous one.
 
-Choose **… → Customize toolbar** in a message or **Settings → Appearance → Customize toolbar**. Check the buttons you want on the left. Hidden actions and buttons that don’t fit stay in **…**. Letter remembers your choices on this computer across all accounts. **Restore defaults** brings back Archive, Delete, Report junk and Image options when applicable.
+Choose **… → Customize toolbar** in a message or **Settings → Appearance → Customize toolbar**. Check the actions you want on the right of the bottom bar. **Reply** and **Forward** are available even when no other buttons are selected. Hidden actions and buttons that don’t fit stay in **…**. Letter remembers your choices on this computer across all accounts. **Restore defaults** brings back Archive, Delete, Report junk and Image options when applicable.
 
 ## Sync Letter across computers
 
@@ -40,17 +42,23 @@ Letter stores a compressed record of the selected IDs and preferences in a [cust
 
 ## Read and write
 
-Choose a color theme in **Settings → Appearance**. Harbor, Iris, Lagoon, Rose, Ember, Dune, Olive, Glacier, Berry and Slate each support **Light**, **Dark** and **Windows**. **Letter original** restores the green palette. The sidebar sun or moon switches modes while keeping the selected palette. Colors affect Letter’s interface only. Messages keep their own formatting.
+Choose a color theme in **Settings → Appearance**. Harbor, Iris, Lagoon, Rose, Ember, Dune, Olive, Glacier, Berry and Slate each support **Light**, **Dark** and **Windows**. **Letter original** restores the green palette. The sidebar sun or moon switches modes while keeping the selected palette. The message frame, paper, default text and links follow your theme. **Use original colors** restores the sender’s palette for the open message.
 
-The same panel controls reading size, serif text, unread counts, automatic read marking, single-line or preview rows, and reading pane. **Automatic** switches at 1,360 logical pixels. **Side by side** fits from 1,080. Drag the divider to resize, double-click to reset, or focus the divider and use the arrow keys and Enter.
+New profiles use serif type for plain and simplified messages. Existing profiles keep their saved choice. Change **Serif text in messages** and reading size in **Settings → Appearance**.
+
+The same panel controls unread counts, automatic read marking, single-line or preview rows, and the reading pane. **Automatic** switches at 1,360 logical pixels. **Side by side** fits from 1,080. Drag the divider to resize, double-click to reset, or focus the divider and use the arrow keys and Enter.
 
 Hover over a button to see its action and any keyboard shortcut. Drag across message text, including a link, to select it. Double-click a word in the body to select it. Use **Ctrl+C** to copy and **Ctrl+A** to select all text in the focused field or message body. You can also right-click read-only text for **Copy** or **Copy all text**. A single click on a link still opens its preview. Text inside an image is part of the picture.
 
-Click the avatar or the arrow beside the sender address to see message details, including the full subject. You can select the subject, name, address and timestamp directly. Attachments start folded on every message. Select the paperclip and count to show the files. Drag over a filename or size to select it. Choose **Save** on the right to download the file. A warning on the folded row means at least one file needs checking.
+Select the arrow beside the sender for the full address, subject and recipients. The shield opens message privacy. Drag to select the subject, name or timestamp.
 
-Select **Report junk** on the toolbar or in **…**. Letter asks [Microsoft to report and move the message](https://learn.microsoft.com/en-us/graph/api/message-reportmessage?view=graph-rest-1.0). In Junk Email the same button reports **Not junk** and moves the email to Inbox. If Outlook takes time to show the move, Letter checks the folder automatically without repeating the report.
+Attachments appear below the message frame. Use the download arrow for a single file. For multiple files or a warning, select the paperclip and count, then **Save** beside the file. Drag over a filename or size to select it. A warning means at least one file needs checking.
 
-**Ctrl+Z** during the notice sends a correction and requests a move back to the original folder. Microsoft can retain earlier feedback. For filing alone, use **Move to folder**. Sample mail stays offline.
+When you switch messages, a small animated envelope appears while Letter prepares the email. The header and body appear together as soon as the message is ready to read. External images load in the background. Switching again cancels the previous read.
+
+Select **Report junk** on the toolbar or in **…**. Letter removes the row immediately and asks [Microsoft to report and move the message](https://learn.microsoft.com/en-us/graph/api/message-reportmessage?view=graph-rest-1.0) in the background. In Junk Email the same button reports **Not junk** and moves the email to Inbox. You can keep reading, filing messages or switching accounts while the list footer shows progress. If Outlook rejects the report, Letter restores the row. If the reply is lost, Letter checks the folder automatically without repeating the report.
+
+After confirmation, **Ctrl+Z** during the Undo notice sends a correction and requests a move back to the original folder. Microsoft can retain earlier feedback. For filing alone, use **Move to folder**. Sample mail stays offline.
 
 By default, **…** includes Reply all, Forward, Move to folder, **Select or copy text** and **Open in Outlook**. The native Qt reader lays out mail without an embedded browser. It adapts tables, images and text to the available width. In a narrow pane, a single wide record can appear in groups with the headings above each value. Very wide tables can scroll horizontally.
 
@@ -58,7 +66,7 @@ Choose **Use original colors** for the sender’s palette or **Show simplified t
 
 Long links displayed as literal Microsoft Safe Links may show the destination domain and **via Microsoft Safe Links**. Opening a link still uses the original Microsoft URL. **Select or copy text** keeps the full address. Review a link before opening it in the system browser. Save supported attachments to a new local file. Use Outlook for attached messages, unsupported items and server drafts.
 
-**Compose** starts or resumes a new draft for the current sender. **From** switches between senders and their separate new drafts. Replies and forwards use the account that received the original. Add Cc or Bcc, attach files, and choose a signature. Set defaults in **Settings → Signatures**. For a short reply, use **Write a reply** below the message and expand it to continue in the editor.
+**Compose** starts or resumes a new draft for the current sender. **From** switches between senders and their separate new drafts. Replies and forwards use the account that received the original. Add Cc or Bcc, attach files, and choose a signature. Set defaults in **Settings → Signatures**. Select **Reply** on the bottom bar to write inline. Choose **Expand** to continue in the editor or press **R** while reading to open the editor directly.
 
 The same formatting toolbar appears in quick replies and the full composer. Select text or choose a style before typing. Press Enter twice to leave a list. **Ctrl+K** adds or edits a link. Paste keeps supported text styles, lists and links, with embedded pictures omitted. Use **Ctrl+Shift+V** to paste plain text. Letter saves these styles in the local draft and sends HTML with explicit line breaks for paragraphs and signatures.
 
@@ -113,7 +121,7 @@ Click the shield beside the sender or choose **More actions → Message privacy*
 
 - Rust runs the Slint interface. A Qt Gui worker draws mail. The .NET 10 mailbox component runs in-process using the existing MSAL, Graph and protected storage code. It keeps its profile under `%LOCALAPPDATA%\LetterHybrid`.
 - The reader has no script engine or network URL loader. It accepts restricted drawing instructions and local raster images. Embedded pictures and text appear independently of external requests.
-- **VPN by default.** Each message opens immediately. Letter requests up to 20 eligible external images in the background through the verified ExpressVPN worker at `C:\Letter\Letter.Images.exe`. If the worker or tunnel is unavailable, images pause. A failed VPN request never triggers a direct request.
+- **VPN by default.** You can read the message while images load. Letter requests up to 20 eligible external images in the background through the verified ExpressVPN worker at `C:\Letter\Letter.Images.exe`. If the worker or tunnel is unavailable, images pause. A failed VPN request never triggers a direct request.
 - The picture icon opens the image menu. If the button is hidden, choose **… → Image options**. The menu shows the current route, **Retry via VPN** when available, and sender controls. **Load images directly this time** downloads missing pictures directly for this message only. If the VPN already loaded every picture, this requests fresh copies directly. Changing the layout or theme keeps the choice. Opening another message ends it, even if the sender is the same. Reopening the first message uses the VPN again.
 - **Always load images from this sender** enables direct downloads now and for future mail from that exact From address in this receiving account. Use **Use VPN for this sender** or remove the address under **Settings → Images** to undo it. Sender addresses can be forged. Letter pauses automatic direct loading for messages with sender, link or attachment warnings.
 - Both routes skip suspected tracking pixels before download. The shield counts distinct blocked URLs in the displayed message.

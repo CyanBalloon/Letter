@@ -83,7 +83,7 @@ impl Client {
             .set_list_fraction(p["listFraction"].as_f64().unwrap_or_default() as f32);
     }
     pub(super) fn preference(&mut self, name: &str, value: Value) {
-        let redraw = matches!(name, "size" | "theme" | "serif" | "privatePictures");
+        let redraw = matches!(name, "size" | "theme" | "palette" | "serif" | "privatePictures");
         self.desk.options[name] = value;
         self.apply_prefs();
         self.prefs();

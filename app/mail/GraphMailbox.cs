@@ -10,8 +10,10 @@ namespace Letter;
 // A single access token always represents one signed-in user. No request may
 // supply an address to select another mailbox. Credentials stay in this process.
 internal sealed partial class GraphMailbox(HttpClient http, string token, CancellationToken ct,
-    string account = "", MessageCursors? cursorStore = null)
+    string account = "", MessageCursors? cursorStore = null, GraphMailbox.Session? sharedSession = null)
 {
+    private readonly Session session = sharedSession ?? new();
+    private GraphTraffic traffic => session.Traffic;
     private readonly MessageCursors cursors = cursorStore ?? new();
     private const string Base = "https://graph.microsoft.com/v1.0/";
     private const string Fields = "id,parentFolderId,subject,from,sender,toRecipients,receivedDateTime,sentDateTime,bodyPreview,isRead,flag,hasAttachments,isDraft";
@@ -33,7 +35,7 @@ internal sealed partial class GraphMailbox(HttpClient http, string token, Cancel
         return uri;
     }
 
-    private async Task<HttpResponseMessage> Request(HttpMethod method, string path, object? data = null)
+    private async Task<HttpResponseMessage> Request(HttpMethod method, string path, object? data = null, int lookups = 0)
     {
         for (int attempt = 0; ; attempt++)
         {
@@ -41,13 +43,17 @@ internal sealed partial class GraphMailbox(HttpClient http, string token, Cancel
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             request.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\", outlook.body-content-type=\"html\"");
             if (data is not null) request.Content = JsonContent.Create(data, options: Wire.Json);
-            var response = await http.SendAsync(request, ct);
+            var response = await traffic.Send(http, request, ct, attempt, Math.Clamp(lookups, 1, 4));
             if (response.IsSuccessStatusCode) return response;
             using (response)
             {
+                // $batch is exclusively used by ReadBatch for GET lookups.
+                // Never replay a report, move, send, or other mailbox write.
+                if ((method == HttpMethod.Get || lookups > 0) && attempt < 2 &&
+                    response.StatusCode == HttpStatusCode.TooManyRequests) continue;
                 var retry = response.Headers.RetryAfter?.Delta;
                 if (method == HttpMethod.Get && attempt == 0 &&
-                    response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable &&
+                    response.StatusCode == HttpStatusCode.ServiceUnavailable &&
                     retry is { TotalSeconds: >= 0 and <= 4 })
                 {
                     await Task.Delay(retry.Value, ct);
@@ -68,14 +74,14 @@ internal sealed partial class GraphMailbox(HttpClient http, string token, Cancel
         404 => "This message or folder has moved or is no longer available. Refresh to see the latest mail.",
         409 or 412 => "Outlook changed the item. Refresh before trying again.",
         413 => "The message or its attachments are too large for Outlook.",
-        429 => "Outlook is busy. Wait a moment before refreshing.",
+        429 => "Outlook limited requests for this account. Try again shortly.",
         >= 500 => "Outlook is temporarily unavailable. Refresh when it is back online.",
         _ => $"Outlook could not complete the request ({status}{(code.Length > 0 && code.Length < 75 ? ", " + code : "")})."
     });
 
-    private async Task<JsonNode> JsonRequest(HttpMethod method, string path, object? data = null)
+    private async Task<JsonNode> JsonRequest(HttpMethod method, string path, object? data = null, int lookups = 0)
     {
-        using var response = await Request(method, path, data);
+        using var response = await Request(method, path, data, lookups);
         return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)) ?? throw new LetterException("Outlook returned an empty response.");
     }
     private Task<JsonNode> Get(string path) => JsonRequest(HttpMethod.Get, path);
@@ -98,13 +104,10 @@ internal sealed partial class GraphMailbox(HttpClient http, string token, Cancel
     // display name might be translated or identical to a user's custom folder.
     private async Task<Dictionary<string, JsonNode>> Special()
     {
-        var requests = Roles.Concat(OtherBuiltIns).Select(role => new
-        {
-            id = role, method = "GET", url = $"/me/mailFolders/{role}?$select={FolderFields}"
-        }).ToArray();
-        var result = await JsonRequest(HttpMethod.Post, "$batch", new { requests });
+        var requests = Roles.Concat(OtherBuiltIns).Select(role =>
+            new Lookup(role, $"/me/mailFolders/{role}?$select={FolderFields}")).ToArray();
         var special = new Dictionary<string, JsonNode>();
-        foreach (var row in Rows(result, "responses"))
+        foreach (var row in await ReadBatch(requests))
         {
             string role = Str(row, "id");
             int status = Number(row,"status");
@@ -116,9 +119,8 @@ internal sealed partial class GraphMailbox(HttpClient http, string token, Cancel
         return special;
     }
 
-    public async Task<Folder[]> Folders()
+    private async Task<Folder[]> WalkFolders(Dictionary<string, JsonNode> special)
     {
-        var special = await Special();
         var result = new List<Folder>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -126,8 +128,10 @@ internal sealed partial class GraphMailbox(HttpClient http, string token, Cancel
         {
             var rows = new List<JsonNode>();
             string url = root + "?$top=100&$select=" + FolderFields;
+            var pages = new HashSet<string>(StringComparer.Ordinal);
             do
             {
+                if (!pages.Add(url)) throw new LetterException("Outlook returned a repeated folder page.");
                 var data = await Get(url);
                 rows.AddRange(Rows(data));
                 url = Str(data,"@odata.nextLink");

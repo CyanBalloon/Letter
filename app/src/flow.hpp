@@ -149,6 +149,9 @@ struct Node {
             // non-clickable placeholder instead of an empty screen.
             if(w>=140.&&(h<=0||h>100.))h=40.;
             if(w>0&&w<48&&h<=0)h=qMin(w,32.);
+            // A height-only icon still fixes its row's height before decode.
+            // Use a square until the aspect ratio is known. Respect width=0.
+            if(slot>=0&&w<0&&h>0&&h<=28)w=h;
             if(w<=0||h<=0)return {0,0};
         }else{
             const auto ratio=Num(picture.width())/Num(picture.height());

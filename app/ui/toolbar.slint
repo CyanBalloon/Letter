@@ -6,7 +6,46 @@ export struct ReaderAction {
     enabled:bool, applicable:bool, chosen:bool,
 }
 export struct ToolbarLayout {
-    choices:[ReaderAction], buttons:[ReaderAction], menu:[ReaderAction], image-slot:int, has-reply:bool,
+    choices:[ReaderAction], buttons:[ReaderAction], menu:[ReaderAction], image-slot:int, has-reply:bool, has-forward:bool,
+}
+
+component FooterCommand inherits Rectangle {
+    in property<string> glyph;
+    in property<string> text;
+    in property<string> command;
+    in property<string> hint;
+    in property<bool> enabled:true;
+    in property<bool> primary;
+    private property<color> ink:root.primary ? (Theme.night ? Theme.side : #ffffff) : Theme.ink;
+    height:40px;border-radius:8px;
+    opacity:enabled ? 1 : 0.46;
+    background:primary ? (area.has-hover && enabled ?
+        (Theme.night ? Theme.accent.brighter(8%) : Theme.accent.darker(8%)) : Theme.accent) :
+        area.has-hover && enabled ? Theme.hover : transparent;
+    border-width:keys.has-focus ? 2px : 0px;border-color:Theme.ink;
+    accessible-role:button;accessible-label:hint;accessible-enabled:enabled;
+    accessible-action-default=>{if(root.enabled){Theme.action(root.command);}}
+    keys:=FocusScope {
+        width:0;height:0;enabled:root.enabled;
+        key-pressed(e)=>{
+            if(e.text==Key.Space || e.text==Key.Return){
+                if(!e.repeat){Theme.action(root.command);}
+                return accept;
+            }
+            return reject;
+        }
+    }
+    Icon {
+        x:round((parent.width - Metrics.icon - caption.width - 10px)/2px)*1px;
+        y:(parent.height - self.height)/2;glyph:root.glyph;ink:root.ink;
+    }
+    caption:=Label {
+        x:round((parent.width + Metrics.icon + 10px - self.width)/2px)*1px;y:0;
+        width:min(self.preferred-width + 1px,parent.width - Metrics.icon - 20px);height:parent.height;
+        text:root.text;font-size:14px;font-family:"Letter Medium";color:root.ink;
+    }
+    area:=TouchArea{enabled:root.enabled;mouse-cursor:pointer;clicked=>{Theme.action(root.command);}}
+    Tooltip{text:Theme.tip(root.hint);}
 }
 
 // One catalog supplies the toolbar, the overflow menu and the picker. Titles
@@ -27,11 +66,21 @@ export component ReaderBar inherits Rectangle {
     in property<bool> direct;
     in property<bool> attention;
     in property<string> panel;
+    in property<bool> quick;
+    in property<bool> quick-busy;
+    in property<bool> sending;
     private property<bool> can-reply:ready && !draft;
-    out property<int> capacity:max(0,floor(self.width / Metrics.step) - 1);
-    out property<length> more-x:self.layout.buttons.length * Metrics.step;
-    out property<length> image-x:self.layout.image-slot>=0 ? self.layout.image-slot * Metrics.step : self.more-x;
-    height:Metrics.tool;
+    private property<bool> narrow:self.width<490px;
+    private property<length> primary-width:draft ? 172px : narrow ? 94px : 112px;
+    private property<length> forward-width:narrow ? 102px : 116px;
+    private property<length> reserved:primary-width + (draft ? 0px : forward-width + 8px) + 12px;
+    // Right-align the user's actions. Capacity never depends on which of
+    // them fit, so moving an action into More cannot cause a layout loop.
+    out property<int> capacity:max(0,floor((self.width + Metrics.pad - reserved)/Metrics.step) - 1);
+    out property<length> more-x:self.width + Metrics.pad - Metrics.tool;
+    out property<length> start-x:more-x - self.layout.buttons.length * Metrics.step;
+    out property<length> image-x:self.layout.image-slot>=0 ? start-x + self.layout.image-slot * Metrics.step : self.more-x;
+    height:40px;
 
     pure function item(cmd:string, title:string, glyph:string, key:string, enabled:bool, label:string) -> ReaderAction {
         let text = label=="" ? title : label;
@@ -47,7 +96,7 @@ export component ReaderBar inherits Rectangle {
         root.item("trash","Delete","trash","Delete",!changing && !mail.deleted,"Move to Deleted Items"),
         root.item("report-junk","Report junk",mail.junk?"not-junk":"junk","",ready && !changing,mail.junk?"Report as not junk":""),
         root.item("image-menu","Image options","picture","",ready,""),
-        root.item("reply","Reply","reply","R",can-reply,""),
+        root.item("reply","Reply in editor","compose","R",can-reply,""),
         root.item("replyAll","Reply all","reply-all","Shift+R",can-reply,""),
         root.item("forward","Forward","forward","Shift+F",can-reply,""),
         root.item("pin","Pin",mail.pinned?"pin-fill":"pin","P",!changing,mail.pinned?"Unpin from Letter":"Pin in Letter"),
@@ -62,8 +111,21 @@ export component ReaderBar inherits Rectangle {
         root.item("privacy","Message privacy","shield","",true,""),
     ];
 
+    FooterCommand {
+        x:0;y:0;width:root.primary-width;primary:true;
+        glyph:root.draft ? "external" : root.quick ? "expand" : "reply";
+        command:root.draft ? "outlook" : root.quick ? "expand-editor" : "quick";
+        text:root.draft ? "Edit draft in Outlook" : root.quick ? "Expand" : root.quick-busy ? "Opening" : "Reply";
+        hint:root.draft ? "Open this draft in Outlook" : root.quick ? "Expand reply" : "Write a quick reply  ·  R for full editor";
+        enabled:root.ready && !root.quick-busy && !root.sending && (!root.draft || root.has-outlook);
+    }
+    if !root.draft && !root.layout.has-forward : FooterCommand {
+        x:root.primary-width + 8px;y:0;width:root.forward-width;
+        glyph:"forward";command:"forward";text:"Forward";hint:"Forward (Shift+F)";
+        enabled:root.can-reply && !root.sending && !root.quick-busy;
+    }
     for button[i] in root.layout.buttons : Rectangle {
-        x:i * Metrics.step;y:0;width:Metrics.tool;height:Metrics.tool;
+        x:root.start-x + i * Metrics.step;y:(root.height - self.height)/2;width:Metrics.tool;height:Metrics.tool;
         if button.command=="image-menu" : ImageOptions {
             x:0;y:0;status:root.image-status;active:root.panel=="image-menu";
             direct:root.direct;attention:root.attention;enabled:button.enabled;
@@ -75,10 +137,10 @@ export component ReaderBar inherits Rectangle {
         }
     }
     Tool {
-        x:root.more-x;y:0;glyph:"dots";hint:"More actions";command:"more-actions";tab-stop:true;active:root.panel=="more-actions";
+        x:root.more-x;y:(root.height - self.height)/2;glyph:"dots";hint:"More actions";command:"more-actions";tab-stop:true;active:root.panel=="more-actions";
         if root.show-images && root.layout.image-slot<0 && (root.attention || root.direct) : Rectangle {
             x:23px;y:5px;width:8px;height:8px;border-radius:4px;background:root.attention?Theme.warn:Theme.unread;
-            border-width:1px;border-color:Theme.paper;
+            border-width:1px;border-color:Theme.reader-background;
         }
     }
 }

@@ -113,6 +113,22 @@ fn cell_alignment(renderer: &mut Renderer) {
     assert!(link(&page, 3).y >= link(&page, 2).y + 40.);
 }
 
+fn pending_icon(renderer: &mut Renderer) {
+    // Many newsletter mastheads specify only the height of the logo.
+    let table = json!({"t":"table","a":{"width":"100%"},"c":[
+        {"t":"tr","c":[
+            {"t":"td","c":[{"t":"img","ref":0,"a":{"height":"26"}}]},
+            {"t":"td","c":["Week in review"]}
+        ]},
+        {"t":"tr","c":[{"t":"td","a":{"colspan":"2"},"c":[linked(1,json!("Weekly activity"))]}]}
+    ]});
+    let before = draw(renderer, 600, table.clone(), false);
+    let after = draw(renderer, 600, table, true);
+    assert_eq!((before.size.drawn, after.size.drawn), (0, 1));
+    assert_eq!(link(&before, 1).y, link(&after, 1).y);
+    assert_eq!(before.size.logical_height, after.size.logical_height);
+}
+
 fn delivery_dividers(renderer: &mut Renderer) {
     let divider = json!({"t":"table","a":{"height":"100%"},"s":{"display":"inline-table","width":"100%","max-width":"600px"},
         "c":[{"t":"tr","c":[{"t":"td","s":{"height":"0px","border-top-style":"solid","border-top-width":"1px"}}]}]});
@@ -602,6 +618,7 @@ fn headless_mail_layout() {
     profiles(&mut renderer);
     spanning_cells(&mut renderer);
     cell_alignment(&mut renderer);
+    pending_icon(&mut renderer);
     delivery_dividers(&mut renderer);
     reports(&mut renderer);
     inline_layout(&mut renderer);

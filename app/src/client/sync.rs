@@ -189,7 +189,7 @@ impl Client {
                     .insert(id.clone(), format!("Last synced at {}", s(&v, "time")));
                 let next = v["options"].take();
                 if next != self.desk.options {
-                    let reflow = ["size", "theme", "serif"]
+                    let reflow = ["size", "theme", "palette", "serif"]
                         .iter()
                         .any(|key| before[*key] != next[*key]);
                     let pins_changed = before["accounts"][key(&id)]["messagePins"]

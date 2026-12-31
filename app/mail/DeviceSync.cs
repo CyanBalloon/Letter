@@ -260,7 +260,7 @@ internal sealed partial class GraphMailbox
         {
             singleValueExtendedProperties = new[] { new { id = DeviceSync.Property, value = text } }
         }, options: Wire.Json);
-        using var response = await http.SendAsync(request, ct);
+        using var response = await traffic.Send(http, request, ct);
         if (!response.IsSuccessStatusCode) throw Error((int)response.StatusCode, "");
     }
 }

@@ -29,9 +29,11 @@ pub(super) fn run(
     };
     let shown = commands(&layout.buttons);
     let metrics = ui.global::<Metrics>();
-    let tool_y = metrics.get_header() / 2.;
+    let geometry = ui.get_reading();
+    let tool_y = geometry.tools_y;
     let more = start + metrics.get_step() * shown.len() as f32;
-    let menu_left = (more - 18.).min(width - 306.);
+    let menu_left = more + metrics.get_tool() - 292.;
+    let menu_top = (geometry.menu_bottom - 60. - layout.menu.row_count() as f32 * 36.).max(12.);
     let shot = |name: &str| write_snapshot(&ui, &out.join(format!("{name}.png"))).unwrap();
     let esc = || press(&ui, slint::platform::Key::Escape, false, false);
     let done = || tap(&ui, width / 2. + 202., height / 2. + 217.);
@@ -46,7 +48,7 @@ pub(super) fn run(
         261 => {
             assert_eq!(panel, "more-actions");
             shot("more");
-            tap(&ui, menu_left + 80., metrics.get_popup_y() + 25.);
+            tap(&ui, menu_left + 80., menu_top + 25.);
         }
         262 => {
             assert_eq!(panel, "toolbar");
@@ -74,7 +76,7 @@ pub(super) fn run(
             tap(
                 &ui,
                 menu_left + 80.,
-                metrics.get_popup_y() + 53. + 36. * 3.5,
+                menu_top + 53. + 36. * 3.5,
             );
         }
         266 => {
@@ -153,7 +155,7 @@ pub(super) fn run(
         }
         276 => {
             assert_eq!(panel, "more-actions");
-            tap(&ui, menu_left + 80., metrics.get_popup_y() + 25.);
+            tap(&ui, menu_left + 80., menu_top + 25.);
         }
         277 => {
             assert_eq!(panel, "toolbar");
@@ -171,7 +173,7 @@ pub(super) fn run(
         }
         280 => {
             assert_eq!(panel, "more-actions");
-            tap(&ui, menu_left + 80., metrics.get_popup_y() + 25.);
+            tap(&ui, menu_left + 80., menu_top + 25.);
         }
         281 => {
             assert_eq!(panel, "toolbar");

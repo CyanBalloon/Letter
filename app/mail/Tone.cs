@@ -2,21 +2,25 @@ using System.Globalization;
 
 namespace Letter;
 
+// Opaque palette colors from the native reader, encoded as 0xAARRGGBB.
+internal sealed record ReaderColors(uint Paper, uint Ink, uint Accent);
+
 // Match Letter's light and dark paper and preserve high-contrast sender
 // colors. Any unrecognized CSS color falls back to the inherited palette.
 internal readonly record struct Tone(int R, int G, int B)
 {
     public static Tone Paper(bool dark) => dark ? new(32, 36, 33) : new(255, 254, 250);
     public static Tone Ink(bool dark) => dark ? new(237, 237, 231) : new(33, 30, 24);
+    internal static Tone FromArgb(uint value) => new((int)(value >> 16 & 255), (int)(value >> 8 & 255), (int)(value & 255));
     public override string ToString() => $"#{R:x2}{G:x2}{B:x2}";
     internal int Chroma => Math.Max(R, Math.Max(G, B)) - Math.Min(R, Math.Min(G, B));
     static double Y(int n) { double v = n / 255.0; return v < .04045 ? v / 12.92 : Math.Pow((v + .055) / 1.055, 2.4); }
     double Lum => .2126 * Y(R) + .7152 * Y(G) + .0722 * Y(B);
     public double Contrast(Tone other) => (Math.Max(Lum, other.Lum) + .05) / (Math.Min(Lum, other.Lum) + .05);
     Tone Blend(Tone to, double part) => new((int)Math.Round(R * (1 - part) + to.R * part), (int)Math.Round(G * (1 - part) + to.G * part), (int)Math.Round(B * (1 - part) + to.B * part));
-    public Tone Panel(bool dark)
+    public Tone Panel(bool dark, Tone? paper = null)
     {
-        if (Lum > .981) return Paper(dark);
+        if (Lum > .981) return paper ?? Paper(dark);
         if (!dark || Lum <= .155) return this;
         // Keep near-white letterhead close to the paper. Tinted cards
         // should remain distinct from the page, with the original hue.

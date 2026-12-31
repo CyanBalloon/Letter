@@ -192,13 +192,13 @@ internal sealed partial class GraphMailbox
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try
         {
-            var cleanup = new GraphMailbox(http, token, timeout.Token);
+            var cleanup = new GraphMailbox(http, token, timeout.Token, sharedSession:session);
             var draft = await cleanup.Get(path + "?$select=id,isDraft");
             if (Str(draft, "id") != id || !Truth(draft, "isDraft")) return false;
             using var delete = new HttpRequestMessage(HttpMethod.Delete, Endpoint(path));
             delete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             if (EntityTagHeaderValue.TryParse(Str(draft, "@odata.etag"), out var tag)) delete.Headers.IfMatch.Add(tag);
-            using var reply = await http.SendAsync(delete, timeout.Token);
+            using var reply = await traffic.Send(http, delete, timeout.Token);
             return reply.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.NotFound;
         }
         catch (GraphError e) when (e.Status == 404) { return true; }

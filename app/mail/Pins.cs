@@ -57,14 +57,11 @@ internal sealed partial class GraphMailbox
         bool partial = false;
         foreach (var batch in ids.Distinct(StringComparer.Ordinal).Chunk(20))
         {
-            var requests = batch.Select((id, index) => new
-            {
-                id = index.ToString(), method = "GET", url = scope + Escape(id) + "?$select=" + Fields,
-                headers = new Dictionary<string,string> { ["Prefer"] = "IdType=\"ImmutableId\"" }
-            }).ToArray();
-            var data = await JsonRequest(HttpMethod.Post, "$batch", new { requests });
+            var requests = batch.Select((id, index) => new Lookup(index.ToString(),
+                scope + Escape(id) + "?$select=" + Fields,
+                new Dictionary<string,string> { ["Prefer"] = "IdType=\"ImmutableId\"" })).ToArray();
             var received = new HashSet<int>();
-            foreach (var row in Rows(data,"responses"))
+            foreach (var row in await ReadBatch(requests))
             {
                 if (!int.TryParse(Str(row,"id"), out int i) || i < 0 || i >= batch.Length || !received.Add(i)) continue;
                 int status = Number(row,"status");
@@ -85,7 +82,7 @@ internal sealed partial class GraphMailbox
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(TimeSpan.FromSeconds(6));
-            try { outlook = await new GraphMailbox(http,token,budget.Token).OutlookPins(folder); }
+            try { outlook = await new GraphMailbox(http,token,budget.Token,sharedSession:session).OutlookPins(folder); }
             catch (Exception e) when (!ct.IsCancellationRequested && e is GraphError or LetterException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
             {
                 // An unsupported extended property must not hide local pins.

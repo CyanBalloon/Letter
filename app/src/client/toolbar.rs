@@ -32,6 +32,7 @@ pub(super) fn arrange(
     }
     ToolbarLayout {
         has_reply: buttons.iter().any(|item| item.command == "reply"),
+        has_forward: buttons.iter().any(|item| item.command == "forward"),
         choices: model(choices.into_iter()),
         buttons: model(buttons.into_iter()),
         menu: model(menu.into_iter()),

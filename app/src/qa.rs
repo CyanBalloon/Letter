@@ -5,6 +5,8 @@ use super::*;
 mod formatting;
 #[path = "qa_multi.rs"]
 mod multi;
+#[path = "qa_pane.rs"]
+mod pane_checks;
 #[path = "qa_toolbar.rs"]
 mod toolbar;
 use slint::{Model, Timer, TimerMode};
@@ -20,6 +22,18 @@ fn write_snapshot(
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()?.write_image_data(frame.as_bytes())?;
     Ok(())
+}
+
+fn report_and_continue(app: &mut client::Client) {
+    let position = app.ui.get_position();
+    app.action("report-junk");
+    if !app.ui.get_split() {
+        // Single-pane filing returns to the list. Open the replacement row.
+        assert_eq!(app.ui.get_position(), 0);
+        assert!(!app.ui.get_reader_loading());
+        let row = app.ui.get_rows().row_data(position as usize - 1).unwrap();
+        app.action(&format!("open:{}", row.idx));
+    }
 }
 
 fn press(ui: &LetterWindow, key: impl Into<slint::SharedString>, control: bool, shift: bool) {
@@ -164,6 +178,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
         ui.on_copy_fragment(move |text| *captured.borrow_mut()=text);
     }
     let step = Cell::new(0);
+    let loading_since = Cell::new(None::<std::time::Instant>);
     let clock = std::time::Instant::now();
     timer.start(TimerMode::Repeated,Duration::from_millis(136),move||{
         APP.with(|c|{
@@ -184,7 +199,8 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 write_snapshot(&ui,&out.join(format!("{name}.png"))).unwrap();
             };
             let rendered=ui.get_ready()&&!ui.get_waiting()&&!ui.get_opening()&&!ui.get_failed()&&ui.get_document_height()>0;
-            let idle=!ui.get_busy()&&ui.get_draft_ready()&&!ui.get_attaching()&&!ui.get_changing()&&!ui.get_sending();
+            let idle=!ui.get_busy()&&ui.get_draft_ready()&&!ui.get_attaching()&&!ui.get_changing()&&!ui.get_sending()
+                &&ui.get_change_status().is_empty();
             let rows=ui.get_rows();
             let i=step.get();
             let panel=ui.get_panel();
@@ -195,9 +211,18 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
             let metrics=ui.global::<Metrics>();
             let span=metrics.get_step();
             let paper=pane+((width-pane-ui.get_reader_width() as f32)/2.).max(0.).round();
-            let tools=paper-metrics.get_pad()+if ui.get_split(){0.}else{span};
-            let images=tools+span*(if ui.get_mail().can_report {3.}else{2.})+metrics.get_tool()/2.;
-            let tool_y=metrics.get_header()/2.;
+            let g=ui.get_reading();
+            let tools=g.tools_x;
+            let images=g.images_x;
+            let tool_y=g.tools_y;
+            let reveal_files=||{
+                if ui.get_reading().files_y+metrics.get_tool()>g.bottom{
+                    ui.invoke_scroll_body(1.0e7);
+                }
+                let y=ui.get_reading().files_y+metrics.get_tool()/2.;
+                assert!(y>g.top && y<g.bottom);
+                y
+            };
             let chosen=|label:&str|ui.get_folders().iter().find(|f|f.title==label).unwrap();
             let loc=|kind:&str,f:BoxEntry|format!("{kind}:{}:{}",f.owner,f.idx);
             match i{
@@ -207,6 +232,17 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     fs::write(out.join("click"),"ready").unwrap();
                 }
                 1 if rendered&&!ui.get_images_pending()&&ui.get_image_note().is_empty()&&ui.get_links().row_count()>=2=>{
+                    if std::env::var_os("LETTER_PANE_CHECK").is_some(){
+                        app.action("layout-set:side");
+                        if width==1080.{ui.invoke_resize_list(width);}
+                        app.action("open:1");step.set(380);return;
+                    }
+                    if std::env::var_os("LETTER_ACTIVITY_CHECK").is_some(){
+                        app.action("layout-set:side");
+                        if width<1080.{app.action("theme:light");}
+                        ui.set_mark_read(true);
+                        step.set(360);return;
+                    }
                     if std::env::var_os("LETTER_MULTI_CHECK").is_some(){
                         app.action("layout-set:side");
                         if width==1080.{ui.invoke_resize_list(332.);}
@@ -817,31 +853,34 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 170 if rendered && !ui.get_images_pending() && ui.get_files().row_count()==4 => {
                     assert!(!ui.get_files_expanded() && !ui.get_file_warning());
                     assert!(ui.get_file_summary().starts_with("4 attachments"));
-                    assert!(ui.get_message_top()<=224 && ui.get_mail().can_report);
+                    assert!(ui.get_mail().can_report && g.files_y>ui.get_message_top() as f32);
                     shot("compact");
-                    tap(&ui,paper+60.,ui.get_message_top() as f32-33.);
+                    tap(&ui,g.left+60.,reveal_files());
                 }
                 171 if ui.get_files_expanded() => {
-                    assert!(ui.get_message_top()>270);
+                    assert!(g.files_y>=ui.get_message_top() as f32+ui.get_document_height() as f32+g.padding);
+                    ui.invoke_scroll_body(1.0e7);
                     shot("files");tap(&ui,images,tool_y);
                 }
                 172 if panel=="image-menu" => {
                     assert_eq!(ui.get_image_route(),"vpn");
-                    shot("images");tap(&ui,(images-33.).min(width-356.)+90.,metrics.get_popup_y()+102.);
+                    shot("images");
+                    // Two choices followed by the privacy row in this fixture.
+                    tap(&ui,images-160.,g.menu_bottom-101.);
                 }
                 173 if closed && rendered && ui.get_image_route()=="once" && !ui.get_images_pending() => {
                     assert!(ui.get_files_expanded());
-                    shot("direct");tap(&ui,paper+60.,ui.get_message_top() as f32-33.-4.*34.);
+                    shot("direct");tap(&ui,g.left+60.,reveal_files());
                 }
                 174 if !ui.get_files_expanded() => {
-                    assert!(ui.get_message_top()<=224);
-                    tap(&ui,paper+60.,ui.get_message_top() as f32-33.);
+                    assert!(g.files_y>ui.get_message_top() as f32);
+                    tap(&ui,g.left+60.,reveal_files());
                     assert!(ui.get_files_expanded());
                     app.action("quick");step.set(185);return;
                 }
                 175 if rendered && ui.get_files().row_count()==1 && closed => {
                     assert!(!ui.get_files_expanded() && ui.get_file_summary().starts_with("1 attachment "));
-                    assert!(ui.get_message_top()<=198);shot("single");
+                    assert!(g.files_y>ui.get_message_top() as f32);reveal_files();shot("single");
                     tap(&ui,tools+span*2.5,tool_y);
                 }
                 176 if closed && ui.get_can_undo() && rows.row_count()==7 => {
@@ -867,17 +906,23 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     press(&ui,"z",true,false);
                 }
                 182 if closed && rows.row_count()==2 && ui.get_notice().contains("Report corrected") => {
-                    app.action("dismiss");app.action("unselect");app.action("open:1");
+                    let second=rows.row_data(1).unwrap();
+                    assert_eq!(second.sender,"Maya Chen");
+                    assert_eq!(second.idx,1);
+                    app.action("dismiss");app.action("unselect");app.action(&format!("open:{}",second.idx));
                     step.set(230);return;
                 }
                 // The fixture applies the second Junk message's report but drops
                 // the reply. The list must reconcile without a manual refresh.
                 230 if closed && rendered && ui.get_mail().idx==1 => {
+                    assert_eq!(ui.get_mail().sender,"Maya Chen");
                     assert!(ui.get_mail().junk && ui.get_mail().can_report);
                     app.action("report-junk");
                 }
                 231 if closed && rows.row_count()==1 => {
                     assert!(!ui.get_can_undo());
+                    assert!(ui.get_notice().contains("didn’t confirm the report"));
+                    assert_eq!(rows.row_data(0).unwrap().sender,"Field Notes");
                     app.action("dismiss");app.action("unselect");app.action(&loc("go",chosen("Sent Items")));
                     step.set(183);return;
                 }
@@ -906,7 +951,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 190 if closed && rendered => {
                     shot("ready");
-                    let subject_y=metrics.get_field_y()+metrics.get_field()/2.;
+                    let subject_y=g.subject_y+16.;
                     drag(&ui,paper+2.,subject_y,paper+165.,subject_y);
                     assert!(ui.get_header_selected()&&!ui.get_has_body_selection());
                     shot("subject");
@@ -967,23 +1012,24 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     shot("preview");app.action("cancel");
                 }
                 196 if closed && rendered => {
-                    let (left, y) = if ui.get_reader_width()<490 {(53.,130.)} else {(138.,119.)};
-                    drag(&ui,paper+left,y,paper+left+95.,y);
+                    drag(&ui,g.details_x-100.,g.sender_y,g.details_x-36.,g.sender_y);
                     assert!(ui.get_header_selected()&&!ui.get_has_body_selection());
-                    shot("address");
-                    tap(&ui,paper+12.,119.);
+                    shot("sender");
+                    tap(&ui,g.details_x,g.sender_y);
                 }
                 197 if panel=="details" => {
                     shot("details");app.action("cancel");app.action("open:1");
                 }
                 198 if rendered && closed && ui.get_files().row_count()==1 => {
                     assert!(!ui.get_has_body_selection()&&!ui.get_header_selected());
-                    tap(&ui,paper+60.,ui.get_message_top() as f32-33.);
+                    reveal_files();
                 }
-                199 if rendered && closed && ui.get_files_expanded() => {
-                    let y=ui.get_message_top() as f32-35.;
-                    drag(&ui,paper+34.,y,paper+98.,y);
+                199 if rendered && closed => {
+                    // A single safe file is selectable directly below the frame.
+                    let y=reveal_files();
+                    drag(&ui,g.left+32.,y,g.left+89.,y);
                     shot("filename");
+                    ui.invoke_reset_reader();
                     let top=ui.get_message_top() as f32;
                     drag(&ui,paper+1.,top+8.,paper+250.,top+8.);
                     assert!(ui.get_has_body_selection());
@@ -1025,6 +1071,112 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     fs::write(out.join("passed"),"Tooltips, subject, sender, formatted and plain mail selections, Ctrl+A/C, context menu, Esc, link preview and details passed with fixture mail").unwrap();
                     let _=slint::quit_event_loop();
                 }
+                // Hold the report, body and picture downloads independently.
+                // The reader must appear between the last two stages.
+                360 if rendered && (ui.get_split() || width<1080.) => {
+                    assert_eq!(ui.get_mail().sender,"Field Notes");
+                    report_and_continue(app);
+                    assert_eq!(ui.get_rows().row_count(),7);
+                    assert!(!ui.get_changing() && !ui.get_can_undo());
+                    assert_eq!(ui.get_mail().sender,"Maya Chen");
+                    assert!(ui.get_reader_loading() && ui.get_waiting() && !ui.get_ready());
+                    assert_eq!(ui.get_document_height(),0);
+                    assert_eq!(ui.get_links().row_count(),0);
+                    assert_eq!(ui.get_files().row_count(),0);
+                    assert_eq!(ui.get_image_route(),"vpn");
+                }
+                361 if out.join("A-0").exists() && out.join("read").exists() => {
+                    assert!(ui.get_change_status().contains("Reporting"));
+                    assert!(ui.get_reader_loading() && !ui.get_ready() && !ui.get_images_pending());
+                    let Some(since)=loading_since.get() else {
+                        shot("loading");
+                        loading_since.set(Some(std::time::Instant::now()));
+                        return;
+                    };
+                    if since.elapsed().as_millis()<350{return;}
+                    shot("loading-later");
+                    fs::write(out.join("hold-pictures"),"").unwrap();
+                    app.action("next");
+                    assert_eq!(ui.get_mail().sender,"Stride Weekly");
+                    assert!(ui.get_reader_loading());
+                }
+                362 if rendered && ui.get_mail().sender=="Stride Weekly" && out.join("pictures").exists() => {
+                    assert!(!ui.get_reader_loading());
+                    if !out.join("pictures.release").exists(){
+                        assert!(ui.get_images_pending());
+                        shot("loading-images");
+                        fs::write(out.join("pictures.release"),"").unwrap();
+                        return;
+                    }
+                    if ui.get_images_pending(){return;}
+                    assert!(!ui.get_images_missing());
+                    shot("images-ready");
+                    assert!(!ui.get_can_undo());
+                    fs::write(out.join("read.release"),"").unwrap();
+                    let old=ui.get_mail().starred;
+                    app.action("star");assert_ne!(ui.get_mail().starred,old);
+                    app.action("star");assert_eq!(ui.get_mail().starred,old);
+                    app.action("next");
+                }
+                363 if rendered && ui.get_mail().sender=="Noah Martin" => {
+                    assert!(!ui.get_reader_loading() && !ui.get_images_pending());
+                    report_and_continue(app);
+                    assert_eq!(ui.get_rows().row_count(),6);
+                    assert_eq!(ui.get_mail().sender,"Studio North");
+                    assert!(!ui.get_can_undo() && !ui.get_changing());
+                }
+                364 if rendered && ui.get_mail().sender=="Studio North" => {
+                    shot("reading");
+                    fs::write(out.join("A-0.release"),"").unwrap();
+                }
+                365 if closed && ui.get_change_status().is_empty() && rows.row_count()==7 => {
+                    assert!(ui.get_notice().contains("denied access"));
+                    assert!(rows.iter().any(|row|row.sender=="Noah Martin"));
+                    assert!(!rows.iter().any(|row|row.sender=="Field Notes"));
+                    assert!(rows.iter().any(|row|row.sender=="Stride Weekly" && row.starred));
+                    assert_eq!(ui.get_mail().sender,"Studio North");
+                    assert!(out.join("folders-1").exists() && !out.join("folders-2").exists());
+                    app.action("dismiss");app.action("next");
+                }
+                366 if rendered && ui.get_mail().sender=="Harbor Rail" => {
+                    report_and_continue(app);
+                    assert_eq!(ui.get_mail().sender,"Elena Brooks");
+                    app.action("account:1");
+                }
+                367 if closed && ui.get_email()=="studio@example.invalid" && out.join("A-5").exists() => {
+                    assert!(rows.iter().all(|m|m.sender.starts_with("Studio ")));
+                    assert!(ui.get_change_status().is_empty());
+                    app.action("open:0");
+                    fs::write(out.join("A-5.release"),"").unwrap();
+                }
+                368 if rendered && out.join("posted-A-5").exists() => {
+                    assert_eq!(ui.get_mail().sender,"Studio 1");
+                    assert!(!ui.get_can_undo());
+                    app.action("account:0");
+                }
+                369 if closed && ui.get_email()=="alex@example.invalid" && rows.row_count()==6 && ui.get_change_status().is_empty() => {
+                    assert!(!rows.iter().any(|row|row.sender=="Harbor Rail" || row.sender=="Field Notes"));
+                    assert!(!out.join("folders-2").exists());
+                    fs::write(out.join("reject-read"),"").unwrap();
+                    let row=rows.iter().find(|m|m.sender=="Maya Chen").unwrap();
+                    app.action(&format!("open:{}",row.idx));
+                    assert!(ui.get_reader_loading());
+                }
+                370 if ui.get_failed() => {
+                    assert!(!ui.get_reader_loading() && !ui.get_ready());
+                    shot("failed-read");
+                    fs::remove_file(out.join("reject-read")).unwrap();
+                    app.action("dismiss");
+                    app.action("retry");
+                    assert!(ui.get_reader_loading());
+                }
+                371 if rendered && ui.get_mail().sender=="Maya Chen" => {
+                    assert!(!ui.get_reader_loading() && !ui.get_images_pending());
+                    shot("retried");
+                    fs::write(out.join("passed"),"Loading transition, reveal before pictures, retry, canceled slow read, queued toggles, rejection rollback, account navigation and no extra folder scans passed").unwrap();
+                    let _=slint::quit_event_loop();
+                }
+                380..=499 => {if !pane_checks::run(i,app,&out,rendered){return;}}
                 260..=282 => {if !toolbar::run(i,app,&out,width,height,tools){return;}}
                 300..=345 => {if !multi::run(i,app,&out,rail,paper,&hint_before){return;}}
                 240..=255 => {if !formatting::run(i,app,&out,width,height){return;}}

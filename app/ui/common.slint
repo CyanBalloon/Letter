@@ -104,8 +104,7 @@ export component Selectable inherits Rectangle {
             text:@markdown("\{root.text}");
         }
     }
-    // End-ellipsize only the idle display. Selection and copying still work
-    // on the original string, including a wrapped reader subject.
+    // Elide the idle display while keeping the full text for selection and copying.
     if root.elide-end && !value.has-selection : Label {
         x:0;y:0;width:parent.width;height:parent.height;
         text:root.text;font-family:root.font-family;font-size:root.font-size;color:root.ink;

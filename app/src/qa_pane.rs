@@ -37,12 +37,26 @@ pub(super) fn run(
             (g.width - 2. * g.padding).round() as i32,
             ui.get_reader_width()
         );
-        assert!(g.files_y >= (ui.get_message_top() + ui.get_document_height()) as f32 + g.padding);
+        assert!(g.files_y > g.subject_y && g.files_y < g.bottom);
+        assert!(
+            g.files_y + ui.global::<Metrics>().get_tool()
+                <= ui.get_message_top() as f32 - g.padding
+        );
         assert!(g.tools_y > g.bottom && g.tools_x >= g.left + 214.);
         assert!(g.subject_y > g.top && g.top > g.sender_y);
         shot(&format!("{key}-{}", if night { "dark" } else { "light" }));
         return true;
     }
+    // Exercise Windows input on the isolated desktop, including DPI conversion.
+    let x = g.left + g.width / 2.;
+    let y = (g.top + g.bottom) / 2.;
+    let wheel = |action: &str| {
+        let path = out.join("wheel.tmp");
+        fs::write(&path, format!("{action} {x} {y}")).unwrap();
+        fs::rename(path, out.join("wheel")).unwrap();
+    };
+    let scroll = ui.get_auto_scroll();
+    let at_top = (g.subject_y - g.top - g.gap).abs() < 1.;
     match pass - count * 4 {
         0 => {
             app.action("theme:dark");
@@ -51,16 +65,51 @@ pub(super) fn run(
         }
         1 => {
             shot("large");
-            ui.invoke_scroll_body(1.0e7);
+            assert!(!ui.invoke_can_autoscroll(x, g.sender_y));
+            assert!(!ui.invoke_can_autoscroll(x, g.tools_y));
+            if ui.get_split() {
+                assert!(!ui.invoke_can_autoscroll(0., y));
+            }
+            if ui.invoke_can_autoscroll(x, y) {
+                wheel("click");
+            }
         }
-        2 => {
-            assert!(g.files_y < g.bottom);
+        2..=10 if !ui.invoke_can_autoscroll(x, y) => {
+            // At large window heights the entire fixture can fit on screen.
+            assert!(at_top && !scroll.active);
+            assert!(ui.get_message_top() as f32 + ui.get_document_height() as f32 <= g.bottom);
+        }
+        2 if scroll.active => {
+            assert!(at_top && scroll.step == 0.);
+            assert!((scroll.x - x).abs() < 1. && (scroll.y - y).abs() < 1.);
+            wheel("down");
+        }
+        3 if scroll.step > 0. && !at_top => {
+            shot("scrolling");
+            wheel("up");
+        }
+        4 if scroll.step < 0. && at_top => wheel("escape"),
+        5 if !scroll.active => {
+            assert_eq!(ui.get_mail().idx, 1);
+            wheel("drag");
+        }
+        6 if scroll.active && !at_top => wheel("release"),
+        7 if !scroll.active => {
+            assert!(!ui.get_has_body_selection());
+            ui.invoke_scroll_body(1.0e7);
             shot("end");
+            wheel("click");
+        }
+        8 if scroll.active => wheel("click"),
+        9 if !scroll.active => ui.invoke_reset_reader(),
+        10 if at_top => assert!(g.files_y > g.subject_y),
+        11 => {
+            assert!(g.files_y > g.top && g.files_y < g.bottom);
             // Click the save glyph following the name and byte count. The
             // fixture redirects Save As to its own isolated output directory.
             tap(&ui, g.left + 211., g.files_y + 17.);
         }
-        3 if ui.get_notice() == "Attachment saved." => {
+        12 if ui.get_notice() == "Attachment saved." => {
             assert_eq!(
                 fs::metadata(out.join("fixture-attachment.bin"))
                     .unwrap()
@@ -71,25 +120,25 @@ pub(super) fn run(
         }
         // The notice reserves room under the footer. Measure its new
         // position after the layout updates.
-        4 if ui.get_notice().is_empty() => tap(&ui, g.left + 45., g.tools_y),
-        5 if ui.get_quick() && ui.get_draft_ready() => {
+        13 if ui.get_notice().is_empty() => tap(&ui, g.left + 45., g.tools_y),
+        14 if ui.get_quick() && ui.get_draft_ready() => {
             shot("inline");
             tap(&ui, g.left + 45., g.tools_y);
         }
-        6 if ui.get_panel() == "compose" && ui.get_draft_ready() => {
+        15 if ui.get_panel() == "compose" && ui.get_draft_ready() => {
             shot("expanded");
             app.action("discard");
             app.action("confirm");
         }
-        7 if ui.get_panel().is_empty() && !ui.get_quick() && ui.get_draft_ready() => {
+        16 if ui.get_panel().is_empty() && !ui.get_quick() && ui.get_draft_ready() => {
             tap(&ui, g.left + 160., g.tools_y);
         }
-        8 if ui.get_panel() == "compose" && ui.get_draft_ready() => {
+        17 if ui.get_panel() == "compose" && ui.get_draft_ready() => {
             assert!(ui.get_forward());
             app.action("discard");
             app.action("confirm");
         }
-        9 if ui.get_panel().is_empty() && ui.get_draft_ready() => {
+        18 if ui.get_panel().is_empty() && ui.get_draft_ready() => {
             app.action("dismiss");
             ui.invoke_reset_reader();
             let mut mail = ui.get_mail();
@@ -102,20 +151,20 @@ pub(super) fn run(
                 "Check the sender address before replying to this message.".into(),
             );
         }
-        10 => {
+        19 => {
             assert!(ui.get_message_top() as f32 + g.padding < g.bottom);
             shot("long");
             tap(&ui, g.details_x, g.sender_y);
         }
-        11 if ui.get_panel() == "details" => {
+        20 if ui.get_panel() == "details" => {
             shot("details");
             app.action("cancel");
         }
-        12 if ui.get_panel().is_empty() => {
+        21 if ui.get_panel().is_empty() => {
             tap(&ui, g.left + 9., g.sender_y);
         }
-        13 if ui.get_panel() == "privacy" => {
-            fs::write(out.join("passed"), "Verified light and dark palettes, file save, large type, scrolling, inline and full replies, forwarding, sender details and privacy").unwrap();
+        22 if ui.get_panel() == "privacy" => {
+            fs::write(out.join("passed"), "Verified light and dark palettes, file save, large type, middle-click scrolling, inline and full replies, forwarding, sender details and privacy").unwrap();
             let _ = slint::quit_event_loop();
         }
         _ => return false,

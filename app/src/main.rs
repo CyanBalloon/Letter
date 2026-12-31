@@ -5,6 +5,7 @@ use slint::{CloseRequestResponse, ComponentHandle, Image, ModelRc, VecModel};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
 slint::include_modules!();
+mod autoscroll;
 mod client;
 mod document;
 mod editor;
@@ -119,16 +120,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let weak = ui.as_weak();
     let observe = queue.clone();
     ui.on_reader_resized(|| with_client(client::Client::resize_reader));
+    let mut scroll = autoscroll::Gesture::default();
     ui.window().on_winit_window_event(move |_, ev| {
         if matches!(ev, WindowEvent::Focused(true)) {
             with_client(client::Client::focus_sync);
         }
-        if matches!(ev, WindowEvent::RedrawRequested)
-            && let Some(view) = weak.upgrade()
-        {
+        let Some(view) = weak.upgrade() else {
+            return EventResult::Propagate;
+        };
+        if matches!(ev, WindowEvent::RedrawRequested) {
             observe.request(&view);
         }
-        EventResult::Propagate
+        // Windows posts a leave immediately after every synthetic mouse move on
+        // the fixture's non-interactive desktop. No hardware pointer lives there.
+        #[cfg(feature = "qa")]
+        if matches!(ev, WindowEvent::CursorLeft { .. })
+            && std::env::var_os("LETTER_PANE_CHECK").is_some()
+            && std::env::var_os("LETTER_TEST_DIR").is_some()
+        {
+            return EventResult::Propagate;
+        }
+        scroll.handle(&view, ev)
     });
     ui.window().on_close_requested(move || {
         if APP.with(|cell| {

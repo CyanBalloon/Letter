@@ -8,7 +8,7 @@ def test(executable, output, width, height, scale):
     os.environ.pop("LETTER_READONLY_UI", None)
     os.environ.pop("LETTER_TEST_SUBJECT", None)
     output.mkdir(exist_ok=True, parents=True)
-    for name in ("click","passed","pause-vpn","menu"):
+    for name in ("click","passed","pause-vpn","menu","wheel"):
         (output/name).unlink(missing_ok=True)
     os.environ.update(LETTER_TEST_DIR=str(output),
         SLINT_SCALE_FACTOR=str(scale),LETTER_TEST_WIDTH=str(width),LETTER_TEST_HEIGHT=str(height))
@@ -20,6 +20,27 @@ def test(executable, output, width, height, scale):
                 h=window(desk,app,round(width*scale),round(height*scale))
                 click(h,round(336*scale),round(173*scale))
                 clicked=True
+            if clicked and (output/"wheel").is_file():
+                action,x,y=(output/"wheel").read_text().split()
+                (output/"wheel").unlink()
+                def point(dy):
+                    return round(float(x)*scale)+(round((float(y)+dy)*scale)<<16)
+                if action in ("click","drag"):
+                    check(post(h,0x200,0,point(0)))
+                    check(post(h,0x207,0x10,point(0)))  # WM_MBUTTONDOWN
+                    if action=="click":
+                        check(post(h,0x208,0,point(0)))
+                    else:
+                        check(post(h,0x200,0x10,point(96)))
+                elif action=="release":
+                    check(post(h,0x208,0,point(96)))
+                elif action in ("up","down"):
+                    check(post(h,0x200,0,point(-110 if action=="up" else 96)))
+                elif action=="escape":
+                    check(post(h,0x100,0x1b,0x10001))
+                    check(post(h,0x101,0x1b,0xc0010001))
+                else:
+                    raise ValueError(action)
             # The Windows popup runs its own modal loop. Target only our
             # fixture window on the isolated desktop while the menu is up.
             if clicked and (output/"menu").is_file():

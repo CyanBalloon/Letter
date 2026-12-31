@@ -7,10 +7,11 @@ import { Settings } from "settings.slint";
 import { ImageMenu, ImagePrivacy } from "images.slint";
 import { ReaderAction, ToolbarLayout, ReaderBar, ReaderMenu, ToolbarPicker } from "toolbar.slint";
 import { SelectionBar } from "selection.slint";
-import { ReaderSender, ReaderSubject, ReaderAttachments, ReaderTransition } from "reader.slint";
+import { ReaderSender, ReaderSubject, ReaderAttachments, ReaderTransition, ScrollMarker } from "reader.slint";
 import { CopyArea } from "copy.slint";
 import { ComposeTools, FormatBar, RichInput, LinkDialog } from "editor.slint";
 export { Theme, Metrics, ComposeTools }
+export struct AutoScroll {active:bool, x:length, y:length, step:float}
 export struct ReaderGeometry {
     left:length, width:length, top:length, bottom:length, gap:length, padding:length,
     sender-y:length, details-x:length, subject-y:length, files-y:length,
@@ -279,7 +280,16 @@ export component LetterWindow inherits Window {
     title:"Letter";
     preferred-width:1440px;preferred-height:900px;min-width:680px;min-height:576px;
     background:Theme.paper;default-font-family:"Letter Sans";
-    public function reset-reader(){reader.content-y=0px;root.pan=0;}
+    in-out property<AutoScroll> auto-scroll;
+    private property<bool> scrollable:root.position>0 && root.show-message && !root.failed &&
+        root.panel=="" && root.overlay=="" && !root.drawer && reader.content-height>reader.height;
+    changed scrollable=>{if(!root.scrollable){root.auto-scroll.active=false;}}
+    public function can-autoscroll(x:length,y:length)->bool {
+        return root.scrollable && x>=pane.x && x<pane.x + pane.width - 10px &&
+            y>=reader.y && y<reader.y + reader.height &&
+            (!root.quick || y<reader.y + reader.content-y + response.y);
+    }
+    public function reset-reader(){root.auto-scroll.active=false;reader.content-y=0px;root.pan=0;}
     public function reset-list(){list.content-y=0px;}
     public function reset-folders(){boxes.content-y=0px;}
     public function reveal(top:float,bottom:float){
@@ -602,11 +612,16 @@ export component LetterWindow inherits Window {
                 x:pane.inset;y:pane.gap;width:pane.column;compact:pane.compact;
                 subject:root.mail.subject;sender-notice:root.sender-notice;
             }
+            attachments := ReaderAttachments {
+                x:pane.inset;y:head.visible ? head.y + head.height : 0px;width:pane.column;
+                visible:root.show-message;files:root.files;file-summary:root.file-summary;
+                expanded<=>root.files-expanded;has-outlook:root.has-outlook;file-warning:root.file-warning;
+            }
             // Keep the frame outside the native image and the selection/URL
             // surface. Every gesture stays in document coordinates without an
             // extra conversion for padding, scrolling or the screen scale.
             frame := Rectangle {
-                x:pane.inset;y:head.visible ? head.y + head.height + pane.gap : pane.gap;
+                x:pane.inset;y:attachments.y + (attachments.visible ? attachments.height : 0px) + pane.gap;
                 width:pane.column;height:rich.height + 2 * pane.body-pad;
                 background:root.raw-paper && !root.failed ? #ffffff : Theme.paper;
                 border-width:1px;border-color:Theme.reader-edge;border-radius:12px;
@@ -699,18 +714,13 @@ export component LetterWindow inherits Window {
                 height:self.visible ? self.preferred-height + 16px : 0px;width:frame.width;
                 lines:0;font-size:12px;ink:Theme.dim;text:root.image-note;
             }
-            attachments := ReaderAttachments {
-                x:frame.x;y:note.y + note.height + (root.files.length>0 ? pane.gap : 0px);width:frame.width;
-                visible:root.show-message;files:root.files;file-summary:root.file-summary;
-                expanded<=>root.files-expanded;has-outlook:root.has-outlook;file-warning:root.file-warning;
-            }
             if root.has-quotes : Button {
-                x:frame.x - Metrics.pad;y:attachments.y + attachments.height + 8px;height:34px;
+                x:frame.x - Metrics.pad;y:note.y + note.height + 8px;height:34px;
                 text:root.quotes ? "Hide earlier messages":"Show earlier messages";command:"quotes";
                 hint:root.quotes?"Collapse quoted messages":"Expand quoted messages";quiet:true;
             }
             response := Rectangle {
-                x:frame.x;y:attachments.y + attachments.height + (root.has-quotes ? 42px : 0px) + (root.quick ? pane.gap : 0px);
+                x:frame.x;y:note.y + note.height + (root.has-quotes ? 42px : 0px) + (root.quick ? pane.gap : 0px);
                 width:frame.width;height:self.visible ? 202px : 0px;
                 visible:root.quick && root.show-message;
                 Rectangle {
@@ -733,6 +743,22 @@ export component LetterWindow inherits Window {
             }
         }
         if !root.reader-loading : ScrollRail{x:parent.width - 10px;y:reader.y;height:reader.height;extent:reader.content-height;offset<=>reader.content-y;}
+        // The origin stays fixed in the viewport while the message moves behind it.
+        if root.auto-scroll.active : Rectangle {
+            x:0;y:reader.y;width:pane.width;height:reader.height;clip:true;
+            TouchArea {mouse-cursor:ns-resize;}
+            ScrollMarker {
+                x:max(0px,min(parent.width - self.width,root.auto-scroll.x - pane.x - self.width/2));
+                y:max(0px,min(parent.height - self.height,root.auto-scroll.y - reader.y - self.height/2));
+                step:root.auto-scroll.step;
+            }
+            Timer {
+                interval:16ms;
+                running:(root.auto-scroll.step<0 && reader.content-y<0px) ||
+                    (root.auto-scroll.step>0 && reader.content-y>reader.height - reader.content-height);
+                triggered=>{root.scroll-body(root.auto-scroll.step);}
+            }
+        }
       }
       if root.position==0 && root.split : Rectangle {
         x:pane.x;y:0;width:pane.width;height:parent.height;

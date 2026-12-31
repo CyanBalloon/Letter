@@ -101,7 +101,16 @@ pub(super) fn run(
         300 => {
             assert_eq!(ui.get_position(), 1);
             let mut m = ui.get_mail();
+            m.subject = "Invitation".into();
+            ui.set_mail(m.clone());
             let top = ui.get_message_top();
+            m.subject = "W".repeat(200).into();
+            ui.set_mail(m.clone());
+            assert_eq!(
+                ui.get_message_top(),
+                top,
+                "Unbroken subject took extra space"
+            );
             m.subject = format!(
                 "An invitation to the winter exhibition — {}End of subject",
                 "Morning light and a weekend of photography along the coast. ".repeat(7)
@@ -109,13 +118,14 @@ pub(super) fn run(
             .into();
             ui.set_mail(m);
             let g = ui.get_reading();
-            assert!(ui.get_message_top() >= top && ui.get_message_top() < 284);
-            shot("wrapped-title");
+            assert_eq!(ui.get_message_top(), top, "Long subject took extra space");
+            shot("one-line");
             hover(&ui, paper + 84., g.subject_y + 16.);
         }
         301 => *baseline.borrow_mut() = ui.window().take_snapshot().unwrap().as_bytes().to_vec(),
         302..=305 => {}
         306 => {
+            assert!(ui.get_mail().subject.ends_with("End of subject"));
             let frame = ui.window().take_snapshot().unwrap();
             let before = baseline.borrow();
             let changed = frame

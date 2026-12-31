@@ -215,19 +215,23 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
             let tools=g.tools_x;
             let images=g.images_x;
             let tool_y=g.tools_y;
-            let reveal_files=||{
-                if ui.get_reading().files_y+metrics.get_tool()>g.bottom{
-                    ui.invoke_scroll_body(1.0e7);
-                }
-                let y=ui.get_reading().files_y+metrics.get_tool()/2.;
-                assert!(y>g.top && y<g.bottom);
-                y
+            let file_row=||{
+                assert!(g.files_y>g.subject_y && g.files_y>g.top);
+                assert!(g.files_y+metrics.get_tool()<=ui.get_message_top() as f32-g.padding);
+                assert!(g.files_y+metrics.get_tool()<=g.bottom);
+                g.files_y+metrics.get_tool()/2.
             };
             let chosen=|label:&str|ui.get_folders().iter().find(|f|f.title==label).unwrap();
             let loc=|kind:&str,f:BoxEntry|format!("{kind}:{}:{}",f.owner,f.idx);
             match i{
                 0 if idle&&ui.get_draft_ready()&&rows.row_count()==8=>{
                     assert_eq!(ui.get_folders().row_count(),7);assert!(ui.get_has_more());assert_eq!(ui.get_accounts().row_count(),2);
+                    // Set the test pane width before opening the message. A later
+                    // resize reloads it and replaces the subject during hover.
+                    if std::env::var_os("LETTER_MULTI_CHECK").is_some(){
+                        app.action("layout-set:side");
+                        if width==1080.{ui.invoke_resize_list(332.);}
+                    }
                     shot("inbox");
                     fs::write(out.join("click"),"ready").unwrap();
                 }
@@ -243,11 +247,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                         ui.set_mark_read(true);
                         step.set(360);return;
                     }
-                    if std::env::var_os("LETTER_MULTI_CHECK").is_some(){
-                        app.action("layout-set:side");
-                        if width==1080.{ui.invoke_resize_list(332.);}
-                        step.set(300);return;
-                    }
+                    if std::env::var_os("LETTER_MULTI_CHECK").is_some(){step.set(300);return;}
                     if selection_test {step.set(190);return;}
                     if std::env::var_os("LETTER_FORMAT_CHECK").is_some(){
                         app.action("settings");app.action("tab:signatures");app.action("sig-new");
@@ -853,13 +853,13 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 170 if rendered && !ui.get_images_pending() && ui.get_files().row_count()==4 => {
                     assert!(!ui.get_files_expanded() && !ui.get_file_warning());
                     assert!(ui.get_file_summary().starts_with("4 attachments"));
-                    assert!(ui.get_mail().can_report && g.files_y>ui.get_message_top() as f32);
+                    assert!(ui.get_mail().can_report);
                     shot("compact");
-                    tap(&ui,g.left+60.,reveal_files());
+                    tap(&ui,g.left+60.,file_row());
                 }
                 171 if ui.get_files_expanded() => {
-                    assert!(g.files_y>=ui.get_message_top() as f32+ui.get_document_height() as f32+g.padding);
-                    ui.invoke_scroll_body(1.0e7);
+                    let files_end=g.files_y+metrics.get_tool()+ui.get_files().row_count() as f32*34.;
+                    assert!(files_end<=ui.get_message_top() as f32-g.padding);
                     shot("files");tap(&ui,images,tool_y);
                 }
                 172 if panel=="image-menu" => {
@@ -870,17 +870,16 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 173 if closed && rendered && ui.get_image_route()=="once" && !ui.get_images_pending() => {
                     assert!(ui.get_files_expanded());
-                    shot("direct");tap(&ui,g.left+60.,reveal_files());
+                    shot("direct");tap(&ui,g.left+60.,file_row());
                 }
                 174 if !ui.get_files_expanded() => {
-                    assert!(g.files_y>ui.get_message_top() as f32);
-                    tap(&ui,g.left+60.,reveal_files());
+                    tap(&ui,g.left+60.,file_row());
                     assert!(ui.get_files_expanded());
                     app.action("quick");step.set(185);return;
                 }
                 175 if rendered && ui.get_files().row_count()==1 && closed => {
                     assert!(!ui.get_files_expanded() && ui.get_file_summary().starts_with("1 attachment "));
-                    assert!(g.files_y>ui.get_message_top() as f32);reveal_files();shot("single");
+                    file_row();shot("single");
                     tap(&ui,tools+span*2.5,tool_y);
                 }
                 176 if closed && ui.get_can_undo() && rows.row_count()==7 => {
@@ -1022,11 +1021,11 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 198 if rendered && closed && ui.get_files().row_count()==1 => {
                     assert!(!ui.get_has_body_selection()&&!ui.get_header_selected());
-                    reveal_files();
+                    file_row();
                 }
                 199 if rendered && closed => {
-                    // A single safe file is selectable directly below the frame.
-                    let y=reveal_files();
+                    // A single safe file is selectable just below the subject.
+                    let y=file_row();
                     drag(&ui,g.left+32.,y,g.left+89.,y);
                     shot("filename");
                     ui.invoke_reset_reader();

@@ -1,4 +1,4 @@
-# Letter 0.3.13 for Windows
+# Letter 0.3.14 for Windows
 
 [Windows setup and build guide](../WINDOWS.md)
 
@@ -28,7 +28,7 @@ Hover over a row for quick actions. The dot changes read status without opening 
 
 Use the selection toolbar to archive, delete, move, mark read or unread, flag, or pin. **Ctrl+Z** undoes the whole group move while the notice is visible. **Esc** during a group action stops after the current message. Actions stay within the current account and apply only to selected rows. New results and hidden rows are excluded.
 
-The sender and timestamp stay visible above the framed message as you scroll. Long subjects wrap. Hover over the subject or open the sender details to read the full text. Press **J** for the next message or **K** for the previous one.
+The sender and timestamp stay visible above the framed message as you scroll. Subjects stay on one line and end with an ellipsis when they don't fit. Hover over the subject or open the sender details to read the full text. Press **J** for the next message or **K** for the previous one.
 
 Choose **… → Customize toolbar** in a message or **Settings → Appearance → Customize toolbar**. Check the actions you want on the right of the bottom bar. **Reply** and **Forward** are available even when no other buttons are selected. Hidden actions and buttons that don’t fit stay in **…**. Letter remembers your choices on this computer across all accounts. **Restore defaults** brings back Archive, Delete, Report junk and Image options when applicable.
 
@@ -52,7 +52,9 @@ Hover over a button to see its action and any keyboard shortcut. Drag across mes
 
 Select the arrow beside the sender for the full address, subject and recipients. The shield opens message privacy. Drag to select the subject, name or timestamp.
 
-Attachments appear below the message frame. Use the download arrow for a single file. For multiple files or a warning, select the paperclip and count, then **Save** beside the file. Drag over a filename or size to select it. A warning means at least one file needs checking.
+Middle-click a long email to start scrolling. Move the pointer above or below the marker to choose the direction. Move farther away to scroll faster. Click again or press **Esc** to stop. You can also hold the wheel down, move the mouse and release to stop.
+
+Attachments appear under the subject, above the email body. Use the download arrow for a single file. For multiple files or a warning, select the paperclip and count, then **Save** beside the file. Drag over a filename or size to select it. A warning means at least one file needs checking.
 
 When you switch messages, a small animated envelope appears while Letter prepares the email. The header and body appear together as soon as the message is ready to read. External images load in the background. Switching again cancels the previous read.
 

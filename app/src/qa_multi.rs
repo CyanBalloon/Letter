@@ -73,9 +73,9 @@ pub(super) fn run(
     let text_pixels = |row| {
         let frame = ui.window().take_snapshot().unwrap();
         let scale = ui.window().scale_factor();
-        let y = row_y(row) - 21.;
+        let y = ui.get_content_top() + row_y(row) - 21.;
         let px = |n: f32| (n * scale).round() as usize;
-        let left = 4 * px(rail + 30.);
+        let left = 4 * px(rail + metrics.get_inset() + 30.);
         let right = 4 * px(rail + 175.);
         frame
             .as_bytes()

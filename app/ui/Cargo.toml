@@ -1,0 +1,18 @@
+[package]
+name = "letter-ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[features]
+# Keep the generated preview bindings in a separate Cargo output directory.
+preview = ["slint/live-preview"]
+
+[dependencies]
+slint.workspace = true
+
+[build-dependencies]
+slint-build = "=1.19.1"

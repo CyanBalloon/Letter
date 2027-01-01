@@ -1,4 +1,4 @@
-import { Theme, Metrics, Label, Selectable, Tool, Message, FileRow, Icon, Rule } from "common.slint";
+import { Theme, Metrics, Label, Selectable, Tool, Message, FileRow, Icon, Rule, ScrollRail } from "common.slint";
 
 // Only instantiated while the first message frame is outstanding. Nothing in
 // the read or paint path waits for a cycle of the animation to finish.
@@ -41,6 +41,7 @@ export component ReaderSender inherits Rectangle {
     in property<string> privacy-summary;
     out property<bool> has-selection:name.has-selection || stamp.has-selection;
     out property<length> details-x:details.x + details.width/2;
+    out property<length> stamp-x:stamp.x;
     height:Metrics.tool;
 
     Tool {
@@ -50,7 +51,7 @@ export component ReaderSender inherits Rectangle {
     }
     name := Selectable {
         x:Metrics.icon + 13px;y:0;height:parent.height;
-        width:min(self.preferred-width + 2px,stamp.x - self.x - Metrics.tool - 12px);
+        width:max(0px,min(self.preferred-width + 2px,stamp.x - self.x - Metrics.tool - 12px));
         text:root.mail.sender;font-family:"Letter Medium";font-size:root.width<360px ? 14px : 16px;
         ink:Theme.accent;elide-end:true;
         Tooltip { text:Theme.tip(root.mail.sender + "\n" + root.mail.from); }
@@ -62,8 +63,9 @@ export component ReaderSender inherits Rectangle {
     stamp := Selectable {
         x:parent.width - self.width;y:0;
         width:min(132px,self.preferred-width + 2px);height:parent.height;
-        text:root.mail.stamp;font-size:root.width<360px ? 12px : 14px;ink:Theme.dim;horizontal-alignment:right;
-        Tooltip { text:Theme.tip(root.mail.date==""?root.mail.stamp:root.mail.date); }
+        text:root.width<250px && root.mail.date!="" ? root.mail.date : root.mail.stamp;
+        font-size:root.width<360px ? 12px : 14px;ink:Theme.dim;horizontal-alignment:right;
+        Tooltip { text:Theme.tip(root.mail.stamp=="" ? root.mail.date : root.mail.stamp); }
     }
 }
 
@@ -95,9 +97,10 @@ export component ReaderAttachments inherits Rectangle {
     in property<bool> file-warning;
     in property<bool> has-outlook;
     in-out property<bool> expanded;
+    in property<length> list-limit:136px;
     private property<bool> single:root.files.length==1 && !root.file-warning && root.files[0].enabled;
     private property<length> file-height: root.expanded && !root.single ? root.files.length * 34px : 0px;
-    height:root.files.length==0 ? 0px : Metrics.tool + (root.file-height>0px ? root.file-height + 4px : 0px);
+    height:root.files.length==0 ? 0px : Metrics.tool + (root.file-height>0px ? min(root.list-limit,root.file-height) + 4px : 0px);
     if root.single : Rectangle {
         x:0;y:0;width:root.width;height:Metrics.tool;
         private property<FileRow> file:root.files[0];
@@ -142,8 +145,12 @@ export component ReaderAttachments inherits Rectangle {
             Tooltip { text:Theme.tip(root.expanded?"Hide attachments":"Show attachments"); }}
     }
     if !root.single && root.expanded : Rectangle {
-        x:0;y:disclosure.y + disclosure.height + 2px;width:parent.width;height:root.file-height;
-        for file[i] in root.files : Rectangle {
+        x:0;y:disclosure.y + disclosure.height + 2px;width:parent.width;height:min(root.list-limit,root.file-height);
+        ScrollRail {x:parent.width + 3px;y:0;height:parent.height;extent:rows.content-height;offset<=>rows.content-y;}
+        rows := Flickable {
+          x:0;y:0;width:parent.width;height:parent.height;
+          content-width:self.width;content-height:root.file-height;mouse-drag-pan-enabled:false;
+          for file[i] in root.files : Rectangle {
             x:0;y:i * 34px;width:parent.width;height:31px;border-radius:6px;
             background:file-hover.has-hover ? Theme.hover:Theme.middle;
             Icon{x:9px;y:(parent.height - self.height)/2;glyph:file.warning!=""?"caution":"clip";colorize:file.warning!=""?Theme.warn:Theme.dim;}
@@ -161,6 +168,7 @@ export component ReaderAttachments inherits Rectangle {
                 accessible-action-default=>{if(self.enabled){self.clicked();}}
                 clicked=>{Theme.action("download:\{i}");}
                 Tooltip { text:Theme.tip((file.warning!=""?file.warning+"\n":"")+(file.enabled?"Save ":"Open in Outlook  ·  ")+file.name+"  ·  "+file.size); }}
+          }
         }
     }
 }

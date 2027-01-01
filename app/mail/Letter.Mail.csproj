@@ -13,7 +13,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RootNamespace>Letter</RootNamespace>
     <AssemblyName>Letter.Mail</AssemblyName>
-    <Version>0.3.14</Version>
+    <Version>0.3.15</Version>
     <Product>Letter</Product>
     <AssemblyTitle>Letter</AssemblyTitle>
     <!-- Public verification key only. Source builds follow the same channel

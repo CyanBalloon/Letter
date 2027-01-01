@@ -4,6 +4,7 @@ import "../../assets/fonts/newsreader-500.ttf";
 
 import {Message, SelectionState, RowTap, BoxEntry, FileRow, IdentityRow, NamedOption, HitBox, Theme, Metrics, Label, Selectable, Caption, Icon, Tool, Button, FolderRow, Rule, InputLine, Toggle, MenuItem, PopupCard, ScrollRail} from "common.slint";
 import { Settings } from "settings.slint";
+import { CaptionControls } from "caption.slint";
 import { ImageMenu, ImagePrivacy } from "images.slint";
 import { ReaderAction, ToolbarLayout, ReaderBar, ReaderMenu, ToolbarPicker } from "toolbar.slint";
 import { SelectionBar } from "selection.slint";
@@ -12,9 +13,12 @@ import { CopyArea } from "copy.slint";
 import { ComposeTools, FormatBar, RichInput, LinkDialog } from "editor.slint";
 export { Theme, Metrics, ComposeTools }
 export struct AutoScroll {active:bool, x:length, y:length, step:float}
+export struct HeaderDrag {
+    logo:length, list-left:length, list-right:length, reader-left:length, reader-right:length
+}
 export struct ReaderGeometry {
-    left:length, width:length, top:length, bottom:length, gap:length, padding:length,
-    sender-y:length, details-x:length, subject-y:length, files-y:length,
+    left:length, width:length, top:length, bottom:length, padding:length,
+    sender-y:length, details-x:length, back-x:length, subject-y:length, files-y:length,
     tools-x:length, tools-y:length, images-x:length, menu-bottom:length
 }
 export component LetterWindow inherits Window {
@@ -32,12 +36,13 @@ export component LetterWindow inherits Window {
     in property<bool> file-warning;
     in-out property<bool> files-expanded;
     // Expose screen positions consistently, including after scrolling.
-    out property<int> message-top:round((reader.y + reader.content-y + rich.y)/1px);
+    out property<int> message-top:round((reader.y + reader.content-y + reader.document-top)/1px);
     out property<ReaderGeometry> reading:{
         left:pane.x + pane.inset,width:pane.column,top:reader.y,bottom:reader.y + reader.height,
-        gap:pane.gap,padding:pane.body-pad,sender-y:sender.y + sender.height/2,
-        details-x:pane.x + sender.x + sender.details-x,subject-y:reader.y + reader.content-y + head.y,
-        files-y:reader.y + reader.content-y + attachments.y,
+        padding:pane.body-pad,sender-y:sender.y + sender.height/2,
+        details-x:pane.x + sender.x + sender.details-x,subject-y:head.y,
+        back-x:pane.x + (root.in-split ? pane.nav-x + Metrics.step : pane.inset - Metrics.pad - Metrics.step) + Metrics.tool/2,
+        files-y:attachments.y,
         tools-x:pane.x + reader-bar.x + reader-bar.start-x,tools-y:reader-bar.y + reader-bar.height/2,
         images-x:pane.x + reader-bar.x + reader-bar.image-x + Metrics.tool/2,menu-bottom:reader-bar.y - 7px
     };
@@ -82,7 +87,7 @@ export component LetterWindow inherits Window {
     private property<bool> show-message:root.ready && !root.reader-loading;
     private property<bool> show-actions:root.show-message || root.failed;
     out property <int> reader-width:round(rich.width / 1px);
-    out property <int> scroll-top:max(0,round((-reader.content-y - rich.y)/1px));
+    out property <int> scroll-top:max(0,round((-reader.content-y - reader.document-top)/1px));
     out property <int> reader-height:round(reader.height/1px);
     callback reflow();
     callback reader-resized();
@@ -277,7 +282,36 @@ export component LetterWindow inherits Window {
     private property<length> list-w:root.split ? round(max(root.lower,min(root.upper,root.list-fraction>0 ? root.content-w * root.list-fraction : root.compact ? root.content-w * 0.423 : root.content-w * 0.345))/1px) * 1px : root.content-w;
     public function resize-list(n:length){root.list-fraction=max(root.lower,min(root.upper,n))/root.content-w;}
     changed small-screen=>{if(!self.small-screen){self.drawer=false;}}
-    title:"Letter";
+    in property <bool> live-build:false;
+    // Only replace the standard bar once the Windows hit-test hook is installed.
+    in property <bool> custom-caption:false;
+    in property <bool> snap-hover;
+    // The previous Live host still handles its entire 32px strip as non-client.
+    in property <bool> integrated-caption:false;
+    out property <length> caption-height:root.integrated-caption ? Metrics.header : 32px;
+    out property <length> caption-button:root.integrated-caption ? Metrics.step : 46px;
+    out property <length> content-top:root.custom-caption && !root.integrated-caption ? root.caption-height : 0px;
+    out property <length> caption-inset:root.integrated-caption ? Metrics.pad : 0px;
+    private property <length> caption-space:root.integrated-caption ? 3 * root.caption-button + root.caption-inset + 18px : 0px;
+    // Keep centered dialogs clear of the controls only when they share the same columns.
+    pure function dialog-edge(w:length)->length {
+        return (root.width - w)/2 < root.caption-space ? Metrics.header : 0px;
+    }
+    public pure function dialog-top(w:length,h:length)->length {
+        return max(root.dialog-edge(w),(shortcuts.height - h)/2);
+    }
+    private property <bool> can-drag:root.panel=="" && root.overlay=="" && !root.drawer;
+    out property <HeaderDrag> header-drag:{
+        logo:root.can-drag ? root.side-w : 0px,
+        list-left:mailbox.x + box-name.x + box-name.width + Metrics.step + 4px,
+        list-right:root.can-drag && mailbox.visible && heading.visible ?
+            mailbox.x + heading.last-tool - (root.width>=1080px || root.small-screen ? 2 : 1) * Metrics.step : 0px,
+        reader-left:pane.x + (pane.visible ? (sender.visible ? sender.x + sender.details-x + Metrics.tool/2 : pane.inset) : 0px),
+        reader-right:!root.can-drag ? 0px : pane.visible ? (sender.visible ? sender.x + sender.stamp-x : pane.nav-x) + pane.x :
+            root.split ? root.width - root.caption-space : 0px
+    };
+    callback window-command(int);
+    title:root.live-build ? "Letter Live" : "Letter";
     preferred-width:1440px;preferred-height:900px;min-width:680px;min-height:576px;
     background:Theme.paper;default-font-family:"Letter Sans";
     in-out property<AutoScroll> auto-scroll;
@@ -303,7 +337,7 @@ export component LetterWindow inherits Window {
     public function scroll-body(dy:float){reader.content-y=max(reader.height - reader.content-height,min(0px,reader.content-y - dy * 1px));}
     forward-focus:shortcuts;
     shortcuts := FocusScope {
-        width:root.width;height:root.height;x:0;y:0;
+        width:root.width;height:root.height - self.y;x:0;y:root.content-top;
         key-pressed(event)=>{
             if(event.modifiers.control && event.text=="q"){Theme.action("quit");return accept;}
             if(event.text==Key.Escape){
@@ -350,16 +384,17 @@ export component LetterWindow inherits Window {
             return reject;
         }
     screen := Rectangle {
-      x:0;y:0;width:root.width;height:root.height - (root.notice=="" ? 0px:42px);
+      x:0;y:0;width:root.width;height:shortcuts.height - (root.notice=="" ? 0px:42px);
 
       mailbox := Rectangle {
         x:root.side-w; y:0; visible:root.showing-list;
         width:root.list-w;height:parent.height;background:Theme.middle;
+        property<length> header-width:self.width - (root.split ? 0px : root.caption-space);
         heading := Rectangle {
-            x:0;y:0;width:parent.width;height:Metrics.header;
+            x:0;y:0;width:mailbox.header-width;height:Metrics.header;
             visible:!root.selecting && root.batch-progress=="";
             property<length> title-left:root.small-screen ? Metrics.inset + Metrics.step : Metrics.inset;
-            property<length> last-tool:parent.width - Metrics.inset - Metrics.tool;
+            property<length> last-tool:self.width - (root.split || !root.integrated-caption ? Metrics.inset : Metrics.pad) - Metrics.tool;
             if root.small-screen : Tool {x:Metrics.inset - Metrics.pad;y:Metrics.tool-y;glyph:"menu";hint:"Show folders";clicked=>{root.drawer=true;}}
             if root.small-screen&&root.show-update:Rectangle{x:Metrics.inset + 15px;y:Metrics.tool-y + 4px;width:8px;height:8px;border-radius:4px;background:Theme.accent;}
             property<length> title-reserve:Metrics.inset + (root.width>=1080px || root.small-screen ? 4 : 3) * Metrics.step + 12px;
@@ -375,7 +410,7 @@ export component LetterWindow inherits Window {
             Tool {x:heading.last-tool;y:Metrics.tool-y;glyph:"refresh";hint:"Refresh mail and folders (F5)";command:"refresh";enabled:root.has-account&&!root.busy;}
         }
         if root.selecting || root.batch-progress!="" : SelectionBar {
-            x:0;y:0;width:parent.width;picks:root.picks;progress:root.batch-progress;changing:root.changing;
+            x:0;y:0;width:mailbox.header-width;picks:root.picks;progress:root.batch-progress;changing:root.changing;
         }
         search-field := Rectangle {
             x:Metrics.inset;y:Metrics.field-y;width:filter-field.x - self.x - 10px;height:Metrics.field;border-radius:8px;background:Theme.paper;
@@ -438,20 +473,32 @@ export component LetterWindow inherits Window {
                     property<length> offset:entry.heading=="" ? 0px:Metrics.section;
                     height:self.offset + (root.compact ? 46px:98px);
                     if tile-row.offset>0px : Caption {x:Metrics.inset;y:0;height:Metrics.section;width:parent.width - 2 * self.x;text:entry.heading;}
+                    // Paint the divider first. Each highlight covers both shared edges.
+                    if i + 1 < root.rows.length && root.rows[i + 1].heading=="" : Rule {
+                        x:tile.x + highlight.border-radius;width:tile.width - 2 * highlight.border-radius;
+                        y:tile.y + tile.height;
+                        opacity:0.48;
+                    }
+                    highlight := Rectangle {
+                        x:tile.x;y:tile.y - 1px;width:tile.width;height:tile.height + 2px;border-radius:8px;
+                        background:tile-row.chosen ? Theme.chosen : tile.under-pointer || root.focus-index==entry.idx ? Theme.hover:transparent;
+                    }
                     tile := Rectangle {
-                        x:9px;y:tile-row.offset;width:parent.width - 18px;height:parent.height - self.y - (root.compact ? 3px:5px);border-radius:8px;
-                        background:tile-row.chosen ? Theme.chosen : row-click.has-hover || read-click.has-hover || tools.over || root.focus-index==entry.idx ? Theme.hover:transparent;
-                        property<bool> hovered:!root.selecting && (row-click.has-hover || read-click.has-hover || tools.over);
+                        x:Metrics.inset;y:tile-row.offset;width:parent.width - 2 * self.x;height:parent.height - self.y - 1px;
+                        property<bool> under-pointer:row-click.has-hover || read-click.has-hover || tools.over;
+                        property<bool> hovered:!root.selecting && self.under-pointer;
+                        property<color> message-ink:entry.pinned ? Theme.pinned-ink : entry.unread ? Theme.unread : Theme.ink;
+                        property<color> detail-ink:entry.pinned ? Theme.pinned-dim : Theme.dim;
                         property<bool> tab-actions:!root.selecting && root.panel=="" && !root.drawer && !root.quick && root.showing-list && (entry.idx==root.action-row || (root.action-row<0 && i==0));
                         accessible-role:button;accessible-label:(entry.marked?"Selected. ":"")+entry.sender+"  ·  "+entry.subject;
                         accessible-action-default=>{row-click.activated();}
                         // The unread dot and checkbox share a gutter so selecting never moves the text.
-                        property<length> gutter:24px;
+                        property<length> gutter:30px;
                         property<length> info-width:tile.hovered ? tools.width + 14px : min(64px,stamp.preferred-width) + 23px +
                             (entry.attached?17px:0px) + (entry.pinned?17px:0px) + (entry.starred?17px:0px);
                         property<length> sender-width:root.compact ? min(274px,round(parent.width * 0.257 / 1px) * 1px) : self.width - self.info-width - self.gutter;
                         stamp := Label {x:parent.width - 79px;y:root.compact ? 0px:10px;width:64px;height:root.compact ? parent.height:24px;
-                            visible:!tile.hovered;text:entry.date;font-size:11px;color:entry.unread ? Theme.unread:Theme.dim;horizontal-alignment:right;}
+                            visible:!tile.hovered;text:entry.date;font-size:11px;color:entry.unread ? tile.message-ink : tile.detail-ink;horizontal-alignment:right;}
                         if !tile.hovered : Rectangle {
                             x:parent.width - tile.info-width + 5px;y:15px;width:53px;height:13px;
                             if entry.pinned : Icon {x:0;y:0;width:13px;glyph:"pin-fill";hue:Theme.green;}
@@ -459,7 +506,7 @@ export component LetterWindow inherits Window {
                             if entry.attached : Icon {x:(entry.pinned?17px:0px) + (entry.starred?17px:0px);y:0;width:13px;glyph:"clip";}
                         }
                         if root.selecting : Rectangle {
-                            x:(tile.gutter - self.width)/2;y:root.compact ? 14px : 15px;width:14px;height:14px;border-radius:4px;
+                            x:(tile.gutter - self.width)/2;y:15px;width:14px;height:14px;border-radius:4px;
                             background:entry.marked ? Theme.accent : transparent;
                             border-width:1px;border-color:entry.marked ? Theme.accent : Theme.faint;
                             if entry.marked: Path {
@@ -469,21 +516,21 @@ export component LetterWindow inherits Window {
                             }
                         }
                         if !root.selecting && (entry.unread || tile.hovered) : Rectangle {
-                            x:(tile.gutter - self.width)/2;y:root.compact ? 18px : 19px;width:6px;height:6px;border-radius:3px;
+                            x:(tile.gutter - self.width)/1.5;y:19px;width:6px;height:6px;border-radius:3px;
                             border-width:1px;border-color:entry.unread?Theme.unread:Theme.dim;background:entry.unread?Theme.unread:transparent;
                         }
                         who := Label {
                             x:tile.gutter;y:root.compact ? 0px:10px;height:root.compact ? parent.height:24px;width:tile.sender-width;
-                            text:entry.sender;color:entry.unread ? Theme.unread:Theme.ink;
+                            text:entry.sender;color:tile.message-ink;
                             font-family:"Letter Medium";font-size:root.compact ? 13px:14px;
                         }
                         Label {
                             x:root.compact ? who.x + who.width + 10px:tile.gutter;y:root.compact ? 2px:35px;
                             width:max(12px,parent.width - (root.compact ? tile.info-width : 14px) - self.x);
                             height:root.compact ? parent.height:25px;text:root.compact && entry.folder-title!="" ? entry.folder-title+"   ·   "+entry.subject:entry.subject;font-family:"Letter Serif";font-size:root.compact ? 17px:19px;
-                            color:entry.unread ? Theme.unread:Theme.ink;
+                            color:tile.message-ink;
                         }
-                        if !root.compact : Label {x:tile.gutter;y:59px;height:22px;width:parent.width - self.x - 16px;text:entry.folder-title=="" ? entry.preview:entry.folder-title+"   ·   "+entry.preview;font-size:13px;color:Theme.dim;}
+                        if !root.compact : Label {x:tile.gutter;y:59px;height:22px;width:parent.width - self.x - 16px;text:entry.folder-title=="" ? entry.preview:entry.folder-title+"   ·   "+entry.preview;font-size:13px;color:tile.detail-ink;}
                         row-click := RowTap {mouse-cursor:pointer;row-index:entry.idx;
                             activated=>{shortcuts.focus();Theme.action("open:\{entry.idx}");}
                             double-clicked=>{if(self.selection==""){Theme.action("expand:\{entry.idx}");}}
@@ -548,9 +595,9 @@ export component LetterWindow inherits Window {
         property<length> inset:round((self.width - self.column)/2px)*1px;
         property<length> body-pad:min(32px,max(16px,round(self.column/23px)*1px));
         property<length> gap:self.compact ? 14px : min(28px,max(18px,self.body-pad - 4px));
-        property<length> mast:self.compact ? 56px : self.column<530px ? 64px : 76px;
-        property<length> nav-y:self.mast - Metrics.tool - (self.compact ? 10px : 12px);
-        property<length> nav-x:self.inset + self.column + Metrics.pad -
+        property<length> mast:Metrics.header;
+        property<length> nav-y:Metrics.tool-y;
+        property<length> nav-x:min(self.inset + self.column + Metrics.pad,self.width - root.caption-space) -
             (root.in-split ? Metrics.step + Metrics.tool : 0px);
         property<length> foot-height:self.compact ? 68px : self.column<530px ? 76px : 88px;
         property<length> foot-top:self.height - (root.show-actions ? self.foot-height : 0px);
@@ -561,7 +608,7 @@ export component LetterWindow inherits Window {
             y:round((parent.height - self.height)/2px)*1px;
         }
         if !root.in-split : Tool {
-            x:pane.inset - Metrics.pad - Metrics.step;y:pane.nav-y;glyph:"left";hint:"Back to " + root.user+"  /  "+root.box-title+" (Esc)";
+            x:pane.inset - Metrics.pad - Metrics.step;y:pane.nav-y;glyph:"back";hint:"Back to " + root.user+"  /  "+root.box-title+" (Esc)";
             command:"back";tab-stop:true;
         }
         sender := ReaderSender {
@@ -571,10 +618,22 @@ export component LetterWindow inherits Window {
         }
         if root.in-split : Tool{x:pane.nav-x;y:pane.nav-y;glyph:root.split?"expand":"menu";icon-color:Theme.dim;tab-stop:true;
             hint:root.split?"Expand message (Enter)":"Restore reading pane (Enter or Esc)";command:"focus";}
-        if root.in-split : Tool{x:pane.nav-x + Metrics.step;y:pane.nav-y;glyph:"close";icon-color:Theme.dim;tab-stop:true;
-            hint:root.split?"Close message (Esc)":"Back to " + root.user+"  /  "+root.box-title;command:"unselect";}
+        if root.in-split : Tool{x:pane.nav-x + Metrics.step;y:pane.nav-y;glyph:"back";icon-color:Theme.dim;tab-stop:true;
+            hint:"Back to " + root.user+"  /  "+root.box-title + (root.split ? " (Esc)" : "");command:"unselect";}
         if root.show-message : Rule{x:pane.inset;y:pane.mast - 1px;width:pane.column;background:Theme.reader-rule;}
-        if root.show-actions : Rule{x:pane.inset;y:pane.foot-top;width:pane.column;background:Theme.reader-rule;}
+        head := ReaderSubject {
+            visible:root.show-message;
+            x:pane.inset;y:pane.mast + pane.gap;width:pane.column;compact:pane.compact;
+            subject:root.mail.subject;sender-notice:root.sender-notice;
+        }
+        attachments := ReaderAttachments {
+            x:pane.inset;y:head.y + head.height + Metrics.pad;width:pane.column;
+            visible:root.show-message && root.files.length>0;
+            files:root.files;file-summary:root.file-summary;
+            expanded<=>root.files-expanded;has-outlook:root.has-outlook;file-warning:root.file-warning;
+            // Reserve space for the message even when a long file list is open.
+            list-limit:34px * min(4,max(1,floor((pane.foot-top - pane.pan-height - self.y - Metrics.tool - 224px)/34px)));
+        }
         reader-bar := ReaderBar {
             visible:root.show-actions;
             x:pane.inset;y:pane.foot-top + (pane.foot-height - self.height)/2;width:pane.column;layout:root.toolbar;
@@ -602,115 +661,116 @@ export component LetterWindow inherits Window {
             // Keep the layout alive so the renderer has the final column width.
             visible:!root.reader-loading;
             mouse-drag-pan-enabled:false;
-            x:0;y:pane.mast;width:parent.width;height:pane.foot-top - self.y - pane.pan-height;
-            // Avoid a scrollbar just for the optional space after a short letter.
-            private property<length> last-edge:response.y + response.height;
+            x:0;y:head.visible ? attachments.y + (attachments.visible ? attachments.height + pane.gap - Metrics.pad : 0px) : pane.mast;
+            width:parent.width;
+            height:pane.foot-top - self.y - pane.pan-height - (root.show-message ? Metrics.pad : 0px);
+            private property<length> paper-top:attachments.visible ? 0px : pane.gap - (head.visible ? Metrics.pad : 0px);
+            private property<length> document-top:paper-top + pane.body-pad;
+            private property<length> paper-bottom:document-top + rich.height + pane.body-pad;
             content-width:self.width;
-            content-height:self.last-edge + 10px <= self.height ? self.height : self.last-edge + pane.gap;
-            head := ReaderSubject {
-                visible:root.show-message;
-                x:pane.inset;y:pane.gap;width:pane.column;compact:pane.compact;
-                subject:root.mail.subject;sender-notice:root.sender-notice;
-            }
-            attachments := ReaderAttachments {
-                x:pane.inset;y:head.visible ? head.y + head.height : 0px;width:pane.column;
-                visible:root.show-message;files:root.files;file-summary:root.file-summary;
-                expanded<=>root.files-expanded;has-outlook:root.has-outlook;file-warning:root.file-warning;
-            }
-            // Keep the frame outside the native image and the selection/URL
-            // surface. Every gesture stays in document coordinates without an
-            // extra conversion for padding, scrolling or the screen scale.
+            // The viewport already reserves the gap above the toolbar.
+            content-height:max(self.height,response.y + response.height);
+            // Round the visible part of the paper. Keep the message and its
+            // hit targets in document coordinates as the frame follows the viewport.
             frame := Rectangle {
-                x:pane.inset;y:attachments.y + (attachments.visible ? attachments.height : 0px) + pane.gap;
-                width:pane.column;height:rich.height + 2 * pane.body-pad;
+                x:pane.inset;y:max(reader.paper-top,-reader.content-y);
+                width:pane.column;height:max(0px,min(reader.paper-bottom,reader.height - reader.content-y) - self.y);
+                visible:self.height>0px;
                 background:root.raw-paper && !root.failed ? #ffffff : Theme.paper;
                 border-width:1px;border-color:Theme.reader-edge;border-radius:12px;
             }
-            rich := CopyArea {
-                clip:true;
-                has-selection:root.has-body-selection;available:body-focus.enabled;
-                copy-selection=>{root.text-gesture("copy",0,0,false);}
-                copy-all=>{root.text-gesture("copy-all",0,0,false);}
+            // Clip ink inside the paper inset while keeping the full document's position.
+            body-clip := Rectangle {
                 x:frame.x + pane.body-pad;y:frame.y + pane.body-pad;
-                width:frame.width - 2 * pane.body-pad;
-                height:root.failed ? 170px : root.document-height * 1px;
-                if !root.waiting && !root.failed && root.document-height > 0 : Image {
-                    x:0;y:root.strip-top * 1px;width:parent.width;height:root.strip-height * 1px;
-                    source:root.document;image-fit:fill;
-                }
-                for box in root.highlights:Rectangle {
-                    x:box.left*1px;y:box.top*1px;width:box.w*1px;height:box.h*1px;
-                    background:Theme.night ? #82bcff68 : #3484cf56;
-                }
-                body-focus:=FocusScope {
-                    x:0;y:0;width:0px;height:0px;
-                    enabled:root.position>0 && root.ready && !root.waiting && !root.failed;
-                    focus-changed-event(reason)=>{
-                        if(!self.has-focus && reason!=FocusReason.popup-activation && reason!=FocusReason.window-activation && root.has-body-selection){
-                            root.text-gesture("clear",0,0,false);
+                width:max(0px,frame.width - 2 * pane.body-pad);
+                height:max(0px,frame.height - 2 * pane.body-pad);
+                clip:true;
+                rich := CopyArea {
+                    clip:true;
+                    has-selection:root.has-body-selection;available:body-focus.enabled;
+                    copy-selection=>{root.text-gesture("copy",0,0,false);}
+                    copy-all=>{root.text-gesture("copy-all",0,0,false);}
+                    x:0;y:reader.document-top - body-clip.y;
+                    width:parent.width;
+                    height:root.failed ? 170px : root.document-height * 1px;
+                    if !root.waiting && !root.failed && root.document-height > 0 : Image {
+                        x:0;y:root.strip-top * 1px;width:parent.width;height:root.strip-height * 1px;
+                        source:root.document;image-fit:fill;
+                    }
+                    for box in root.highlights:Rectangle {
+                        x:box.left*1px;y:box.top*1px;width:box.w*1px;height:box.h*1px;
+                        background:Theme.night ? #82bcff68 : #3484cf56;
+                    }
+                    body-focus:=FocusScope {
+                        x:0;y:0;width:0px;height:0px;
+                        enabled:root.position>0 && root.ready && !root.waiting && !root.failed;
+                        focus-changed-event(reason)=>{
+                            if(!self.has-focus && reason!=FocusReason.popup-activation && reason!=FocusReason.window-activation && root.has-body-selection){
+                                root.text-gesture("clear",0,0,false);
+                            }
                         }
                     }
-                }
-                // A single grab surface spans links and plain text. Moving over
-                // a URL during a drag must never open the link or end the drag.
-                select-body:=TouchArea {
-                    enabled:body-focus.enabled;
-                    private property<int> link: self.has-hover ? root.link-at(self.mouse-x/1px,self.mouse-y/1px) : -1;
-                    private property<int> pressed-link:-1;
-                    private property<bool> dragging;
-                    out property<bool> selecting:self.pressed && self.dragging;
-                    property<length> edge-y;
-                    property<length> edge-x;
-                    mouse-cursor:self.link>=0 && !self.selecting ? pointer : text;
-                    pointer-event(e)=>{
-                        if(e.kind==PointerEventKind.down && e.button==PointerEventButton.left){
-                            self.edge-x=self.mouse-x;
-                            self.edge-y=self.mouse-y + rich.y + reader.content-y;
-                            body-focus.focus();
-                            self.pressed-link=e.modifiers.shift ? -1 : self.link;
-                            self.dragging=false;
-                            root.text-gesture("start",self.mouse-x/1px,self.mouse-y/1px,e.modifiers.shift);
+                    // A single grab surface spans links and plain text. Moving over
+                    // a URL during a drag must never open the link or end the drag.
+                    select-body:=TouchArea {
+                        enabled:body-focus.enabled;
+                        private property<int> link: self.has-hover ? root.link-at(self.mouse-x/1px,self.mouse-y/1px) : -1;
+                        private property<int> pressed-link:-1;
+                        private property<bool> dragging;
+                        out property<bool> selecting:self.pressed && self.dragging;
+                        property<length> edge-y;
+                        property<length> edge-x;
+                        mouse-cursor:self.link>=0 && !self.selecting ? pointer : text;
+                        pointer-event(e)=>{
+                            if(e.kind==PointerEventKind.down && e.button==PointerEventButton.left){
+                                self.edge-x=self.mouse-x;
+                                self.edge-y=self.mouse-y + reader.document-top + reader.content-y;
+                                body-focus.focus();
+                                self.pressed-link=e.modifiers.shift ? -1 : self.link;
+                                self.dragging=false;
+                                root.text-gesture("start",self.mouse-x/1px,self.mouse-y/1px,e.modifiers.shift);
+                            }
+                            if(e.kind==PointerEventKind.cancel){self.dragging=false;self.pressed-link=-1;}
                         }
-                        if(e.kind==PointerEventKind.cancel){self.dragging=false;self.pressed-link=-1;}
-                    }
-                    moved=>{
-                        if(self.pressed && (self.dragging || abs(self.mouse-x - self.pressed-x)>3px || abs(self.mouse-y - self.pressed-y)>3px)){
-                            self.dragging=true;
-                            self.edge-x=self.mouse-x;
-                            self.edge-y=self.mouse-y + rich.y + reader.content-y;
-                            root.text-gesture("drag",self.mouse-x/1px,self.mouse-y/1px,false);
+                        moved=>{
+                            if(self.pressed && (self.dragging || abs(self.mouse-x - self.pressed-x)>3px || abs(self.mouse-y - self.pressed-y)>3px)){
+                                self.dragging=true;
+                                self.edge-x=self.mouse-x;
+                                self.edge-y=self.mouse-y + reader.document-top + reader.content-y;
+                                root.text-gesture("drag",self.mouse-x/1px,self.mouse-y/1px,false);
+                            }
+                        }
+                        clicked=>{
+                            if(!self.dragging && self.pressed-link>=0 && self.link==self.pressed-link){
+                                Theme.action("link:\{self.link}");
+                            }
+                        }
+                        double-clicked=>{
+                            if(!self.dragging && self.link<0){root.text-gesture("word",self.mouse-x/1px,self.mouse-y/1px,false);}
                         }
                     }
-                    clicked=>{
-                        if(!self.dragging && self.pressed-link>=0 && self.link==self.pressed-link){
-                            Theme.action("link:\{self.link}");
+                    Timer {
+                        running:select-body.selecting && (select-body.edge-y<pane.body-pad + 16px || select-body.edge-y>reader.height - pane.body-pad - 16px);
+                        interval:32ms;
+                        triggered=>{
+                            root.scroll-body(select-body.edge-y<pane.body-pad + 16px ? -16 : 16);
+                            root.text-gesture("drag",select-body.edge-x/1px,(select-body.edge-y - reader.document-top - reader.content-y)/1px,false);
                         }
                     }
-                    double-clicked=>{
-                        if(!self.dragging && self.link<0){root.text-gesture("word",self.mouse-x/1px,self.mouse-y/1px,false);}
+                    for link in root.links : Rectangle {
+                        x:link.left * 1px;y:link.top * 1px;width:link.w * 1px;height:link.h * 1px;
+                        Tooltip { text:Theme.tip(root.link-hints[link.id]); }
                     }
-                }
-                Timer {
-                    running:select-body.selecting && (select-body.edge-y<16px || select-body.edge-y>reader.height - 16px);
-                    interval:32ms;
-                    triggered=>{
-                        root.scroll-body(select-body.edge-y<16px ? -16 : 16);
-                        root.text-gesture("drag",select-body.edge-x/1px,(select-body.edge-y - rich.y - reader.content-y)/1px,false);
+                    if root.failed : Selectable {y:0;height:55px;width:parent.width;lines:0;ink:Theme.dim;text:"Unable to display this email.";}
+                    if root.failed : Button {y:62px;x:0;text:"Try again";command:"retry";hint:"Try displaying this message again";}
+                    if root.failed && root.ready : Button {
+                        y:62px;x:112px;text:"Read as text";hint:"Open the plain-text version of this email";
+                        command:root.has-html && root.display-mode!="simple" ? "simple" : "copy-body";
                     }
-                }
-                for link in root.links : Rectangle {
-                    x:link.left * 1px;y:link.top * 1px;width:link.w * 1px;height:link.h * 1px;
-                    Tooltip { text:Theme.tip(root.link-hints[link.id]); }
-                }
-                if root.failed : Selectable {y:0;height:55px;width:parent.width;lines:0;ink:Theme.dim;text:"Unable to display this email.";}
-                if root.failed : Button {y:62px;x:0;text:"Try again";command:"retry";hint:"Try displaying this message again";}
-                if root.failed && root.ready : Button {
-                    y:62px;x:112px;text:"Read as text";hint:"Open the plain-text version of this email";
-                    command:root.has-html && root.display-mode!="simple" ? "simple" : "copy-body";
                 }
             }
             note := Selectable {
-                visible:root.show-message && root.image-note!="";x:frame.x;y:frame.y + frame.height;
+                visible:root.show-message && root.image-note!="";x:frame.x;y:reader.paper-bottom;
                 height:self.visible ? self.preferred-height + 16px : 0px;width:frame.width;
                 lines:0;font-size:12px;ink:Theme.dim;text:root.image-note;
             }
@@ -805,14 +865,14 @@ export component LetterWindow inherits Window {
                     Button{x:13px;y:0;height:36px;text:"Pin a folder";command:"favorites";hint:"Choose a folder to add to Favorites";quiet:true;}
                 }
                 for f in root.favorites: Rectangle{height:54px;
-                    FolderRow{x:11px;y:0;width:parent.width - 22px;entry:f;}
+                    FolderRow{x:Metrics.inset;y:0;width:parent.width - 2 * self.x;entry:f;}
                 }
                 Rectangle {height:46px;
                     Caption{x:Metrics.inset;y:11px;width:parent.width - 73px;height:Metrics.tool;text:"ACCOUNTS";}
                     Tool{x:parent.width - 11px - Metrics.tool;y:11px;glyph:"plus";command:"add";hint:"Add Microsoft account";}
                 }
                 for item in root.sidebar-items: Rectangle{height:38px;
-                    FolderRow{x:11px;y:0;width:parent.width - 22px;entry:item;}
+                    FolderRow{x:Metrics.inset;y:0;width:parent.width - 2 * self.x;entry:item;}
                 }
                 if !root.has-account: Rectangle{height:42px;Button{x:14px;y:2px;text:"Connect account";command:"add";hint:"Connect another Microsoft account";}}
             }
@@ -842,7 +902,7 @@ export component LetterWindow inherits Window {
         Rectangle{x:parent.width - 1px;y:0;width:1px;height:parent.height;background:Theme.line;}
     }
     if root.notice!="" : Rectangle {
-        x:0;y:root.height - 42px;width:parent.width;height:42px;background:Theme.tint;
+        x:0;y:shortcuts.height - 42px;width:parent.width;height:42px;background:Theme.tint;
         Selectable{x:20px;y:0;width:parent.width - (root.view-folder ? 185px:root.can-undo?157px:72px);height:parent.height;text:root.notice;font-size:13px;lines:0;}
         if root.view-folder:Button{x:parent.width - 155px;y:4px;height:34px;width:110px;text:"View folder";command:"view-folder";hint:"Open the destination folder";quiet:true;}
         if root.can-undo:Button{x:parent.width - 134px;y:4px;height:34px;width:85px;text:"Undo";command:"undo";enabled:!root.changing;quiet:true;hint:"Undo move (Ctrl+Z)";}
@@ -854,6 +914,7 @@ export component LetterWindow inherits Window {
         TouchArea {clicked=>{if !root.editor {Theme.action("cancel");}}}
     }
     if root.panel=="move-to" : Rectangle {
+        y:root.dialog-top(self.width,self.height);
         width:448px;height:min(586px,parent.height - 80px);border-radius:14px;background:Theme.paper;
         TouchArea {}
         Label {x:24px;y:18px;width:parent.width - 90px;height:42px;font-family:"Letter Serif";font-size:27px;text:root.selecting ? "Move " + root.picks.count + (root.picks.count==1?" message":" messages") : "Move to folder";}
@@ -875,7 +936,7 @@ export component LetterWindow inherits Window {
         Tool {x:parent.width - 52px;y:19px;glyph:"close";hint:"Close (Esc)";command:"cancel";}
         menu-list := Flickable {
             mouse-drag-pan-enabled:false;
-            x:16px;y:73px;width:parent.width - 32px;height:min(root.accounts.length * 66px,root.height - 330px);
+            x:16px;y:73px;width:parent.width - 32px;height:min(root.accounts.length * 66px,shortcuts.height - 330px);
             content-width:self.width;content-height:root.accounts.length * 66px;
             for a[i] in root.accounts : Rectangle {
                 x:0;y:i * 66px;width:menu-list.width;height:62px;background:a.selected ? Theme.tint : select-hit.has-hover ? Theme.hover : transparent;border-radius:9px;
@@ -908,11 +969,12 @@ export component LetterWindow inherits Window {
     }
     if root.panel=="image-menu" : ImageMenu {
         x:min(root.width - self.width - 14px,max(pane.x + 12px,root.reading.images-x + Metrics.tool/2 - self.width));
-        y:max(12px,root.reading.menu-bottom - self.height);
+        y:max(root.caption-height,root.reading.menu-bottom - self.height);
         status:root.image-status;route:root.image-route;sender:root.image-sender;busy:root.opening;
         caution:root.caution;off:root.images-off;missing:!root.images-pending && (root.images-missing || root.image-alert!="");
     }
     if root.panel=="privacy" : ImagePrivacy {
+        y:root.dialog-top(self.width,self.height);
         demo:root.demo;enabled:root.private-pictures;tunnel:root.tunnel;
         selected:root.ready;summary:root.privacy-summary;caution:root.caution;
         available:root.ready && root.can-load-direct;missing:!root.images-pending && (root.images-missing || root.image-alert!="");
@@ -948,6 +1010,7 @@ export component LetterWindow inherits Window {
         MenuItem{x:7px;y:197px;width:202px;glyph:"search";text:"Search options…";command:"search-options";hint:"Search options (Ctrl+Shift+F)";}
     }
     if root.panel=="search-options" : PopupCard {
+        y:root.dialog-top(self.width,self.height);
         width:484px;height:477px;border-radius:14px;
         Label{x:25px;y:16px;width:parent.width - 85px;height:40px;font-family:"Letter Serif";font-size:27px;text:"Search mail";}
         Tool{x:parent.width - 52px;y:17px;glyph:"close";hint:"Cancel (Esc)";command:"cancel";}
@@ -970,7 +1033,8 @@ export component LetterWindow inherits Window {
         Button{x:357px;y:416px;width:102px;text:"Search";primary:true;command:"apply-search";hint:"Search using these criteria";enabled:!root.changing;}
     }
     if root.panel=="search-accounts" : PopupCard {
-        width:388px;height:min(root.height - 64px,119px + 40px * root.search-results.length);border-radius:14px;
+        y:root.dialog-top(self.width,self.height);
+        width:388px;height:min(shortcuts.height - 64px,119px + 40px * root.search-results.length);border-radius:14px;
         Label{x:23px;y:14px;width:300px;height:40px;font-family:"Letter Serif";font-size:25px;text:"Results by account";}
         Tool{x:parent.width - 52px;y:17px;glyph:"close";hint:"Close (Esc)";command:"cancel";}
         Selectable{x:23px;y:54px;width:340px;height:39px;lines:0;font-size:12px;ink:Theme.dim;text:"Counts show loaded results before quick filters. A + means more may be available.";}
@@ -981,9 +1045,10 @@ export component LetterWindow inherits Window {
     }
     if root.panel=="more-actions" : ReaderMenu {
         x:root.reading.left + root.reading.width + Metrics.pad - self.width;y:root.reading.menu-bottom - self.height;
-        actions:root.toolbar.menu;available:root.reading.menu-bottom - 12px;
+        actions:root.toolbar.menu;available:root.reading.menu-bottom - root.caption-height;
     }
     if root.panel=="toolbar" || root.panel=="appearance-toolbar" : ToolbarPicker {
+        y:root.dialog-top(self.width,self.height);
         choices:root.toolbar.choices;
     }
     if root.panel=="connect" : PopupCard {
@@ -997,7 +1062,8 @@ export component LetterWindow inherits Window {
         Button{x:parent.width - self.width - 25px;y:parent.height - 62px;text:"Sign in with Microsoft";command:"sign-in";hint:"Continue to Microsoft sign-in";primary:true;enabled:!root.signing;}
     }
     if root.settings-visible : Settings {
-        width:min(810px,root.width - 38px);height:min(644px,root.height - 32px);
+        y:root.dialog-top(self.width,self.height);
+        width:min(810px,root.width - 38px);height:min(644px,shortcuts.height - max(32px,root.dialog-edge(self.width) + 16px));
         tab:root.panel;caption:root.account-caption;accounts:root.accounts;account-index:root.manage-index;
         image-senders:root.image-senders;
         sync-enabled:root.sync-enabled;sync-working:root.sync-working;
@@ -1011,7 +1077,8 @@ export component LetterWindow inherits Window {
         ready:root.ready-update;update-text:root.update-text;demo:root.demo;error:root.error;
     }
     if root.panel=="drafts" : PopupCard{
-        width:min(602px,root.width - 62px);height:min(root.height - 80px, max(214px,118px + root.draft-items.length*63px));border-radius:14px;
+        y:root.dialog-top(self.width,self.height);
+        width:min(602px,root.width - 62px);height:min(shortcuts.height - 80px, max(214px,118px + root.draft-items.length*63px));border-radius:14px;
         Label{x:25px;y:15px;width:parent.width - 84px;height:44px;text:"Local drafts";font-size:26px;font-family:"Letter Serif";}
         Tool{x:parent.width - 52px;y:19px;glyph:"close";hint:"Close (Esc)";command:"cancel";}
         drafts-list:=Flickable{x:14px;y:69px;width:parent.width - 28px;height:parent.height - 88px;content-width:self.width;content-height:max(self.height,root.draft-items.length * 63px);
@@ -1026,7 +1093,8 @@ export component LetterWindow inherits Window {
         ScrollRail{x:parent.width - 12px;y:drafts-list.y;height:drafts-list.height;extent:drafts-list.content-height;offset<=>drafts-list.content-y;}
     }
     if root.panel=="copy" : PopupCard{
-        width:min(710px,root.width - 76px);height:min(630px,root.height - 86px);
+        y:root.dialog-top(self.width,self.height);
+        width:min(710px,root.width - 76px);height:min(630px,shortcuts.height - 86px);
         Label{x:22px;y:18px;width:parent.width - 85px;height:40px;font-family:"Letter Serif";font-size:25px;text:"Message text";}
         Tool{x:parent.width - 53px;y:18px;glyph:"close";hint:"Close (Esc)";command:"cancel";}
         text-scroll:=Flickable{mouse-drag-pan-enabled:false;x:22px;y:72px;width:parent.width - 44px;height:parent.height - 149px;content-width:self.width;content-height:max(self.height,body-text.preferred-height);
@@ -1041,7 +1109,8 @@ export component LetterWindow inherits Window {
 
     writer := Rectangle {
         visible:root.editor;
-        width:min(752px,parent.width - 34px);height:min(720px,parent.height - 34px);border-radius:14px;
+        y:root.dialog-top(self.width,self.height);
+        width:min(752px,parent.width - 34px);height:min(720px,parent.height - max(34px,root.dialog-edge(self.width) + 17px));border-radius:14px;
         background:Theme.paper;
         TouchArea {}
         Label {x:28px;y:17px;height:42px;width:parent.width - 95px;font-family:"Letter Serif";font-size:27px;
@@ -1142,5 +1211,12 @@ export component LetterWindow inherits Window {
         Button{x:23px;y:123px;text:root.confirm-mode=="draft"?"Keep writing":"Cancel";quiet:true;command:"cancel-overlay";hint:self.text + " (Esc)";}
         Button{x:parent.width - 158px;y:123px;width:134px;text:root.confirm-mode=="subject"?"Send anyway":root.confirm-mode=="signature"?"Delete":"Discard";command:"confirm";hint:root.confirm-mode=="subject"?"Send without a subject":root.confirm-mode=="signature"?"Delete this signature":"Discard this local draft";primary:true;}
     }
+    }
+    if root.custom-caption : CaptionControls {
+        x:root.width - self.width;y:0;height:root.caption-height;
+        button-width:root.caption-button;inset:root.caption-inset;
+        zoomed:root.maximized;snap-hover:root.snap-hover;
+        show-divider:root.integrated-caption && (!root.split || root.position>0);
+        command(i)=>{root.window-command(i);}
     }
 }

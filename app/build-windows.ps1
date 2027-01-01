@@ -4,15 +4,28 @@ param(
     [switch]$Fixtures,
     [switch]$WithImageWorker,
     [switch]$Offline,
-    [switch]$StageOnly
+    [switch]$StageOnly,
+    [switch]$Fast,
+    [switch]$Preview,
+    [switch]$Live
 )
 $ErrorActionPreference='Stop'
 $here=$PSScriptRoot
 $src=[IO.Path]::GetFullPath("$here\..")
 $repo=$src
 $sdk="$repo\.tools\rust-letter"
+if($Live -and ($Preview -or $Fixtures -or $StageOnly)){
+    throw 'Letter Live uses real accounts. Build sample mail separately with -Preview.'
+}
+if($Live){$Fast=$true}
+$entry=if($Live){'Letter Live.exe'}else{'Letter.exe'}
+if($Preview){
+    $Fixtures=$true
+    $Fast=$true
+}
 if(!$OutputDirectory){
     $OutputDirectory=if($Fixtures){"$repo\artifacts\windows\qa"}else{"$repo\artifacts\windows\app"}
+    if($Live){$OutputDirectory+='-live'}elseif($Preview){$OutputDirectory+='-preview'}elseif($Fast){$OutputDirectory+='-fast'}
 }
 $out=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath "$sdk\rust\bin\cargo.exe"){
@@ -45,8 +58,11 @@ if(!$hostVersion){throw '.NET 10 x64 SDK is required.'}
 $env:DOTNET_NATIVE_HEADERS="$($hostVersion.FullName)\runtimes\win-x64\native"
 $target=if($env:CARGO_TARGET_DIR){$env:CARGO_TARGET_DIR}else{"$here\target"}
 if((Test-Path -LiteralPath $out) -and (Get-ChildItem -LiteralPath $out -Force | Select-Object -First 1) -and
-   (!(Test-Path -LiteralPath "$out\mail\Letter.Mail.dll") -or !(Test-Path -LiteralPath "$out\Letter.exe"))){
+   (!(Test-Path -LiteralPath "$out\mail\Letter.Mail.dll") -or !(Test-Path -LiteralPath "$out\$entry"))){
     throw 'Use an empty output folder or a Letter build directory.'
+}
+if(($Live -and (Test-Path -LiteralPath "$out\Letter.exe")) -or (!$Live -and (Test-Path -LiteralPath "$out\Letter Live.exe"))){
+    throw 'Keep Letter Live in its own output folder.'
 }
 if($Fixtures -and (Test-Path -LiteralPath "$out\mail\Letter.Mail.runtimeconfig.json") -and !(Test-Path -LiteralPath "$out\mail\Letter.Tests.dll")){throw 'Use a separate directory for test builds.'}
 if(!$Fixtures -and (Test-Path -LiteralPath "$out\mail\Letter.Tests.dll")){throw 'Use a separate directory for production builds.'}
@@ -54,16 +70,41 @@ $project=if($Fixtures){"$here\tests\Letter.Tests.csproj"}else{"$here\mail\Letter
 Push-Location -LiteralPath $here
 try{
     if($StageOnly -and !$Fixtures){throw 'StageOnly is only for simulated test packages.'}
+    if($StageOnly -and $Fast){throw 'Fast requires a native build. Omit StageOnly.'}
     if(!$StageOnly){
         if(!$Offline){
             & $dotnet restore $project --locked-mode
             if($LASTEXITCODE){throw 'Restore failed.'}
         }
         $flags=@('build','--release','--locked')
+        if($Fast){
+            # Reuse optimized dependencies. Only the two local packages change.
+            foreach($package in 'letter','letter-ui'){
+                $profile="profile.release.package.$package"
+                $flags+=@('--config',"$profile.opt-level=0",
+                          '--config',"$profile.incremental=true",
+                          '--config',"$profile.codegen-units=128")
+            }
+        }
         if($Offline){$flags+='--offline'}
-        if($Fixtures){$flags+=@('--features','qa')}
-        & cargo.exe @flags
-        if($LASTEXITCODE){throw 'Native build failed.'}
+        if($Live){$flags+=@('--features','live')}
+        elseif($Preview){$flags+=@('--features','preview')}
+        elseif($Fixtures){$flags+=@('--features','qa')}
+        $originalFlags=$env:CARGO_ENCODED_RUSTFLAGS
+        $originalPreview=$env:SLINT_LIVE_PREVIEW
+        try{
+            $env:SLINT_LIVE_PREVIEW=if($Preview -or $Live){'1'}else{$null}
+            # Match the release path mapping in the local SDK cache. Changing
+            # rustflags between builds invalidates the entire dependency tree.
+            if(!$originalFlags -and !$env:RUSTFLAGS -and $env:CARGO_HOME -eq "$sdk\cargo-cache"){
+                $env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$repo=letter"+[char]31+"--remap-path-prefix=$env:USERPROFILE=builder"
+            }
+            & cargo.exe @flags
+            if($LASTEXITCODE){throw 'Native build failed.'}
+        }finally{
+            $env:CARGO_ENCODED_RUSTFLAGS=$originalFlags
+            $env:SLINT_LIVE_PREVIEW=$originalPreview
+        }
     }
     foreach($folder in 'mail','assets','platforms','imageformats','notices'){
         [void](New-Item -ItemType Directory -Force -Path "$out\$folder")
@@ -71,7 +112,7 @@ try{
     $publish=@('publish',$project,'--no-restore','-c','Release','--no-self-contained','-o',"$out\mail",'-v:q')
     & $dotnet @publish
     if($LASTEXITCODE){throw 'Publish failed.'}
-    Copy-Item -LiteralPath "$target\release\letter.exe" -Destination "$out\Letter.exe" -Force
+    Copy-Item -LiteralPath "$target\release\letter.exe" -Destination "$out\$entry" -Force
     Copy-Item -LiteralPath "$env:DOTNET_NATIVE_HEADERS\nethost.dll","$qtbin\Qt6Gui.dll","$qtbin\Qt6Core.dll" -Destination $out -Force
     Copy-Item -LiteralPath "$plugins\platforms\qwindows.dll" -Destination "$out\platforms" -Force
     Copy-Item -LiteralPath "$plugins\imageformats\qgif.dll","$plugins\imageformats\qjpeg.dll" -Destination "$out\imageformats" -Force

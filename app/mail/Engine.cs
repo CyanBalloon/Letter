@@ -25,6 +25,9 @@ internal sealed record Loaded(string Account, LetterBody Body, Dictionary<string
 
 internal sealed partial class MailEngine
 {
+    // The live build shares mailbox data, but only the installed app owns update state.
+    static readonly bool LiveBuild = string.Equals(Path.GetFileName(Environment.ProcessPath),
+        "Letter Live.exe", StringComparison.OrdinalIgnoreCase);
     readonly HttpClient http;
     readonly IAccounts auth;
     readonly Vault vault;
@@ -96,7 +99,7 @@ internal sealed partial class MailEngine
         {
             preferred,
             demo = Demo,
-            updated = samples && auth is MicrosoftAccounts ? UpdateInstaller.Result(AppUpdates.Cache, AppUpdates.Current) : "",
+            updated = !LiveBuild && samples && auth is MicrosoftAccounts ? UpdateInstaller.Result(AppUpdates.Cache, AppUpdates.Current) : "",
             settings.Dark,
             settings.Compact,
             options = settings.Options,
@@ -378,6 +381,10 @@ internal sealed partial class MailEngine
             case "stageUpdate":
             case "installUpdate":
                 {
+                    if (LiveBuild)
+                    {
+                        ok(r.Op, new UpdateInfo("Letter Live uses your local source files. Rebuild it to update the app.")); return;
+                    }
                     if (auth is not MicrosoftAccounts || Demo && r.Key == "startup")
                     {
                         ok(r.Op, new UpdateInfo("Automatic checks are off for sample and test mail.")); return;

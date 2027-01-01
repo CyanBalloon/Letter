@@ -61,6 +61,25 @@ python -B .\tests\gui.py "$base\qa" "$base\wide-composer" 1928 900 1 --format
 
 After dependency restore, add `-Offline` to reuse the locked caches. The output folders default to `artifacts\windows\qa` and `artifacts\windows\app`. The normal production build omits the QA feature, screenshot driver, test assemblies, fake identities and fixture pictures. A release needs all production files beside the executable, including fonts, plugins, managed libraries and notices.
 
+For everyday development, run these from `app` as needed.
+
+```powershell
+.\build-windows.ps1 -Fast -Offline
+.\build-windows.ps1 -Fast -Offline -Fixtures
+```
+
+These write to `artifacts\windows\app-fast` and `artifacts\windows\qa-fast`. Run the builds in sequence because they share Cargo’s target directory. The first build warms the incremental cache. Rust changes reuse the generated `letter-ui` library, and layout edits reuse the native Qt objects. Both variants share the UI library. The two local Rust packages skip optimization in fast mode, so omit `-Fast` for release packages and runtime benchmarks.
+
+For layout-only work, `.\build-windows.ps1 -Preview` enables Slint live reload and the fixture backend. Allow dependency restore on the first preview build. Leave `..\artifacts\windows\qa-preview\Letter.exe` running to see edits on save. For isolated checks, rerun the GUI test against the same preview executable after each edit.
+
+```powershell
+python -B .\tests\gui.py "$base\qa-preview" "$base\preview-pane" 680 576 1 --reading-pane
+```
+
+Preview depends on the source checkout and rejects the read-only mailbox probe. Rebuild after changing the public UI interface or native code. Use the compiled fixture build for final checks because the preview interprets the layout at runtime.
+
+For real accounts, `.\build-windows.ps1 -Live` uses the same live UI bindings with the production mail host. It writes `artifacts\windows\app-live\Letter Live.exe`. Keep this build separate from the installed app and any release package. Both real-account apps share the profile lock. Only the production installation handles signed updates. See [Letter Live](../WINDOWS.md#letter-live-with-connected-accounts) for switching and rebuilding.
+
 The managed and native layout tests run without desktop interaction, account access or remote pictures. The Rust test uses the Qt SDK's offscreen platform plugin and creates one Qt application on the test thread. Set `QT_PLUGIN_PATH` for the test process only when using a nonstandard Qt SDK location.
 
 - `tests/LayoutChecks.cs` exercises the HTML-to-scene conversion, including visible fixed-size icons inside zero-sized wrappers and a CSS avatar that reuses an existing image slot. CSS alone cannot add a network destination. The tests also cover hidden or clipped elements and tracking pixels.

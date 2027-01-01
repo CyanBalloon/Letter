@@ -23,7 +23,8 @@ impl Gesture {
         use WindowEvent::*;
         match event {
             CursorMoved { position, .. } => {
-                let p = position.to_logical::<f32>(ui.window().scale_factor().into());
+                let mut p = position.to_logical::<f32>(ui.window().scale_factor().into());
+                p.y -= ui.get_content_top();
                 self.pointer = Some(p);
                 let mut scroll = ui.get_auto_scroll();
                 if scroll.active {

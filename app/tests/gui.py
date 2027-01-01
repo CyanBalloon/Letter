@@ -1,7 +1,36 @@
 """Run the native fixture application on an isolated Windows desktop."""
-import argparse, os, sys, time
+import argparse, os, re, sys, time
 from pathlib import Path
-from windows_gui import Desktop, App, window, click, post, check
+from windows_gui import Desktop, App, window, click, post, check, win, user, c, w
+
+def check_caption(hwnd, width, caption, scale):
+    # Query the actual frame on the fixture desktop without moving the pointer.
+    to_screen=win(user,"ClientToScreen",w.BOOL,w.HWND,c.POINTER(w.POINT))
+    send=win(user,"SendMessageW",w.LPARAM,w.HWND,w.UINT,w.WPARAM,w.LPARAM)
+    def hit(x,y):
+        p=w.POINT(round(x*scale),round(y*scale))
+        check(to_screen(hwnd,c.byref(p)))
+        return send(hwnd,0x84,0,(p.x&65535)|((p.y&65535)<<16))  # WM_NCHITTEST
+    assert hit(width/2,2)==12                       # HTTOP
+    assert hit(60 if width>=940 else width/2,caption/2)==2  # HTCAPTION
+    assert hit(width-160,caption/2)==1 or width>=1080  # Refresh in list mode
+    assert hit(width/2,caption+2)==1                # HTCLIENT
+    assert hit(width-62,caption/2)==9               # HTMAXBUTTON for Snap
+    assert all(hit(width-x,caption/2)==1 for x in (26,98))  # Slint controls
+
+def unexpected_output(log):
+    # The Slint interpreter prints informational diagnostics and source excerpts.
+    # Preserve warnings, errors, reloads during a test, and other app output.
+    in_info = False
+    for line in log:
+        if line.startswith(("info: No edition is set,", "info: Property '")):
+            in_info = True
+            continue
+        if in_info and re.match(r"^\s*(?:\d*\s*\||--> .+\.slint:\d+:\d+$)", line):
+            continue
+        in_info = False
+        if not line.startswith("Step "):
+            yield line
 
 def test(executable, output, width, height, scale):
     assert (executable.parent / "mail" / "Letter.Tests.dll").is_file()
@@ -17,7 +46,11 @@ def test(executable, output, width, height, scale):
         menu_started=None
         while not app.exited(45):
             if not clicked and (output/"click").is_file():
-                h=window(desk,app,round(width*scale),round(height*scale))
+                caption=float((output/"click").read_text())
+                assert caption>0, "Letter's custom title bar did not initialize"
+                # Winit rounds half pixels up for positive dimensions.
+                h=window(desk,app,int(width*scale+0.5),int(height*scale+0.5))
+                check_caption(h,width,caption,scale)
                 click(h,round(336*scale),round(173*scale))
                 clicked=True
             if clicked and (output/"wheel").is_file():
@@ -62,7 +95,7 @@ def test(executable, output, width, height, scale):
     log=(output/"run.log").read_text(errors="replace").strip().splitlines()
     print(f"{width}x{height} @ {scale}, app exit {code:#x}")
     print("\n".join(log[-3:]))
-    warnings=[line for line in log if not line.startswith("Step ")]
+    warnings=list(unexpected_output(log))
     if warnings: print("\n".join(warnings[:10]))
     if code or not (output / "passed").exists() or not clicked or warnings:
         raise SystemExit(1)

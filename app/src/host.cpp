@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <windowsx.h>
 #include <shlobj.h>
 #include <string>
 #include <nethost.h>
@@ -84,11 +85,95 @@ BOOL CALLBACK findInstance(HWND h,LPARAM result){
 }
 BOOL CALLBACK windowSearch(HWND h,LPARAM result){
     wchar_t title[80]{};
-    if(!GetWindow(h,GW_OWNER)&&GetWindowTextW(h,title,80)>0&&wcscmp(title,L"Letter")==0){
+    if(!GetWindow(h,GW_OWNER)&&GetWindowTextW(h,title,80)>0&&
+       (wcscmp(title,L"Letter")==0||wcscmp(title,L"Letter Live")==0)){
         *reinterpret_cast<HWND*>(result)=h;
         return FALSE;
     }
     return TRUE;
+}
+// Keep WS_CAPTION and WS_THICKFRAME so Windows owns dragging, resizing,
+// the system menu, keyboard shortcuts and Snap. Slint paints the caption.
+struct Caption {
+    HWND window{};
+    int height{},button{},inset{},top{},logo{},listLeft{},listRight{},readerLeft{},readerRight{};
+    bool hover{};
+    void (__cdecl *changed)(bool){};
+} caption;
+constexpr UINT_PTR captionId=0x4c43;
+POINT clientPoint(HWND h,LPARAM detail){
+    POINT p{GET_X_LPARAM(detail),GET_Y_LPARAM(detail)};
+    ScreenToClient(h,&p);
+    return p;
+}
+void snapHover(HWND h,bool active){
+    if(active==caption.hover)return;
+    if(active){
+        TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE|TME_NONCLIENT,h,0};
+        TrackMouseEvent(&track);
+    }
+    caption.hover=active;
+    caption.changed(active);
+}
+LRESULT CALLBACK captionProcedure(HWND h,UINT msg,WPARAM param,LPARAM detail,UINT_PTR id,DWORD_PTR){
+    switch(msg){
+    case WM_NCCALCSIZE:{
+        // The first RECT has the same layout for both forms of WM_NCCALCSIZE.
+        auto& r=*reinterpret_cast<RECT*>(detail);
+        RECT outer=r;
+        DefSubclassProc(h,msg,param,detail);
+        // At maximum size Windows places the resize borders outside the monitor.
+        r.top=outer.top+(IsZoomed(h)?r.left-outer.left:1);
+        return 0;
+    }
+    case WM_NCHITTEST:{
+        auto p=clientPoint(h,detail);
+        RECT r{};GetClientRect(h,&r);
+        if(!PtInRect(&r,p))break;
+        if(p.y>=caption.height)return HTCLIENT;
+        if(!IsZoomed(h)){
+            auto dpi=GetDpiForWindow(h);
+            int edge=GetSystemMetricsForDpi(SM_CYSIZEFRAME,dpi)+GetSystemMetricsForDpi(SM_CXPADDEDBORDER,dpi);
+            if(p.y<edge-1){
+                if(p.x<edge)return HTTOPLEFT;
+                if(p.x>=r.right-edge)return HTTOPRIGHT;
+                return HTTOP;
+            }
+        }
+        int right=r.right-p.x-caption.inset;
+        if(right<=3*caption.button){
+            if(right>caption.button&&right<=2*caption.button)return HTMAXBUTTON;
+            return HTCLIENT;
+        }
+        // Only empty header space is draggable. In particular, never take
+        // the sender, toolbar, folder name or timestamp away from Slint.
+        if(p.y<caption.top||p.x<caption.logo||
+           (p.x>=caption.listLeft&&p.x<caption.listRight)||
+           (p.x>=caption.readerLeft&&p.x<caption.readerRight))return HTCAPTION;
+        return HTCLIENT;
+    }
+    case WM_NCMOUSEMOVE:
+        snapHover(h,param==HTMAXBUTTON);
+        break;
+    case WM_NCMOUSELEAVE:case WM_MOUSEMOVE:case WM_CANCELMODE:
+        snapHover(h,false);
+        break;
+    case WM_NCLBUTTONDOWN:case WM_NCLBUTTONDBLCLK:
+        if(param==HTMAXBUTTON){
+            // Route the press through winit's pointer capture. Releasing outside
+            // the button cancels the action just like the other two controls.
+            auto p=clientPoint(h,detail);
+            auto at=MAKELPARAM(p.x,p.y);
+            SendMessageW(h,WM_MOUSEMOVE,0,at);
+            return SendMessageW(h,WM_LBUTTONDOWN,MK_LBUTTON,at);
+        }
+        break;
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(h,captionProcedure,id);
+        caption={};
+        break;
+    }
+    return DefSubclassProc(h,msg,param,detail);
 }
 bool setIcon(DWORD operation){
     if(testing)return true;
@@ -99,7 +184,7 @@ bool setIcon(DWORD operation){
     icon.uFlags=NIF_MESSAGE|NIF_TIP|NIF_ICON;
     icon.hIcon=trayIcon;
     icon.uCallbackMessage=trayNotification;
-    wcscpy_s(icon.szTip,L"Letter");
+    if(!GetWindowTextW(mainWindow,icon.szTip,ARRAYSIZE(icon.szTip)))wcscpy_s(icon.szTip,L"Letter");
     return Shell_NotifyIconW(operation,&icon)!=FALSE;
 }
 void restore(){
@@ -166,6 +251,35 @@ LRESULT CALLBACK trayProcedure(HWND h,UINT msg,WPARAM param,LPARAM detail,UINT_P
 }
 }
 
+extern "C" void letter_header(int height,int button,int inset,int top,int logo,
+                              int listLeft,int listRight,int readerLeft,int readerRight) noexcept {
+    caption.height=height;caption.button=button;caption.inset=inset;caption.top=top;
+    caption.logo=logo;caption.listLeft=listLeft;caption.listRight=listRight;
+    caption.readerLeft=readerLeft;caption.readerRight=readerRight;
+}
+extern "C" bool letter_caption(void (__cdecl *changed)(bool)) noexcept {
+    if(caption.window)return true;
+    HWND h=nullptr;
+    EnumThreadWindows(GetCurrentThreadId(),windowSearch,reinterpret_cast<LPARAM>(&h));
+    if(!h||!SetWindowSubclass(h,captionProcedure,captionId,0))return false;
+    caption.window=h;caption.changed=changed;
+    // Match the requested client size without a separate row of chrome.
+    RECT outer{};POINT origin{};
+    GetWindowRect(h,&outer);ClientToScreen(h,&origin);
+    int delta=1-(origin.y-outer.top);
+    UINT flags=SWP_FRAMECHANGED|SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOMOVE;
+    if(IsZoomed(h)||IsIconic(h))flags|=SWP_NOSIZE;
+    if(SetWindowPos(h,nullptr,0,0,outer.right-outer.left,outer.bottom-outer.top+delta,flags))return true;
+    RemoveWindowSubclass(h,captionProcedure,captionId);
+    caption={};
+    return false;
+}
+extern "C" void letter_window_command(int button) noexcept {
+    HWND h=caption.window;
+    if(!h||button<0||button>2)return;
+    UINT command=button==0?SC_MINIMIZE:button==2?SC_CLOSE:IsZoomed(h)?SC_RESTORE:SC_MAXIMIZE;
+    PostMessageW(h,WM_SYSCOMMAND,command,0);
+}
 extern "C" bool letter_tray(tray_callback callback,bool hidden,bool simulate) noexcept {
     if(mainWindow)return installed;
     HWND h=nullptr;

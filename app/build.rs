@@ -56,5 +56,4 @@ fn main() {
     for lib in ["Qt6Gui", "Qt6Core"] {
         println!("cargo:rustc-link-lib=dylib={lib}");
     }
-    slint_build::compile("ui/letter.slint").expect("compile the Slint mail window");
 }

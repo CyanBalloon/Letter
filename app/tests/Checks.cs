@@ -11,7 +11,8 @@ public static class TestHost
     {
         if (Environment.GetEnvironmentVariable("LETTER_READONLY_UI") == "1") return Probe.ReadOnlyUi();
         var path = Path.Combine(Path.GetDirectoryName(typeof(TestHost).Assembly.Location)!, "test-store", Guid.NewGuid().ToString("N"));
-        string paused = Path.Combine(Environment.GetEnvironmentVariable("LETTER_TEST_DIR")!, "pause-vpn");
+        // An interactive preview has no automated test output directory.
+        string paused = Path.Combine(Environment.GetEnvironmentVariable("LETTER_TEST_DIR") ?? path, "pause-vpn");
         var vpn = new MockPictures { connected = () => !File.Exists(paused) };
         var graph = new FakeGraph
         {

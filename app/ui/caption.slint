@@ -1,0 +1,50 @@
+import { Theme, Metrics } from "common.slint";
+
+component CaptionButton inherits Rectangle {
+    in property <string> name;
+    in property <bool> snap-hover;
+    in property <length> inset;
+    callback activate();
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { root.activate(); }
+    private property <bool> hot: touch.has-hover || snap-hover;
+    private property <bool> closing: name == "Close";
+    private property <color> ink: hot && closing ? white : hot ? Theme.ink : Theme.dim;
+    Rectangle {
+        width:parent.width - 2px; height:min(Metrics.tool,parent.height - 6px); border-radius:6px;
+        background: !root.hot ? transparent : root.closing ? #c93c47 :
+            touch.pressed ? Theme.tint : Theme.hover;
+    }
+    if name == "Minimize": Rectangle { width:12px; height:1px; background:root.ink; }
+    if name == "Maximize": Rectangle {
+        width:11px; height:11px; border-radius:2px; border-width:1px; border-color:root.ink;
+    }
+    if name == "Restore": Path {
+        width:12px; height:12px; viewbox-width:12; viewbox-height:12;
+        stroke:root.ink; stroke-width:1px;
+        commands:"M 3.5 1.5 H 10.5 V 8.5 M 1.5 3.5 H 8.5 V 10.5 H 1.5 Z";
+    }
+    if closing: Path {
+        width:12px; height:12px; viewbox-width:12; viewbox-height:12;
+        stroke:root.ink; stroke-width:1.2px;
+        commands:"M 1 1 L 11 11 M 11 1 L 1 11";
+    }
+    touch := TouchArea { x:0; width:parent.width + root.inset; clicked => { root.activate(); } }
+}
+
+export component CaptionControls inherits Rectangle {
+    in property <length> button-width;
+    in property <length> inset;
+    in property <bool> show-divider;
+    in property <bool> zoomed;
+    in property <bool> snap-hover;
+    callback command(int);
+    width:3 * button-width + inset;
+    if show-divider : Rectangle { x:-10px;width:1px;height:20px;background:Theme.line; }
+    for name[i] in ["Minimize", root.zoomed ? "Restore" : "Maximize", "Close"]: CaptionButton {
+        x:i * root.button-width; y:0; width:root.button-width; height:parent.height;
+        name:name; snap-hover:i == 1 && root.snap-hover; inset:i == 2 ? root.inset : 0px;
+        activate => { root.command(i); }
+    }
+}

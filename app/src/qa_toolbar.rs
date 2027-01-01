@@ -33,7 +33,8 @@ pub(super) fn run(
     let tool_y = geometry.tools_y;
     let more = start + metrics.get_step() * shown.len() as f32;
     let menu_left = more + metrics.get_tool() - 292.;
-    let menu_top = (geometry.menu_bottom - 60. - layout.menu.row_count() as f32 * 36.).max(12.);
+    let menu_top = (geometry.menu_bottom - 60. - layout.menu.row_count() as f32 * 36.)
+        .max(ui.get_caption_height());
     let shot = |name: &str| write_snapshot(&ui, &out.join(format!("{name}.png"))).unwrap();
     let esc = || press(&ui, slint::platform::Key::Escape, false, false);
     let done = || tap(&ui, width / 2. + 202., height / 2. + 217.);
@@ -99,7 +100,7 @@ pub(super) fn run(
             tap(
                 &ui,
                 (width + (width - 38.).min(810.)) / 2. - 95.,
-                (height - (height - 32.).min(644.)) / 2. + 445.,
+                ui.invoke_dialog_top((width - 38.).min(810.), (height - 32.).min(644.)) + 445.,
             );
         }
         269 => {

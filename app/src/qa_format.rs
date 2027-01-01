@@ -54,7 +54,7 @@ pub(super) fn run(
     let editing = ui.get_panel() == "compose" && !ui.get_sending();
     let closed = ui.get_panel().is_empty() && !ui.get_sending() && ui.get_draft_ready();
     let left = (width - (width - 34.).min(752.)) / 2.;
-    let top = (height - (height - 34.).min(720.)) / 2.;
+    let top = ui.invoke_dialog_top((width - 34.).min(752.), (height - 34.).min(720.));
     match i {
         240 if ui.get_quick() && closed => {
             assert_eq!(ui.get_signature_name(), "Personal");
@@ -260,7 +260,7 @@ pub(super) fn run(
             tap(
                 &ui,
                 x + step * 1.5,
-                (height - (height - 32.).min(644.)) / 2. + 91. + 84. + 56.,
+                ui.invoke_dialog_top((width - 38.).min(810.), (height - 32.).min(644.)) + 91. + 84. + 56.,
             );
         }
         251 if ui.get_panel() == "appearance" => {

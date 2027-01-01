@@ -366,7 +366,7 @@ impl Client {
             self.notice(s(&value, "updated"));
         }
         #[cfg(not(feature = "qa"))]
-        if !self.ui.get_demo() && !self.id.is_empty() && self.last_update_check.is_none() {
+        if !cfg!(feature = "live") && !self.ui.get_demo() && !self.id.is_empty() && self.last_update_check.is_none() {
             self.check_for_updates("startup");
         }
         if std::mem::take(&mut self.pending_compose) {
@@ -506,7 +506,8 @@ impl Client {
             return;
         }
         #[cfg(not(feature = "qa"))]
-        if self.ticks.is_multiple_of(12)
+        if !cfg!(feature = "live")
+            && self.ticks.is_multiple_of(12)
             && !self.ui.get_update_checking()
             && !self.ui.get_ready_update()
         {

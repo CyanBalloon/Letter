@@ -1,4 +1,4 @@
-# Letter 0.3.14 for Windows
+# Letter 0.3.15 for Windows
 
 [Windows setup and build guide](../WINDOWS.md)
 
@@ -28,7 +28,9 @@ Hover over a row for quick actions. The dot changes read status without opening 
 
 Use the selection toolbar to archive, delete, move, mark read or unread, flag, or pin. **Ctrl+Z** undoes the whole group move while the notice is visible. **Esc** during a group action stops after the current message. Actions stay within the current account and apply only to selected rows. New results and hidden rows are excluded.
 
-The sender and timestamp stay visible above the framed message as you scroll. Subjects stay on one line and end with an ellipsis when they don't fit. Hover over the subject or open the sender details to read the full text. Press **J** for the next message or **K** for the previous one.
+The sender, timestamp, subject and attachments stay above the framed message as you scroll. Long attachment lists scroll independently when expanded. Subjects stay on one line and end with an ellipsis when they don't fit. Hover over the subject or open the sender details to read the full text. Press **J** for the next message or **K** for the previous one.
+
+Use the back arrow in the message header to return to the list. The **×** at the far right closes the window. Drag the Letter wordmark or an empty part of the header to move the window.
 
 Choose **… → Customize toolbar** in a message or **Settings → Appearance → Customize toolbar**. Check the actions you want on the right of the bottom bar. **Reply** and **Forward** are available even when no other buttons are selected. Hidden actions and buttons that don’t fit stay in **…**. Letter remembers your choices on this computer across all accounts. **Restore defaults** brings back Archive, Delete, Report junk and Image options when applicable.
 

@@ -1,10 +1,13 @@
 #![cfg_attr(all(windows, not(feature = "qa")), windows_subsystem = "windows")]
 
+#[cfg(all(feature = "live", feature = "qa"))]
+compile_error!("Letter Live requires the production mail host. Build fixtures separately.");
+
+use letter_ui::*;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{CloseRequestResponse, ComponentHandle, Image, ModelRc, VecModel};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
-slint::include_modules!();
 mod autoscroll;
 mod client;
 mod document;
@@ -64,6 +67,10 @@ fn tooltip(caption: slint::SharedString, columns: usize, max_lines: usize) -> sl
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(feature = "preview")]
+    if std::env::var_os("LETTER_READONLY_UI").is_some() {
+        return Err("Live preview only supports sample mail. Unset LETTER_READONLY_UI.".into());
+    }
     if !transport::primary() {
         return Ok(());
     }
@@ -77,6 +84,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .renderer_name("software".into())
         .select()?;
     let ui = LetterWindow::new()?;
+    #[cfg(feature = "live")]
+    ui.set_live_build(true);
     editor::connect(&ui)?;
     ui.window().set_size(transport::size());
     let cache = RefCell::new(HashMap::<String, Image>::new());
@@ -121,6 +130,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let observe = queue.clone();
     ui.on_reader_resized(|| with_client(client::Client::resize_reader));
     let mut scroll = autoscroll::Gesture::default();
+    // Winit creates the HWND lazily, after entering the event loop.
+    let mut update_caption = true;
+    ui.on_window_command(transport::window_command);
     ui.window().on_winit_window_event(move |_, ev| {
         if matches!(ev, WindowEvent::Focused(true)) {
             with_client(client::Client::focus_sync);
@@ -129,6 +141,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return EventResult::Propagate;
         };
         if matches!(ev, WindowEvent::RedrawRequested) {
+            if update_caption {
+                update_caption = false;
+                transport::install_caption(&view);
+            }
+            transport::update_header(&view);
             observe.request(&view);
         }
         // Windows posts a leave immediately after every synthetic mouse move on

@@ -66,12 +66,12 @@ fn press(ui: &LetterWindow, key: impl Into<slint::SharedString>, control: bool, 
 fn hover(ui: &LetterWindow, x: f32, y: f32) {
     ui.window()
         .dispatch_event(slint::platform::WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(x, y),
+            position: slint::LogicalPosition::new(x, y + ui.get_content_top()),
         });
 }
 fn tap(ui: &LetterWindow, x: f32, y: f32) {
     use slint::platform::{PointerEventButton, WindowEvent::*};
-    let position = slint::LogicalPosition::new(x, y);
+    let position = slint::LogicalPosition::new(x, y + ui.get_content_top());
     let button = PointerEventButton::Left;
     ui.window().dispatch_event(PointerMoved { position });
     ui.window()
@@ -82,7 +82,7 @@ fn tap(ui: &LetterWindow, x: f32, y: f32) {
 fn context_menu(ui:&LetterWindow,x:f32,y:f32){
     use slint::platform::{PointerEventButton,WindowEvent::*};
     let button=PointerEventButton::Right;
-    let position=slint::LogicalPosition::new(x,y);
+    let position=slint::LogicalPosition::new(x,y + ui.get_content_top());
     hover(ui,x,y);
     ui.window().dispatch_event(PointerPressed{position,button});
     ui.window().dispatch_event(PointerReleased{position,button});
@@ -92,10 +92,10 @@ fn drag(ui: &LetterWindow, x:f32, y:f32, to_x:f32, to_y:f32) {
     use slint::platform::{PointerEventButton, WindowEvent::*};
     let button = PointerEventButton::Left;
     hover(ui,x,y);
-    ui.window().dispatch_event(PointerPressed{position:slint::LogicalPosition::new(x,y),button});
+    ui.window().dispatch_event(PointerPressed{position:slint::LogicalPosition::new(x,y + ui.get_content_top()),button});
     hover(ui,(x+to_x)/2.,(y+to_y)/2.);
     hover(ui,to_x,to_y);
-    ui.window().dispatch_event(PointerReleased{position:slint::LogicalPosition::new(to_x,to_y),button});
+    ui.window().dispatch_event(PointerReleased{position:slint::LogicalPosition::new(to_x,to_y + ui.get_content_top()),button});
 }
 fn readonly() -> Timer {
     let timer = Timer::default();
@@ -216,7 +216,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
             let images=g.images_x;
             let tool_y=g.tools_y;
             let file_row=||{
-                assert!(g.files_y>g.subject_y && g.files_y>g.top);
+                assert!(g.files_y>g.subject_y && g.files_y+metrics.get_tool()<=g.top);
                 assert!(g.files_y+metrics.get_tool()<=ui.get_message_top() as f32-g.padding);
                 assert!(g.files_y+metrics.get_tool()<=g.bottom);
                 g.files_y+metrics.get_tool()/2.
@@ -233,7 +233,9 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                         if width==1080.{ui.invoke_resize_list(332.);}
                     }
                     shot("inbox");
-                    fs::write(out.join("click"),"ready").unwrap();
+                    assert!(ui.get_integrated_caption());
+                    assert_eq!(ui.get_content_top(),0.);
+                    fs::write(out.join("click"),ui.get_caption_height().to_string()).unwrap();
                 }
                 1 if rendered&&!ui.get_images_pending()&&ui.get_image_note().is_empty()&&ui.get_links().row_count()>=2=>{
                     if std::env::var_os("LETTER_PANE_CHECK").is_some(){
@@ -855,7 +857,17 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     assert!(ui.get_file_summary().starts_with("4 attachments"));
                     assert!(ui.get_mail().can_report);
                     shot("compact");
+                    if ui.get_split() && width==1080. {
+                        // Hover an interior row while another message stays selected.
+                        hover(&ui,336.,219.);
+                        step.set(189);return;
+                    }
                     tap(&ui,g.left+60.,file_row());
+                }
+                189 if rendered => {
+                    shot("list-hover");
+                    tap(&ui,g.left+60.,file_row());
+                    step.set(171);return;
                 }
                 171 if ui.get_files_expanded() => {
                     let files_end=g.files_y+metrics.get_tool()+ui.get_files().row_count() as f32*34.;
@@ -892,7 +904,15 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                 }
                 178 if closed && rendered && !ui.get_images_pending() && ui.get_files().row_count()==4 => {
                     assert!(!ui.get_files_expanded());
-                    shot("alternate-theme");app.action("unselect");app.action(&loc("go",chosen("Junk Email")));
+                    shot("alternate-theme");
+                    tap(&ui,g.back_x,g.sender_y);
+                    step.set(232);return;
+                }
+                232 if closed => {
+                    assert_eq!(ui.get_position(),0,"Back arrow must clear the open message");
+                    assert!(ui.get_showing_list());
+                    app.action(&loc("go",chosen("Junk Email")));
+                    step.set(179);return;
                 }
                 179 if closed && ui.get_folder_role()=="junkemail" && rows.row_count()>0 => {
                     app.action("open:0");
@@ -1046,7 +1066,7 @@ pub fn prepare(ui: &LetterWindow) -> Timer {
                     let w=(width-38.).min(810.);
                     let left=(width-w)/2.;
                     let right=left+w;
-                    let top=(height-(height-32.).min(644.))/2.;
+                    let top=ui.invoke_dialog_top(w,(height-32.).min(644.));
                     let (name,x,y)=[
                         ("save-hint",right-58.,top+166.),
                         ("toggle-hint",right-47.,top+378.),

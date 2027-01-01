@@ -39,6 +39,39 @@ $app = '.\app'
 
 The first build restores locked Cargo and NuGet dependencies. Quit Letter with **Ctrl+Q** before rebuilding. Closing the window leaves it in the tray. After a successful restore, `-Offline` reuses the local caches. A local build works without a signing key. Source builds include the public key used to verify Letter updates. See [publishing a signed build](app/DEVELOPMENT.md#preparing-future-releases) for maintainer instructions.
 
+For quick local edits after the first build, use the incremental build. It writes to a separate folder and keeps the dependencies optimized.
+
+```powershell
+.\app\build-windows.ps1 -Fast -Offline
+& '.\artifacts\windows\app-fast\Letter.exe'
+```
+
+Use the regular build for distribution and performance tests.
+
+### Letter Live with connected accounts
+
+Letter Live loads layouts from this checkout and uses the same Windows profile, Microsoft sign-ins, drafts, preferences and image rules as Letter. Changes to mail or settings carry over to both apps. Use a trusted checkout since saved layout changes take effect in the running mail client.
+
+```powershell
+.\app\build-windows.ps1 -Live
+& '.\artifacts\windows\app-live\Letter Live.exe'
+```
+
+To switch between Letter and Letter Live, quit the running app with **Ctrl+Q** or the tray menu. Closing the window leaves it in the tray. Only one can use the profile at a time.
+
+Save changes to `app\ui\*.slint` to refresh the interface. Save drafts before editing layouts because transient input and scroll positions can reset. Keep the checkout in place. Rebuild with `-Live` after moving it or changing native code or the UI interface. Letter Live skips the production updater.
+
+### Live UI preview with sample mail
+
+For layout work, build the preview once and leave it open while editing files in `app\ui`.
+
+```powershell
+.\app\build-windows.ps1 -Preview
+& '.\artifacts\windows\qa-preview\Letter.exe'
+```
+
+Save a `.slint` file to refresh the running preview. It uses sample accounts and pictures and reads layout files from this checkout. Rebuild for changes to Rust, C++, C# or the properties and callbacks shared with Rust.
+
 ## Accounts and pictures
 
 Sample mailboxes work offline. For real mail, open **Settings → Accounts**, add the account and sign in with Microsoft. See [sign-in and permissions](ENTRA.md) for details. Mail syncs from Microsoft after sign-in. Git leaves sign-ins, local drafts, preferences, Windows-protected data and signing keys on the original PC. To copy selected preferences and pins between Letter installations, enable **Settings → Device sync** separately for each account on each PC.

@@ -30,7 +30,7 @@ pub fn size() -> slint::LogicalSize {
     }
     slint::LogicalSize::new(
         (w - 56).clamp(680, 1440) as f32,
-        (h - 80).clamp(576, 900) as f32,
+        (h - 48).clamp(576, 932) as f32,
     )
 }
 pub fn primary() -> bool {
@@ -204,11 +204,44 @@ impl Transport {
     }
 }
 unsafe extern "C" {
+    fn letter_caption(changed: extern "C" fn(bool)) -> bool;
+    fn letter_header(height: i32, button: i32, inset: i32, top: i32, logo: i32,
+        list_left: i32, list_right: i32, reader_left: i32, reader_right: i32);
+    fn letter_window_command(button: i32);
     fn letter_tray(callback: extern "C" fn(i32), hidden: bool, simulate: bool) -> bool;
     fn letter_release_tray();
     fn letter_in_tray() -> bool;
     #[cfg(feature = "qa")]
     fn letter_tray_test(command: i32) -> i32;
+}
+extern "C" fn snap_hover(active: bool) {
+    let _ = slint::invoke_from_event_loop(move || {
+        super::with_client(move |app| app.ui.set_snap_hover(active))
+    });
+}
+pub fn install_caption(ui: &super::LetterWindow) {
+    // SAFETY: runs on the owning UI thread. The callback only queues UI work.
+    let installed = unsafe { letter_caption(snap_hover) };
+    ui.set_integrated_caption(installed);
+    ui.set_custom_caption(installed);
+}
+pub fn update_header(ui: &super::LetterWindow) {
+    use slint::ComponentHandle;
+    let scale = ui.window().scale_factor();
+    let px = |n: f32| (n * scale).round() as i32;
+    let drag = ui.get_header_drag();
+    // SAFETY: copy the on-screen geometry on the owning thread. Hit testing
+    // never needs to call back into Slint while Windows is dispatching input.
+    unsafe {
+        letter_header(px(ui.get_caption_height()), px(ui.get_caption_button()),
+            px(ui.get_caption_inset()), px(ui.global::<super::Metrics>().get_tool_y()),
+            px(drag.logo), px(drag.list_left), px(drag.list_right),
+            px(drag.reader_left), px(drag.reader_right));
+    }
+}
+pub fn window_command(button: i32) {
+    // SAFETY: only posts a system command to our own window.
+    unsafe { letter_window_command(button) }
 }
 extern "C" fn tray_message(id: i32) {
     let _ = slint::invoke_from_event_loop(move || {
